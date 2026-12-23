@@ -25,6 +25,15 @@ public record ChargeSchedule(LocalDate firstDue, Rhythm rhythm, LocalDate endedO
         return survives(firstDue.plusMonths(gap));
     }
 
+    /**
+     * The day the rhythm gives in a month before the month of the first charge, if any: when a payment fell that was made before the owner's
+     * first charge date. It is no charge of this schedule; {@link #chargeIn} never gives it.
+     */
+    public Optional<LocalDate> beforeFirstIn(YearMonth month) {
+        long gap = ChronoUnit.MONTHS.between(YearMonth.from(firstDue), month);
+        return gap < 0 && gap % rhythm.months() == 0 ? Optional.of(firstDue.plusMonths(gap)) : Optional.empty();
+    }
+
     /** The first charge on or after {@code day}. */
     public Optional<LocalDate> nextOnOrAfter(LocalDate day) {
         long gap = ChronoUnit.MONTHS.between(YearMonth.from(firstDue), YearMonth.from(day));

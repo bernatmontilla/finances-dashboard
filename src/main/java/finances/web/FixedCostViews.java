@@ -389,9 +389,12 @@ final class FixedCostViews {
         return new RejectionRow(rejection.id(), rejection.name(), rejection.amount().format(), "scope." + rejection.scope().code());
     }
 
-    /** The fixed costs of one scope: totals, then the running ones, the paused ones and the ended ones. */
+    /**
+     * The fixed costs of one scope: totals, then the running ones, the paused ones and the ended ones. {@code carried} are the charges of last month
+     * that are still to come: in the total, so listed too, but no part of how many of this month's are paid.
+     */
     record Group(String slug, String labelKey, String perMonth, String perYear, String stillToComeTotal, List<Row> running, List<Row> paused,
-            List<Row> ended, Basis basis) {
+            List<Row> ended, Basis basis, List<Row> carried) {
 
         public boolean hasBasis() {
             return basis != null;
@@ -405,9 +408,9 @@ final class FixedCostViews {
             return !running.isEmpty();
         }
 
-        /** The running ones whose charge this month is still open, in the order of the list (issue #727). */
+        /** Last month's charges that are still open, then the running ones whose charge this month is, in the order of the list (issue #727). */
         public List<Row> stillToComeRows() {
-            return running.stream().filter(Row::stillToCome).toList();
+            return java.util.stream.Stream.concat(carried.stream(), running.stream().filter(Row::stillToCome)).toList();
         }
 
         public List<Row> paidRows() {
@@ -425,7 +428,7 @@ final class FixedCostViews {
         }
 
         public int payable() {
-            return paidCount() + stillToComeRows().size();
+            return paidCount() + (int) running.stream().filter(Row::stillToCome).count();
         }
 
         public boolean hasPayable() {
@@ -570,8 +573,11 @@ final class FixedCostViews {
                 .map(m -> row(m, accountName, categoryName, List.of(), null, history.getOrDefault(m.cost().id(), List.of()), transfers)).toList();
         List<Row> ended = months.stream().filter(m -> m.status() == FixedCostMonth.Status.ENDED)
                 .map(m -> row(m, accountName, categoryName, List.of(), null, history.getOrDefault(m.cost().id(), List.of()), transfers)).toList();
+        // The summary also holds what is still open of last month; the months are this month's, one for each cost.
+        List<Row> carried = summary.stillToCome().stream().filter(m -> !months.contains(m)).map(m -> row(m, accountName, categoryName, List.of(), null,
+                List.of(), transfers)).toList();
         return new Group(scope.code(), AccountViews.scopeKey(scope), summary.perMonth().format(), summary.perYear().format(),
-                summary.stillToComeTotal().format(), running, paused, ended, basis);
+                summary.stillToComeTotal().format(), running, paused, ended, basis, carried);
     }
 
     // ----- the order of the running costs (issue #431)

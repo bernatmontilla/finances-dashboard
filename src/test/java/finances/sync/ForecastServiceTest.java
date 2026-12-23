@@ -1269,4 +1269,37 @@ class ForecastServiceTest {
         }
         return id;
     }
+
+    @Test
+    void aBillPaidFromAReservationIsNotAveragedAsEverydaySpending() {
+        long insurance = h.categories.add("Yearly insurance", null).id();
+        book(everyday, "2026-11-02", -1_200, insurance);
+        long before = averaged();
+        long paid = book(everyday, "2027-02-15", -60_000, insurance);
+        assertThat(averaged()).as("an ordinary payment is averaged").isLessThan(before);
+
+        long id = reservations.create("Example Insurance", Scope.PRIVATE, eur("600.00"), day("2027-03-20"), true, null).id();
+        reservations.close(id, paid);
+
+        assertThat(averaged()).as("the reservation's payment is not").isEqualTo(before);
+    }
+
+    private long averaged() {
+        return events(estimate(), Forecast.Kind.AVERAGE).stream().mapToLong(e -> e.amount().cents()).sum();
+    }
+
+    @Test
+    void paymentsBeforeTheFirstChargeDateOfAFixedCostAreNotAveragedNextToItsCharges() {
+        for (String date : List.of("2026-12-20", "2027-01-20", "2027-02-20")) {
+            book(everyday, date, -100_000, 0, "NL80SHOP0000000102");
+        }
+        assertThat(averaged()).isNegative();
+
+        FixedCost rent = h.fixedCosts.create("Example Landlord rent", Scope.PRIVATE, eur("1000.00"), Rhythm.MONTHLY, day("2027-03-20"), "Example Landlord",
+                "NL80SHOP0000000102", null);
+
+        assertThat(averaged()).as("the rent leaves as its own charges only").isZero();
+        assertThat(h.jdbc.sql("select count(*) from fixed_cost_match where fixed_cost_id = ?").param(rent.id()).query(Integer.class).single())
+                .as("nothing is stored for the time before its first charge").isZero();
+    }
 }

@@ -16,6 +16,7 @@
       <span th:if="${doneLine.transfer}" th:text="#{review.one.doneTransfer(${who})}"></span>
       <span th:if="${!doneLine.left and !doneLine.split and !doneLine.transfer and doneLine.what == null}" th:text="#{review.one.doneNone(${who})}"></span>
       <span th:if="${doneLine.what != null}" th:text="#{review.one.done(${who}, ${doneLine.what})}"></span>
+      <span th:if="${doneLine.familiar}" th:text="#{review.one.familiar}"></span>
       <a th:if="${doneLine.offered}" th:href="@{/review(page=0,offer=${doneLine.id})}" th:text="#{review.one.rule}"></a>
     </p>
 

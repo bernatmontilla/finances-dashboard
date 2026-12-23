@@ -50,7 +50,8 @@ import org.springframework.transaction.support.TransactionTemplate;
  * transactions are looked at once by {@link #categoriseNew}. Reads of a batch happen outside a write transaction and each batch is written
  * in its own short one, so a small machine never holds a long writer; the writes of {@link #categoriseNew}, {@link #apply}, {@link #removeHand} and {@link #rememberRule}
  * are bound to the values they read, so a row a delivery changed in between stays unchecked (issues #273, #344). Methods that write rules or run a pass share one lock, so a pass sees
- * one set of rules. Nothing here logs a rule's text, an IBAN, a category name or an amount (hard rule 11).
+ * one set of rules. A payment to a familiar payee that no rule matches is filed automatically ({@link #fileFamiliar}): it has a category in
+ * {@code rule_category_id} and no {@code rule_id}. Nothing here logs a rule's text, an IBAN, a category name or an amount (hard rule 11).
  */
 @Service
 public class CategoryService {
@@ -632,6 +633,7 @@ public class CategoryService {
             // A category chosen by hand replaces "no category" chosen by hand (issue #144).
             jdbc.sql("delete from transaction_no_category where transaction_id = ?").param(transactionId).update();
         });
+        fileFamiliarAfterChoice();
     }
 
     /**
@@ -661,7 +663,8 @@ public class CategoryService {
     }
 
     /**
-     * Takes the owner's choice (a category, or "no category") away and runs the rules on that one transaction right away. The rule result is
+     * Takes the owner's choice (a category, or "no category") away and runs the rules on that one transaction right away; a payment that was
+     * filed automatically before the choice has that category again. The rule result is
      * written only if the row still shows the values it was read with (issue #344); if a delivery changed them in between, the row stays at 0 and
      * the {@link #categoriseNew} after that delivery gives it its result.
      */
@@ -676,12 +679,12 @@ public class CategoryService {
             return;
         }
         Row row = rows.getFirst();
-        Optional<CategoryRule> match = RuleMatcher.firstMatch(rules, row.subject());
+        Outcome outcome = outcome(rules, categoriesById(), row);
         inTransaction.executeWithoutResult(status -> jdbc.sql("update transactions as t set rule_category_id = ?, rule_id = ?, rules_checked = 1 where t.id = ? and "
                         + READ_VALUES_UNCHANGED)
-                .params(concat(new Object[] {match.map(CategoryRule::categoryId).orElse(null), match.map(CategoryRule::id).orElse(null), transactionId},
-                        readValues(row.subject())))
+                .params(concat(new Object[] {outcome.categoryId(), outcome.ruleId(), transactionId}, readValues(row.subject())))
                 .update());
+        fileFamiliarAfterChoice();
     }
 
     // ----- rows whose chosen category would not fit a new scope of their account (issue #358)
@@ -1520,6 +1523,7 @@ public class CategoryService {
         });
         int done = set == null ? 0 : set;
         LOG.info("Set a category by hand on {} transactions of one counterparty", done);
+        fileFamiliarAfterChoice();
         return done;
     }
 
@@ -1641,6 +1645,7 @@ public class CategoryService {
             }
         });
         LOG.info("Set a category by hand on {} transactions chosen on the transactions page", chosen.size());
+        fileFamiliarAfterChoice();
         return chosen.size();
     }
 
@@ -2115,6 +2120,7 @@ public class CategoryService {
     public synchronized int acceptSuggestions(Map<Long, Long> picks) {
         int done = setHandOnRows(picks);
         LOG.info("Accepted a suggested category on {} transactions", done);
+        fileFamiliarAfterChoice();
         return done;
     }
 
@@ -2131,6 +2137,7 @@ public class CategoryService {
         }
         int done = setHandOnRows(picks);
         LOG.info("Set a category by hand on {} transactions chosen from the inbox", done);
+        fileFamiliarAfterChoice();
         return done;
     }
 
@@ -2369,7 +2376,8 @@ public class CategoryService {
                     } else if (rs.getInt("none_by_hand") == 1) {
                         assignment = Assignment.NONE_BY_HAND;
                     } else if (hasRule) {
-                        assignment = of(byId.get(rule), Assignment.How.RULE, hasRuleId ? ruleId : null);
+                        // A category in the rule columns without a rule was filed automatically (docs/decisions/file-familiar-payments.md).
+                        assignment = hasRuleId ? of(byId.get(rule), Assignment.How.RULE, ruleId) : of(byId.get(rule), Assignment.How.FILED, null);
                     } else {
                         assignment = Assignment.NONE;
                     }
@@ -2392,6 +2400,36 @@ public class CategoryService {
 
     /** One transaction as the rules see it. */
     private record Row(long id, RuleMatcher.Subject subject, Long ruleCategoryId, Long ruleId, boolean checked) {
+
+        /** Filed automatically: a category, and no rule that gave it. */
+        boolean filed() {
+            return ruleCategoryId != null && ruleId == null;
+        }
+    }
+
+    /** What the rule columns of a row are to hold. */
+    private record Outcome(Long categoryId, Long ruleId) {
+    }
+
+    /**
+     * The first rule that matches the row, else what the row was filed under automatically, as long as that still fits (money out, a category of the
+     * account's scope), else nothing. So a payment once filed keeps its category when the rules look at it again, for example because its name was
+     * tidied, and a past month does not change by itself.
+     */
+    private static Outcome outcome(List<CategoryRule> rules, Map<Long, Category> byId, Row row) {
+        Optional<CategoryRule> match = RuleMatcher.firstMatch(rules, row.subject());
+        if (match.isPresent()) {
+            return new Outcome(match.get().categoryId(), match.get().id());
+        }
+        Category filed = row.filed() ? byId.get(row.ruleCategoryId()) : null;
+        boolean fits = filed != null && row.subject().amountCents() < 0 && filed.appliesTo(row.subject().accountScope());
+        return new Outcome(fits ? (Long) filed.id() : null, null);
+    }
+
+    private Map<Long, Category> categoriesById() {
+        Map<Long, Category> byId = new HashMap<>();
+        categories().forEach(c -> byId.put(c.id(), c));
+        return byId;
     }
 
     /** The counterparty a transaction is shown and matched with (the same as {@code Transaction.shownCounterparty}), on the alias {@code t}. */
@@ -2463,10 +2501,18 @@ public class CategoryService {
      * Looks at every transaction the rules have not looked at yet (and that has its clean fields), in id order, in batches, each batch
      * written in its own short transaction whose first statement is a write. Rows with a hand choice or a split are written too (issue #271): the choice wins
      * when the category is shown, and the rule columns underneath stay current. A row whose counterparty, description, IBAN or direction changed since the batch was read is not written
-     * and not counted: it stays unchecked for the next pass (issue #273). Safe to run again and again; returns how many rows it wrote.
+     * and not counted: it stays unchecked for the next pass (issue #273). Then the payments to familiar payees that no rule matched are filed
+     * ({@link #fileFamiliar}). Safe to run again and again; returns how many rows the rules looked at.
      */
     public synchronized int categoriseNew() {
+        int written = runRulesOnNew();
+        fileFamiliar();
+        return written;
+    }
+
+    private int runRulesOnNew() {
         List<CategoryRule> rules = rules();
+        Map<Long, Category> byId = categoriesById();
         String rulesAtStart = fingerprint(rules);
         int written = 0;
         long after = 0;
@@ -2485,11 +2531,10 @@ public class CategoryService {
             Integer done = inTransaction.execute(status -> {
                 int count = 0;
                 for (Row row : batch) {
-                    Optional<CategoryRule> match = RuleMatcher.firstMatch(rules, row.subject());
+                    Outcome outcome = outcome(rules, byId, row);
                     // A row the owner marked "no category" (issue #144) is only marked as looked at, and keeps its rule columns empty.
                     count += jdbc.sql(WRITE_CHECKED)
-                            .params(concat(new Object[] {match.map(CategoryRule::categoryId).orElse(null), match.map(CategoryRule::id).orElse(null), row.id()},
-                                    readValues(row.subject())))
+                            .params(concat(new Object[] {outcome.categoryId(), outcome.ruleId(), row.id()}, readValues(row.subject())))
                             .update();
                 }
                 return count;
@@ -2497,6 +2542,132 @@ public class CategoryService {
             written += done == null ? 0 : done;
             after = batch.getLast().id();
         }
+    }
+
+    // ----- filing payments to a familiar payee (docs/decisions/file-familiar-payments.md)
+
+    /**
+     * What may be filed automatically, on the alias {@code t}: a row the review inbox lists that is money out and no transfer. Money in is never
+     * filed: a category makes it a refund instead of income.
+     */
+    private static final String MAY_BE_FILED = "t.amount_cents < 0 and t.is_transfer = 0 and " + TransactionService.INBOX_LISTED_WHERE;
+
+    /**
+     * Every choice the owner made for money out that is no transfer and not split, newest first: a category, "no category" or "leave
+     * uncategorised" (the last two without a category), with the payee it was for.
+     */
+    private static final String PAYEE_CHOICES = "select c.category_id, c.set_at, a.scope as scope, " + SHOWN_COUNTERPARTY + """
+             as counterparty
+            from (select transaction_id, category_id, set_at from transaction_category
+                  union all select transaction_id, null, set_at from transaction_no_category
+                  union all select transaction_id, null, set_at from transaction_review_skip) c
+            join transactions t on t.id = c.transaction_id join account a on a.id = t.account_id
+            where t.amount_cents < 0 and t.is_transfer = 0
+              and not exists (select 1 from transaction_split sp where sp.transaction_id = t.id)
+            order by c.set_at desc
+            """;
+
+    /**
+     * Files the inbox rows of familiar payees: the category goes in the rule columns, without a rule, so every reader of a category sees it, it is
+     * never stored as a choice of the owner (hard rule 10) and a choice by hand wins over it. A payee is what it is for a suggestion, the shown
+     * counterparty and the scope, see {@link #payeeOf}. When it is familiar: {@link FamiliarPayee}.
+     * Read in batches outside a write transaction; each batch that has something to file is one short transaction, and a row that left the inbox
+     * or shows other values since it was read is not written.
+     */
+    private void fileFamiliar() {
+        List<CategoryRule> rules = rules();
+        Map<String, Long> familiar = null;
+        int filed = 0;
+        long after = 0;
+        while (true) {
+            List<Row> batch = jdbc.sql(ROW_SELECT + " where t.id > ? and t.rules_checked = 1 and t.clean_version is not null and " + MAY_BE_FILED
+                            + " order by t.id limit ?")
+                    .params(after, batchSize)
+                    .query(CategoryService::row)
+                    .list();
+            if (batch.isEmpty()) {
+                break;
+            }
+            after = batch.getLast().id();
+            if (familiar == null) {
+                familiar = familiarPayees(); // read only when something waits
+            }
+            Map<Row, Long> toFile = new LinkedHashMap<>();
+            for (Row row : batch) {
+                String payee = payeeOf(rules, row);
+                if (payee != null && familiar.containsKey(payee)) {
+                    toFile.put(row, familiar.get(payee));
+                }
+            }
+            if (toFile.isEmpty()) {
+                continue;
+            }
+            Integer done = inTransaction.execute(status -> {
+                int count = 0;
+                for (Map.Entry<Row, Long> entry : toFile.entrySet()) {
+                    Row row = entry.getKey();
+                    count += jdbc.sql("update transactions as t set rule_category_id = ?, rule_id = null where t.id = ? and t.rules_checked = 1 and "
+                                    + READ_VALUES_UNCHANGED + " and " + MAY_BE_FILED)
+                            .params(concat(new Object[] {entry.getValue(), row.id()}, readValues(row.subject())))
+                            .update();
+                }
+                return count;
+            });
+            filed += done == null ? 0 : done;
+        }
+        if (filed > 0) {
+            LOG.info("Filed {} transactions automatically", filed);
+        }
+    }
+
+    /** After a choice is stored: what waits in the inbox may be familiar now. The choice stands whatever happens here; the next sync files what is left. */
+    private void fileFamiliarAfterChoice() {
+        try {
+            fileFamiliar();
+        } catch (RuntimeException e) {
+            LOG.warn("Filing transactions automatically failed: {}", e.getClass().getSimpleName());
+        }
+    }
+
+    /**
+     * The payee a row may be filed for, or null: none that is named well enough, or a rule matches the row, also one that is not applied yet (rules
+     * come first, so such a row waits for them).
+     */
+    private static String payeeOf(List<CategoryRule> rules, Row row) {
+        RuleMatcher.Subject subject = row.subject();
+        if (RuleOffer.tooBroad(subject.counterparty()) || RuleMatcher.firstMatch(rules, subject).isPresent()) {
+            return null;
+        }
+        return suggestionKey(subject.accountScope().code(), subject.counterparty());
+    }
+
+    /** Every familiar payee, with the category to file under: active and of the payee's scope. The choices are read once, as a stream. */
+    private Map<String, Long> familiarPayees() {
+        Map<String, FamiliarPayee> choices = new HashMap<>();
+        Map<String, Scope> scopes = new HashMap<>();
+        jdbc.sql(PAYEE_CHOICES).query((RowCallbackHandler) rs -> {
+            String payee = suggestionKey(rs.getString("scope"), rs.getString("counterparty"));
+            if (payee != null) {
+                long categoryId = rs.getLong("category_id");
+                Long chosen = rs.wasNull() ? null : categoryId;
+                choices.computeIfAbsent(payee, k -> new FamiliarPayee()).older(chosen, rs.getString("set_at"));
+                scopes.putIfAbsent(payee, Scope.parse(rs.getString("scope")));
+            }
+        });
+        Map<Long, Category> byId = categoriesById();
+        Map<String, Long> familiar = new HashMap<>();
+        choices.forEach((payee, found) -> found.category().map(byId::get)
+                .filter(category -> !category.archived() && category.appliesTo(scopes.get(payee)))
+                .ifPresent(category -> familiar.put(payee, category.id())));
+        return familiar;
+    }
+
+    /** Whether later payments like this transaction are filed automatically: money out to a familiar payee that no rule matches. Reads only. */
+    public boolean familiar(long transactionId) {
+        return jdbc.sql(ROW_SELECT + " where t.id = ? and t.amount_cents < 0").param(transactionId).query(CategoryService::row).optional()
+                .map(row -> payeeOf(rules(), row))
+                .map(payee -> familiarPayees().containsKey(payee))
+                .orElse(false);
     }
 
     /** Counts what {@link #apply} would change, in batches, without writing anything. */
@@ -2518,7 +2689,7 @@ public class CategoryService {
 
     /**
      * Runs the rules on the existing transactions: every transaction without a category chosen by hand then has what the current rules
-     * give. The rule columns under a hand choice or a split are refreshed as well (issue #352) but not counted: what shows does not change. Only when the ordered rules are still the ones of the preview the caller saw ({@code fingerprint}); otherwise nothing is
+     * give, and one that no rule matches and that was filed automatically keeps that category. The rule columns under a hand choice or a split are refreshed as well (issue #352) but not counted: what shows does not change. Only when the ordered rules are still the ones of the preview the caller saw ({@code fingerprint}); otherwise nothing is
      * written. Written in batches, each in its own transaction, and a row the owner set by hand in between is left alone, and so is a row whose
      * counterparty, description, IBAN or direction a delivery changed since it was read: it stays unchecked and is not counted (issue #344).
      */
@@ -2536,6 +2707,7 @@ public class CategoryService {
     /** counts: added, changed, removed, other rule. */
     private void walk(List<CategoryRule> rules, boolean write, long[] counts) {
         String rulesAtStart = fingerprint(rules);
+        Map<Long, Category> byId = categoriesById();
         long after = 0;
         while (true) {
             if (after > 0 && !fingerprint(rules()).equals(rulesAtStart)) {
@@ -2563,9 +2735,9 @@ public class CategoryService {
             }
             List<Change> changes = new ArrayList<>();
             for (Row row : batch) {
-                Optional<CategoryRule> match = RuleMatcher.firstMatch(rules, row.subject());
-                Long category = match.map(CategoryRule::categoryId).orElse(null);
-                Long rule = match.map(CategoryRule::id).orElse(null);
+                Outcome outcome = outcome(rules, byId, row);
+                Long category = outcome.categoryId();
+                Long rule = outcome.ruleId();
                 boolean same = Objects.equals(category, row.ruleCategoryId()) && Objects.equals(rule, row.ruleId());
                 if (same && row.checked()) {
                     continue;

@@ -101,6 +101,13 @@ choice away. Linking a payment to a source that has no payer yet gives it that p
 own accounts are never income; a payment from your business account is. Like everything on the dashboard, the figures say how old the
 transactions behind them are, and are marked stale when an account is.
 
+### Filed automatically
+
+Once you have chosen the same category for a payee twice, in two separate answers, its later payments get that category without asking and
+no longer wait in *To do*. They are marked *filed automatically*; *To do* lists the newest ones, and the *Category* filter of the transactions
+page lists them all. One tap on another category corrects a payment, and the app then asks about that payee again until two of your choices in a
+row agree. Money coming in is never filed this way, and a rule you made always comes first.
+
 ### Budgets
 
 The *Budgets* page gives a private category (or one for both scopes) an optional **monthly limit**, and shows one calendar month at a

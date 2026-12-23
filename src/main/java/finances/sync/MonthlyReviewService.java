@@ -92,7 +92,8 @@ public class MonthlyReviewService {
     }
 
     /** The spending of the running month, compared with the same part of the months before; {@code any} is false without a single booked row. */
-    public record SoFar(YearMonth month, MonthlyReview.Spending spending, boolean any, Optional<FixedCostBasis> basis) {
+    public record SoFar(YearMonth month, MonthlyReview.Spending spending, boolean any, Optional<FixedCostBasis> basis,
+            List<MonthlyReview.Gap> gaps) {
     }
 
     /**
@@ -101,25 +102,25 @@ public class MonthlyReviewService {
      */
     public record CategoryMonth(YearMonth month, Long categoryId, String name, boolean archived, int averageMonths, MonthlyReview.Line line,
             List<PayeeMonth> payees, List<MonthlyReview.PayeeLine> behind, List<SpendingService.LeftOut> leftOut, Optional<FixedCostBasis> basis,
-            boolean soFar) {
+            boolean soFar, List<MonthlyReview.Gap> gaps) {
     }
 
     /** A counterparty with its payments of the month, the newest first. */
     public record PayeeMonth(MonthlyReview.PayeeLine line, List<SpendingService.Payment> payments) {
     }
 
-    /** What was spent so far in the running month (Today). */
-    public SoFar soFar() {
+    /** What was spent so far in the running month (Today); {@code stale} as in {@link #review}. */
+    public SoFar soFar(Map<Long, Freshness.Stale> stale) {
         YearMonth month = thisMonth();
         Optional<YearMonth> start = historyStart();
         SpendingService.Spending spent = spending.spendingThrough(month.minusMonths(MonthlyReview.AVERAGE_MONTHS), month,
                 MonthlyReview.comparedThrough(month, accounts.today()));
         return new SoFar(month, MonthlyReview.spending(month, start, categoryFacts(spent), facts(null, "", false, spent)), start.isPresent(),
-                budgets.basis());
+                budgets.basis(), gaps(month, budgets.basis(), stale));
     }
 
     /** One category of a month up to the current one with its counterparties and payments; empty when there is no such category. */
-    public Optional<CategoryMonth> category(YearMonth month, Long categoryId) {
+    public Optional<CategoryMonth> category(YearMonth month, Long categoryId, Map<Long, Freshness.Stale> stale) {
         Optional<Category> category = categoryId == null ? Optional.empty()
                 : categories.categories().stream().filter(c -> c.id() == categoryId).findFirst();
         if (categoryId != null && category.isEmpty()) {
@@ -146,7 +147,16 @@ public class MonthlyReviewService {
         return Optional.of(new CategoryMonth(month, categoryId, name, archived, spent.averageMonths(), line, List.copyOf(payees),
                 MonthlyReview.behind(line.differenceCents().orElse(0), all),
                 payments.leftOut().stream().filter(row -> YearMonth.from(row.booked()).equals(month) && Objects.equals(row.categoryId(), categoryId)).toList(),
-                budgets.basis(), month.equals(thisMonth())));
+                budgets.basis(), month.equals(thisMonth()), gaps(month, budgets.basis(), stale)));
+    }
+
+    private List<MonthlyReview.Gap> gaps(YearMonth month, Optional<FixedCostBasis> basis, Map<Long, Freshness.Stale> stale) {
+        return MonthlyReview.gaps(month, accountFacts(basis, stale), accounts.zone(), runningOn(month));
+    }
+
+    /** Today for the running month; empty for a month that is over. */
+    private Optional<LocalDate> runningOn(YearMonth month) {
+        return month.equals(thisMonth()) ? Optional.of(accounts.today()) : Optional.empty();
     }
 
     private SpendingService.Payments payments(YearMonth month) {
@@ -165,8 +175,8 @@ public class MonthlyReviewService {
     }
 
     /**
-     * The review of a month up to the current one. The current month is compared with the same part of the months before it. {@code stale} is the stale reason of every account the figures rest on, by account id
-     * (the page works it out the way the budgets page does).
+     * The review of a month up to the current one. The current month is compared with the same part of the months before it. {@code stale} is
+     * the stale reason of every account the figures rest on, by account id (the page works it out the way the budgets page does).
      */
     public Review review(YearMonth month, Map<Long, Freshness.Stale> stale) {
         IncomeMonth incomeOfMonth = income.month(month);
@@ -176,7 +186,7 @@ public class MonthlyReviewService {
         Optional<FixedCostBasis> basis = budgets.basis();
         MonthlyReview.Facts input = new MonthlyReview.Facts(month, historyStart(), categoryFacts(spent), facts(null, "", false, spent),
                 incomeOfMonth.allIncome().cents(), accountFacts(basis, stale), accounts.zone());
-        MonthlyReview.Result result = MonthlyReview.review(input, soFar);
+        MonthlyReview.Result result = MonthlyReview.review(input, runningOn(month));
         Map<Long, List<MonthlyReview.PayeeLine>> behind = new HashMap<>();
         for (MonthlyReview.Change change : result.changes()) {
             List<MonthlyReview.PayeeFacts> payees = payments.payees(change.categoryId()).stream().map(MonthlyReviewService::facts).toList();

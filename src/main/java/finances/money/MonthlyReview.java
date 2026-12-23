@@ -81,6 +81,9 @@ public final class MonthlyReview {
     public record PayeeLine(String name, long spentCents, OptionalLong averageCents, OptionalLong differenceCents) {
     }
 
+    /** The days a latest delivery may lie back before the running month is called incomplete: a bank books a payment up to two days late. */
+    public static final int DELIVERY_DAYS = 2;
+
     /** The most counterparties named behind one change. */
     public static final int MAX_BEHIND = 3;
 
@@ -132,15 +135,13 @@ public final class MonthlyReview {
         }
     }
 
+    /** The review of a month that is over. */
     public static Result review(Facts facts) {
-        return review(facts, false);
+        return review(facts, Optional.empty());
     }
 
-    /**
-     * The review of a month; {@code soFar} for the month that is still running. Its data cannot reach the end of the month yet, so a latest
-     * delivery before that end is no reason to call it incomplete; the other two reasons are.
-     */
-    public static Result review(Facts facts, boolean soFar) {
+    /** The review of a month; {@code runningOn} is today for the month that is still running, and empty for a month that is over. */
+    public static Result review(Facts facts, Optional<LocalDate> runningOn) {
         YearMonth month = facts.month();
         Spending spending = spending(month, facts.historyStart(), facts.categories(), facts.noCategory());
         List<Change> candidates = new ArrayList<>();
@@ -157,8 +158,7 @@ public final class MonthlyReview {
         long savings = Math.subtractExact(facts.incomeCents(), total);
         OptionalLong percent = facts.incomeCents() > 0 ? OptionalLong.of(Math.multiplyExact(savings, 100L) / facts.incomeCents())
                 : OptionalLong.empty();
-        List<Gap> gaps = gaps(month, month, facts.accounts(), facts.zone()).stream()
-                .filter(gap -> !soFar || gap.why() != Why.DELIVERED_BEFORE_END).toList();
+        List<Gap> gaps = gaps(month, facts.accounts(), facts.zone(), runningOn);
         return new Result(month, spending.averageMonths(), spending.lines(), spending.noCategory(), total, changes, facts.incomeCents(), savings,
                 percent, gaps, spending.totalAverageCents(), spending.totalDifferenceCents());
     }
@@ -267,6 +267,16 @@ public final class MonthlyReview {
         long average = average(sum, n);
         return new Line(category.id(), category.name(), category.archived(), spent, OptionalLong.of(average),
                 OptionalLong.of(Math.subtractExact(spent, average)));
+    }
+
+    /**
+     * Why the data of one month may be incomplete. The data of the running month cannot reach its end yet, so there a latest delivery counts
+     * only when it is more than {@link #DELIVERY_DAYS} days old: the month is compared with others up to today, and the days after that
+     * delivery are missing from it.
+     */
+    public static List<Gap> gaps(YearMonth month, List<AccountFacts> accounts, ZoneId zone, Optional<LocalDate> runningOn) {
+        return gaps(month, month, accounts, zone).stream().filter(gap -> gap.why() != Why.DELIVERED_BEFORE_END || runningOn.isEmpty()
+                || gap.delivered().map(at -> at.atZone(zone).toLocalDate().isBefore(runningOn.get().minusDays(DELIVERY_DAYS))).orElse(true)).toList();
     }
 
     /**

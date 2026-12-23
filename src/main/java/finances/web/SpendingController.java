@@ -49,7 +49,7 @@ class SpendingController {
             return "spending";
         }
         Map<Long, Freshness.Stale> stale = BudgetViews.staleOf(accounts, freshness);
-        MonthlyReviewService.CategoryMonth found = reviews.category(wanted, categoryId(category))
+        MonthlyReviewService.CategoryMonth found = reviews.category(wanted, categoryId(category), stale)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
         model.addAttribute("view", SpendingViews.page(found, current, accounts.zone(), accounts.today(), stale));
         return "spending";

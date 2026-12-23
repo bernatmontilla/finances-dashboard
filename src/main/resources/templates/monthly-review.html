@@ -29,23 +29,10 @@
         <h2 class="visually-hidden" th:text="#{monthlyReview.summary}"></h2>
         <strong class="review-number amount" th:text="${view.soFar} ? #{monthlyReview.spendingSoFar(${view.savings.spending})} : #{monthlyReview.savings.spending(${view.savings.spending})}"></strong>
         <th:block th:replace="~{fragments :: usual(${view.spending.usual}, ${view.spending.through}, ${view.spending.averageMonths})}"></th:block>
+        <th:block th:if="${view.hasBasis()}"><div th:replace="~{fragments :: budgetBasis(${view.basis})}"></div></th:block>
       </section>
 
-      <th:block th:if="${view.hasBasis()}"><div th:replace="~{fragments :: budgetBasis(${view.basis})}"></div></th:block>
-
-      <section id="incomplete" th:if="${view.incomplete}" class="notice warning">
-        <details class="details">
-          <summary th:text="#{monthlyReview.incomplete.title}"></summary>
-          <p th:text="#{monthlyReview.incomplete.intro}"></p>
-          <ul>
-            <li th:each="gap : ${view.gaps}">
-              <span th:if="${gap.hasDate()}" th:text="#{${gap.key}(${gap.account}, ${gap.date})}"></span>
-              <span th:unless="${gap.hasDate()}" th:text="#{${gap.key}(${gap.account})}"></span>
-              <th:block th:replace="~{fragments :: stale(${gap.stale})}"></th:block>
-            </li>
-          </ul>
-        </details>
-      </section>
+      <th:block th:replace="~{fragments :: incomplete(${view.gaps})}"></th:block>
 
       <div class="cards review-answers">
       <section id="spending" class="card">

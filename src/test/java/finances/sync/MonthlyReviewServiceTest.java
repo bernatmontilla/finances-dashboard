@@ -361,7 +361,7 @@ class MonthlyReviewServiceTest {
     @Test
     void theRunningMonthIsComparedWithTheSamePartOfTheMonthsBefore() {
         // Today is the 15th of January 2027. Up to the 15th: groceries 50.00 a month, the two refunds of the 15th included (24.68 in all).
-        MonthlyReviewService.SoFar soFar = reviews.soFar();
+        MonthlyReviewService.SoFar soFar = reviews.soFar(Map.of());
 
         assertThat(soFar.any()).isTrue();
         assertThat(soFar.month()).isEqualTo(YearMonth.of(2027, 1));
@@ -380,7 +380,7 @@ class MonthlyReviewServiceTest {
             List<MonthlyReview.Line> lines = new ArrayList<>(review.result().lines());
             lines.add(review.result().noCategory());
             for (MonthlyReview.Line line : lines) {
-                MonthlyReviewService.CategoryMonth category = reviews.category(YearMonth.parse(text), line.categoryId()).orElseThrow();
+                MonthlyReviewService.CategoryMonth category = reviews.category(YearMonth.parse(text), line.categoryId(), Map.of()).orElseThrow();
 
                 assertThat(category.line().spentCents()).as("%s in %s", line.name(), text).isEqualTo(line.spentCents());
                 assertThat(category.line().averageCents()).as("%s in %s", line.name(), text).isEqualTo(line.averageCents());
@@ -394,7 +394,7 @@ class MonthlyReviewServiceTest {
 
     @Test
     void aSplitPartIsAPaymentOfItsOwnCategoryAndOnlyThatPartCounts() {
-        MonthlyReviewService.CategoryMonth eating = reviews.category(YearMonth.of(2026, 3), eatingOut).orElseThrow();
+        MonthlyReviewService.CategoryMonth eating = reviews.category(YearMonth.of(2026, 3), eatingOut, Map.of()).orElseThrow();
 
         assertThat(eating.payees()).extracting(payee -> payee.line().name(), payee -> payee.line().spentCents())
                 .containsExactly(org.assertj.core.api.Assertions.tuple("Corner Grocery", 3334L), org.assertj.core.api.Assertions.tuple("Example Gym", 3000L));
@@ -405,8 +405,8 @@ class MonthlyReviewServiceTest {
 
     @Test
     void aCategoryThatDoesNotExistIsEmptyAndOneWithoutSpendingHasNoCounterparties() {
-        assertThat(reviews.category(YearMonth.of(2026, 3), 999_999L)).isEmpty();
-        assertThat(reviews.category(YearMonth.of(2027, 1), groceries).orElseThrow()).satisfies(category -> {
+        assertThat(reviews.category(YearMonth.of(2026, 3), 999_999L, Map.of())).isEmpty();
+        assertThat(reviews.category(YearMonth.of(2027, 1), groceries, Map.of()).orElseThrow()).satisfies(category -> {
             assertThat(category.soFar()).isTrue();
             assertThat(category.payees()).isEmpty();
             assertThat(category.line().spentCents()).isZero();
@@ -419,8 +419,8 @@ class MonthlyReviewServiceTest {
 
         review("2026-06");
         review("2026-12");
-        reviews.soFar();
-        reviews.category(YearMonth.of(2026, 12), groceries);
+        reviews.soFar(Map.of());
+        reviews.category(YearMonth.of(2026, 12), groceries, Map.of());
 
         assertThat(snapshot()).isEqualTo(before);
     }

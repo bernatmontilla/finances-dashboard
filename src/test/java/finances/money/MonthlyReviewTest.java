@@ -387,12 +387,16 @@ class MonthlyReviewTest {
     }
 
     @Test
-    void aRunningMonthIsNotIncompleteForADeliveryBeforeItsEnd() {
+    void aRunningMonthIsIncompleteOnlyForADeliveryMoreThanTwoDaysAgo() {
         AccountFacts early = new AccountFacts(1, "Everyday", Optional.empty(), Optional.of(Instant.parse("2026-11-12T08:00:00Z")),
                 Optional.of(LocalDate.of(2025, 1, 3)));
         Facts facts = new Facts(MONTH, Optional.of(MONTH.minusMonths(1)), List.of(), none(), 0, List.of(early), ZONE);
 
-        assertThat(MonthlyReview.review(facts, true).gaps()).isEmpty();
-        assertThat(MonthlyReview.review(facts, false).gaps()).hasSize(1);
+        assertThat(MonthlyReview.review(facts, Optional.of(LocalDate.of(2026, 11, 14))).gaps()).isEmpty();
+        assertThat(MonthlyReview.review(facts, Optional.of(LocalDate.of(2026, 11, 15))).gaps()).as("three days are missing, and nothing else says so")
+                .extracting(MonthlyReview.Gap::why).containsExactly(MonthlyReview.Why.DELIVERED_BEFORE_END);
+        assertThat(MonthlyReview.review(facts).gaps()).hasSize(1);
+        AccountFacts never = new AccountFacts(2, "Savings", Optional.empty(), Optional.empty(), Optional.of(LocalDate.of(2025, 1, 3)));
+        assertThat(MonthlyReview.gaps(MONTH, List.of(never), ZONE, Optional.of(LocalDate.of(2026, 11, 14)))).hasSize(1);
     }
 }

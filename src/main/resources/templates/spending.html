@@ -29,6 +29,8 @@
         <th:block th:if="${view.basis != null}"><div th:replace="~{fragments :: budgetBasis(${view.basis})}"></div></th:block>
       </section>
 
+      <th:block th:replace="~{fragments :: incomplete(${view.gaps})}"></th:block>
+
       <section id="behind" class="card" th:if="${!view.behind.empty}">
         <h2 th:text="#{spending.behind}"></h2>
         <ul th:replace="~{fragments :: behind(${view.behind})}"></ul>
@@ -67,10 +69,10 @@
           <summary th:text="#{monthlyReview.leftOut(${view.line.leftOutAmount})}"></summary>
           <p class="muted" th:text="#{spending.leftOut.note}"></p>
           <ul class="list payee-payments">
-            <li th:each="row : ${view.line.leftOut}">
+            <li th:each="row : ${view.leftOut}">
               <a th:href="@{/transactions/{id}(id=${row.id})}">
                 <span th:text="${row.date}"></span>
-                <span class="payee-text" th:text="${row.hasCounterparty()} ? ${row.counterparty} : #{spending.noName}"></span>
+                <span class="payee-text" th:text="${row.hasDescription()} ? ${row.description} : #{spending.noName}"></span>
               </a>
               <span class="amount incoming" th:text="${row.amount}"></span>
             </li>

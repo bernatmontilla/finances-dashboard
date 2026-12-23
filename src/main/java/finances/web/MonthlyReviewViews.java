@@ -202,7 +202,7 @@ final class MonthlyReviewViews {
     record TodoView(long inbox, String noCategoryHref, int otherIncome) {
     }
 
-    record ReviewView(Nav nav, boolean incomplete, List<GapView> gaps, IncomeView income, SpendingView spending, List<BudgetViews.RowView> budgets,
+    record ReviewView(Nav nav, List<GapView> gaps, IncomeView income, SpendingView spending, List<BudgetViews.RowView> budgets,
             IncomeViews.Basis basis, SavingsView savings, List<ChangeView> changes, boolean hasAverage, TodoView todo, boolean soFar) {
 
         public boolean hasBasis() {
@@ -227,7 +227,7 @@ final class MonthlyReviewViews {
             Map<Long, Freshness.Stale> stale) {
         MonthlyReview.Result result = review.result();
         YearMonth month = review.month();
-        return new ReviewView(nav(month, current), result.incomplete(), result.gaps().stream().map(gap -> gap(gap, zone)).toList(),
+        return new ReviewView(nav(month, current), gaps(result.gaps(), zone, review.soFar()),
                 income(review.income(), review), spending(review, result, today),
                 review.budgets().rows().stream().map(row -> BudgetViews.row(row, false, -1)).toList(),
                 IncomeViews.basis(review.basis(), zone, today, stale), savings(result),
@@ -329,6 +329,14 @@ final class MonthlyReviewViews {
         return new SavingsView(Money.eur(result.incomeCents()).format(), Money.eur(result.totalSpentCents()).format(),
                 Money.eur(result.savingsCents()).format(),
                 result.savingsPercent().isPresent() ? Long.valueOf(result.savingsPercent().getAsLong()) : null, result.savingsCents() < 0);
+    }
+
+    /** The reasons a month may be incomplete; the running month has not ended, so a late delivery there is only told with its day. */
+    static List<GapView> gaps(List<MonthlyReview.Gap> gaps, ZoneId zone, boolean soFar) {
+        return gaps.stream().map(gap -> soFar && gap.why() == MonthlyReview.Why.DELIVERED_BEFORE_END
+                ? gap.delivered().map(at -> new GapView("monthlyReview.gap.deliveredSoFar", gap.accountName(), day(at, zone), null))
+                        .orElseGet(() -> new GapView("monthlyReview.gap.neverDeliveredSoFar", gap.accountName(), null, null))
+                : gap(gap, zone)).toList();
     }
 
     static GapView gap(MonthlyReview.Gap gap, ZoneId zone) {

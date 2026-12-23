@@ -29,7 +29,8 @@ final class SpendingViews {
      * {@code othersAmount} what they add up to; {@code noCategory} is null when every payment has a category.
      */
     record Card(String total, MonthlyReviewViews.UsualView usual, String through, int averageMonths, List<MonthlyReviewViews.LineView> lines,
-            MonthlyReviewViews.LineView noCategory, int others, String othersAmount, String href, IncomeViews.Basis basis) {
+            MonthlyReviewViews.LineView noCategory, int others, String othersAmount, String href, IncomeViews.Basis basis,
+            List<MonthlyReviewViews.GapView> gaps) {
 
         public boolean hasUsual() {
             return usual != null;
@@ -62,10 +63,10 @@ final class SpendingViews {
                 largest.lines().stream().map(line -> MonthlyReviewViews.line(line, List.of(), soFar.month(), scale)).toList(),
                 spending.noCategory().spentCents() == 0 ? null : MonthlyReviewViews.line(spending.noCategory(), List.of(), soFar.month(), scale),
                 largest.otherCount(), Money.eur(largest.otherCents()).format(), "/monthly-review?month=" + soFar.month(),
-                IncomeViews.basis(soFar.basis(), zone, today, stale));
+                IncomeViews.basis(soFar.basis(), zone, today, stale), MonthlyReviewViews.gaps(soFar.gaps(), zone, true));
     }
 
-    /** One payment under its counterparty. */
+    /** One payment under its counterparty; for money that counts as income {@code description} is who it came from. */
     record PaymentView(long id, String date, String description, String amount) {
 
         public boolean hasDescription() {
@@ -99,7 +100,8 @@ final class SpendingViews {
      */
     record Page(MonthlyReviewViews.Nav nav, String category, MonthlyReviewViews.LineView line, MonthlyReviewViews.UsualView usual, String through,
             int averageMonths, List<PayeeView> payees, List<MonthlyReviewViews.PayeeChangeView> behind, String previous, String next,
-            String transactions, IncomeViews.Basis basis, boolean soFar) {
+            String transactions, IncomeViews.Basis basis, boolean soFar, List<MonthlyReviewViews.GapView> gaps,
+            List<PaymentView> leftOut) {
 
         public boolean hasUsual() {
             return usual != null;
@@ -126,12 +128,16 @@ final class SpendingViews {
                 MonthlyReviewViews.categoryHref(month.minusMonths(1), found.categoryId()),
                 nav.hasNext() ? MonthlyReviewViews.categoryHref(month.plusMonths(1), found.categoryId()) : null,
                 MonthlyReviewViews.transactionsHref(month, found.categoryId() == null ? "none" : String.valueOf(found.categoryId())),
-                IncomeViews.basis(found.basis(), zone, today, stale), found.soFar());
+                IncomeViews.basis(found.basis(), zone, today, stale), found.soFar(),
+                MonthlyReviewViews.gaps(found.gaps(), zone, found.soFar()),
+                found.leftOut().stream().map(row -> new PaymentView(row.transactionId(), DateText.shortDate(row.booked(), today), row.counterparty(),
+                        AmountText.signed(Money.eur(row.cents())))).toList());
     }
 
-    /** What made the difference; nothing when the only counterparty of the page is also the only reason, because its own line says it. */
+    /** What made the difference; nothing when a short list right below already shows every one of them with its own difference. */
     private static List<MonthlyReviewViews.PayeeChangeView> behind(MonthlyReviewService.CategoryMonth found) {
-        boolean said = found.payees().size() == 1 && found.behind().equals(List.of(found.payees().getFirst().line()));
+        boolean said = found.payees().size() <= MonthlyReview.MAX_BEHIND
+                && found.payees().stream().map(MonthlyReviewService.PayeeMonth::line).toList().containsAll(found.behind());
         return said ? List.of() : MonthlyReviewViews.behind(found.behind());
     }
 

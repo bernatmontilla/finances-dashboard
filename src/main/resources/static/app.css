@@ -1379,6 +1379,7 @@ ul.spent-rows > li > svg.review-bar { height: 0.5rem; margin: var(--space-1) 0; 
 .cards.review-answers { grid-template-columns: minmax(0, 1fr); }
 @media (min-width: 64rem) { .cards.review-answers { grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); } }
 .review-figure > .usual-what { margin-bottom: 0; }
+.review-more .review-number { font-size: var(--section); }
 
 /* The page of one category (/spending): each counterparty is a fold with its payments. The whole line opens it. */
 .behind { margin: 0; padding-left: var(--space-5); }
@@ -1387,13 +1388,15 @@ ul.spent-rows > li > svg.review-bar { height: 0.5rem; margin: var(--space-1) 0; 
 #incomplete { padding-top: 0; padding-bottom: 0; }
 #incomplete::before { top: calc((var(--tap) - 1lh) / 2); }
 #incomplete > details.details { margin: 0; }
+#incomplete > details > :not(summary) { font-weight: 400; }
 #behind > h2, #payees > h2 { margin-top: 0; }
 .changes > li > a { display: inline-flex; align-items: center; min-height: var(--tap); font-weight: 600; }
 details.payee > summary { cursor: pointer; list-style: none; min-height: var(--tap); padding: var(--space-1) 0; }
 details.payee > summary::-webkit-details-marker { display: none; }
 details.payee > summary:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
-.payee-head { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 var(--space-3); }
+.payee-head { display: flex; justify-content: space-between; gap: 0 var(--space-3); }
 .payee-head .row-name { font-weight: 600; min-width: 0; overflow-wrap: anywhere; }
+.payee-head .amount { white-space: nowrap; }
 .payee-head .row-name::after { content: "\25BE"; margin-left: var(--space-2); color: var(--accent); }
 details.payee[open] .payee-head .row-name::after { content: "\25B4"; }
 .payee-detail { display: flex; flex-wrap: wrap; gap: 0 var(--space-3); font-size: 0.875rem; }

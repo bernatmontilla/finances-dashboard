@@ -1278,6 +1278,21 @@
     <svg th:replace="~{fragments :: usualBar(${line.bar}, ${line.averageMark})}"></svg>
   </th:block>
 
+  <!-- Why a month may be missing something, said once on a page: one line, the accounts in its fold. -->
+  <th:block th:fragment="incomplete(gaps)"><section id="incomplete" th:unless="${gaps.empty}" class="notice warning">
+    <details class="details">
+      <summary th:text="#{monthlyReview.incomplete.title}"></summary>
+      <p th:text="#{monthlyReview.incomplete.intro}"></p>
+      <ul>
+        <li th:each="gap : ${gaps}">
+          <span th:if="${gap.hasDate()}" th:text="#{${gap.key}(${gap.account}, ${gap.date})}"></span>
+          <span th:unless="${gap.hasDate()}" th:text="#{${gap.key}(${gap.account})}"></span>
+          <th:block th:replace="~{fragments :: stale(${gap.stale})}"></th:block>
+        </li>
+      </ul>
+    </details>
+  </section></th:block>
+
   <!-- The counterparties behind a change, the one that did most first. -->
   <ul th:fragment="behind(payees)" class="behind">
     <li th:each="payee : ${payees}" th:text="#{${payee.key}(${payee.hasName()} ? ${payee.name} : #{spending.noName}, ${payee.amount})}"></li>

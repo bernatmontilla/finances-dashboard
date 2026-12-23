@@ -19,6 +19,7 @@
         <p class="spent-number amount" th:text="${spent.total}"></p>
         <th:block th:replace="~{fragments :: usual(${spent.usual}, ${spent.through}, ${spent.averageMonths})}"></th:block>
         <th:block th:if="${spent.basis != null}"><div th:replace="~{fragments :: budgetBasis(${spent.basis})}"></div></th:block>
+        <th:block th:replace="~{fragments :: incomplete(${spent.gaps})}"></th:block>
       </div>
       <ul class="list rows review-bars spent-rows" th:unless="${spent.lines.empty and !spent.hasNoCategory()}">
         <li th:each="line : ${spent.lines}" th:class="${line.colourClass}"><th:block th:replace="~{fragments :: spentRow(${line})}"></th:block></li>

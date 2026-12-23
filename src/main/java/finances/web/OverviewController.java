@@ -139,7 +139,7 @@ class OverviewController {
         model.addAttribute("block", block);
         // Where the money goes, first on the page: what was spent so far this month per category, against the same part of the months before.
         Map<Long, Freshness.Stale> staleOfSpending = BudgetViews.staleOf(accounts, freshness);
-        model.addAttribute("spent", SpendingViews.card(reviews.soFar(), accounts.zone(), accounts.today(), staleOfSpending));
+        model.addAttribute("spent", SpendingViews.card(reviews.soFar(staleOfSpending), accounts.zone(), accounts.today(), staleOfSpending));
         model.addAttribute("today", needs(active, stale, both, banks));
         model.addAttribute("reservationGroups", reservationGroups());
         model.addAttribute("fixedCostsComing", fixedCostsComing);

@@ -211,6 +211,19 @@ class OverviewPagesTest {
     }
 
     @Test
+    void anAccountThatWasNotDeliveredForDaysIsNamedOnceUnderTheTotal() throws Exception {
+        long everyday = account("Example Bank current", Scope.PRIVATE, Kind.CURRENT, 123_456, today());
+        spend(everyday, today().minusMonths(1).withDayOfMonth(1), 1000, "Corner Grocery", "Groceries");
+        assertThat(overview()).as("delivered today").doesNotContain("Part of this month may be missing");
+
+        jdbc.sql("update account set transactions_delivered_at = ?").param(clock.instant().minus(java.time.Duration.ofDays(5)).toString()).update();
+
+        for (String path : new String[] {"/", "/monthly-review", "/spending?category=none"}) {
+            assertThat(page(path)).as(path).containsOnlyOnce("Part of this month may be missing").contains("Example Bank current: its latest delivery was on");
+        }
+    }
+
+    @Test
     void businessSpendingAndAnotherMonthAreNotInTheSpendingOfToday() throws Exception {
         long everyday = account("Example Bank current", Scope.PRIVATE, Kind.CURRENT, 123_456, today());
         long business = account("Example Bank business", Scope.BUSINESS, Kind.CURRENT, 123_456, today());

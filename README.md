@@ -64,10 +64,10 @@ file only partly held is completed by a later file that holds it in full. A day 
 only, and the report names it. On an investment account fed by CSV files, a file with only a date and a value per row adds those values to the balance history in the same way.
 
 Every balance is shown with its age in words ("today 07:10", "yesterday", "12 days ago"), and a
-balance that may be out of date carries a *Stale* mark; tap it (or hover it) for the reason: *sync
+balance that may be out of date carries a ⚠; tap it (or hover it) for the reason: *sync
 failed*, *consent expired*, *no successful sync for 2 days* or *not updated for 20 days*. A bank account
 is judged by its sync, a manual or CSV account by the date of its newest balance, with the limits above.
-The overview says so in one line at the top, and announces a bank consent that ends within 14 days with a
+*Today* says each cause once, under the number, with the way to fix it, and announces a bank consent that ends within 14 days with a
 *Renew* button before it makes anything stale. Archived accounts are not counted.
 
 ### Reservations or fixed costs?
@@ -103,6 +103,13 @@ early or late. Whatever you choose by hand (*Link*, *Not income of this source*)
 choice away. Linking a payment to a source that has no payer yet gives it that payer, so the next one counts by itself. Transfers between your
 own accounts are never income; a payment from your business account is. Like everything on the dashboard, the figures say how old the
 transactions behind them are, and are marked stale when an account is.
+
+### Filed automatically
+
+Once you have chosen the same category for a payee twice, in two separate answers, its later payments get that category without asking and
+no longer wait in *To do*. They are marked *filed automatically*; *To do* lists the newest ones, and the *Category* filter of the transactions
+page lists them all. One tap on another category corrects a payment, and the app then asks about that payee again until two of your choices in a
+row agree. Money coming in is never filed this way, and a rule you made always comes first.
 
 ### Budgets
 

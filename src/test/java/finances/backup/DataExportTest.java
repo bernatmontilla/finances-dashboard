@@ -125,7 +125,7 @@ class DataExportTest {
     // ----- helpers
 
     private DataExport exportOver(AccountService over) {
-        return new DataExport(over, new InvestmentService(jdbc, CLOCK, accounts), new SavingsGoalService(jdbc, CLOCK, accounts), new DebtService(jdbc, CLOCK, accounts), new finances.settings.ThemeService(jdbc, CLOCK), new finances.settings.SetupListService(jdbc, CLOCK), new finances.categories.InboxStartService(jdbc, CLOCK), notifications, categories, reservations, fixedCosts, proposals, afterTax, income, budgets, transfers,
+        return new DataExport(over, new InvestmentService(jdbc, CLOCK, accounts), new SavingsGoalService(jdbc, CLOCK, accounts), new DebtService(jdbc, CLOCK, accounts), new finances.settings.ThemeService(jdbc, CLOCK), new finances.settings.OptionalPages(jdbc), new finances.settings.SetupListService(jdbc, CLOCK), new finances.categories.InboxStartService(jdbc, CLOCK), notifications, categories, reservations, fixedCosts, proposals, afterTax, income, budgets, transfers,
                 new finances.accounts.OwnIbanService(jdbc, CLOCK, manager, transfers), transactionExport, new finances.accounts.IncomeProposalService(jdbc, CLOCK, accounts, manager), businessFixedCosts, CLOCK, manager);
     }
 
@@ -352,13 +352,14 @@ class DataExportTest {
     void theThemeIsTheNineteenthToLastFileWithOneRowSystemAndNoMomentUntilTheOwnerSaves() throws IOException {
         assertThat(DataExport.ENTRIES.get(DataExport.ENTRIES.size() - 20)).isEqualTo("appearance.csv");
         assertThat(rows("appearance.csv")).hasSize(1);
-        assertThat(rows("appearance.csv").getFirst()).containsEntry("theme", "system").containsEntry("changed_at", "");
+        assertThat(rows("appearance.csv").getFirst()).containsEntry("theme", "system").containsEntry("changed_at", "").containsEntry("menu_pages", "used");
+        assertThat(DataExport.APPEARANCE_COLUMNS).as("a new column is the last one (the contract)").containsExactly("theme", "changed_at", "menu_pages", "setup_hidden_at");
 
         new finances.settings.ThemeService(jdbc, CLOCK).set(finances.settings.Theme.DARK);
+        new finances.settings.OptionalPages(jdbc).choose(finances.settings.OptionalPages.Choice.ALL);
 
         assertThat(rows("appearance.csv")).hasSize(1);
-        assertThat(rows("appearance.csv").getFirst()).containsEntry("theme", "dark").containsEntry("changed_at", "2026-11-15T10:00:00Z")
-                .containsEntry("setup_hidden_at", "");
+        assertThat(rows("appearance.csv").getFirst()).containsEntry("theme", "dark").containsEntry("changed_at", "2026-11-15T10:00:00Z").containsEntry("menu_pages", "all").containsEntry("setup_hidden_at", "");
 
         new finances.settings.SetupListService(jdbc, CLOCK).hide();
         assertThat(rows("appearance.csv").getFirst()).containsEntry("theme", "dark").containsEntry("setup_hidden_at", "2026-11-15T10:00:00Z");

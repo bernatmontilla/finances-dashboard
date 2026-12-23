@@ -3,6 +3,7 @@ package finances.web;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import finances.sync.FakeAfterTaxSource;
+import finances.testing.StaleSign;
 import java.io.IOException;
 import java.net.URI;
 import java.net.http.HttpClient;
@@ -118,7 +119,7 @@ class AfterTaxPagesTest {
         String empty = get("/settings/sources").body();
         assertThat(empty).contains("After-tax source").contains("A source is configured (plain http).")
                 .contains("A token file is in the data folder.").contains("No value received yet.").contains("Not fetched yet.")
-                .contains("Test the source").doesNotContain("⚠ out of date");
+                .contains("Test the source").doesNotContain(StaleSign.SIGN);
         assertNoSecretsIn(empty);
         assertThat(SOURCE.requests()).as("a page never calls the source").isEmpty();
         assertThat(get("/").body()).as("the overview shows nothing of it yet").doesNotContain("12,345").doesNotContain("After-tax");
@@ -128,7 +129,7 @@ class AfterTaxPagesTest {
         String fresh = test();
         assertThat(fresh).contains("The source answered with a valid value.").contains("€12,345.00").contains("Gross balance: €20,000.00")
                 .contains("VAT").contains("€4,200.00").contains("Income tax").contains("€3,455.00").contains("fetched")
-                .containsPattern("\\((today|yesterday) \\d\\d:\\d\\d\\)").doesNotContain("⚠ out of date").doesNotContain("not the available amount");
+                .containsPattern("\\((today|yesterday) \\d\\d:\\d\\d\\)").doesNotContain(StaleSign.SIGN).doesNotContain("not the available amount");
         assertNoSecretsIn(fresh);
         assertThat(SOURCE.requests()).hasSize(1);
         assertThat(SOURCE.requests().getFirst().header("Authorization")).isEqualTo("Bearer " + TOKEN);
@@ -136,14 +137,14 @@ class AfterTaxPagesTest {
         // Failing: the last good value stays, marked stale with the reason, and the fetch shows its status.
         SOURCE.answer(500, "{\"error\": \"leaky-secret\"}");
         String failed = test();
-        assertThat(failed).contains("The source could not be used.").contains("€12,345.00").contains("⚠ out of date")
+        assertThat(failed).contains("The source could not be used.").contains("€12,345.00").contains(StaleSign.SIGN)
                 .contains("the source could not be used: the source answered with a status other than 200")
                 .contains("failed: the source answered with a status other than 200").contains("(status 500)").doesNotContain("leaky-secret");
         assertNoSecretsIn(failed);
 
         // An answer that is not the contract: refused, with a reason that names the problem, never the text of the answer.
         SOURCE.answer("{\"contract_version\": 1, \"as_of\": \"" + Instant.now() + "\", \"currency\": \"EUR\", \"available_cents\": 12.5}");
-        assertThat(test()).contains("failed: an amount was not a whole number of cents").contains("€12,345.00").contains("⚠ out of date");
+        assertThat(test()).contains("failed: an amount was not a whole number of cents").contains("€12,345.00").contains(StaleSign.SIGN);
 
         // An answer calculated before the value shown is valid but does not replace it (issue #19: it used to, being received last).
         SOURCE.answer(answerAsOf(Duration.ofDays(5)));
@@ -155,13 +156,13 @@ class AfterTaxPagesTest {
         // so far are moved back, as time itself would do).
         jdbc.sql("update after_tax_value set as_of = ?").param(Instant.now().minus(Duration.ofDays(5)).toString()).update();
         String old = get("/settings/sources").body();
-        assertThat(old).contains("(5 days ago)").contains("⚠ out of date").contains("the figure from the source is 5 days old");
+        assertThat(old).contains("(5 days ago)").contains(StaleSign.SIGN).contains("the figure from the source is 5 days old");
 
         // Fresh again, with a gross that does not add up: the available amount as sent, with the warning.
         SOURCE.answer(FakeAfterTaxSource.valid(Instant.now().minusSeconds(600)).replace("1234500", "1234501"));
         String mismatch = test();
         assertThat(mismatch).contains("€12,345.01").contains("The gross balance minus what is reserved is not the available amount.")
-                .doesNotContain("⚠ out of date");
+                .doesNotContain(StaleSign.SIGN);
 
         // The address of a notice is not a message of its own.
         assertThat(get("/settings/sources?afterTax=busy").body()).contains("A fetch is already running.");

@@ -361,7 +361,7 @@ final class TransactionViews {
                 case "in", "out" -> new FilterForm(q, account, scope, from, to, "", min, max, category, income, hint);
                 case "min" -> new FilterForm(q, account, scope, from, to, direction, "", max, category, income, hint);
                 case "max" -> new FilterForm(q, account, scope, from, to, direction, min, "", category, income, hint);
-                case "category", "noCategory", "transfers" -> new FilterForm(q, account, scope, from, to, direction, min, max, "", income, hint);
+                case "category", "noCategory", "transfers", "filed" -> new FilterForm(q, account, scope, from, to, direction, min, max, "", income, hint);
                 case "income", "incomeOther" -> new FilterForm(q, account, scope, from, to, direction, min, max, category, "", hint);
                 case "hint" -> new FilterForm(q, account, scope, from, to, direction, min, max, category, income, "");
                 default -> throw new IllegalArgumentException("not a part of the filter: " + part);
@@ -440,6 +440,8 @@ final class TransactionViews {
             category = TransactionFilter.NO_CATEGORY;
         } else if (form.category().equals("transfers")) {
             category = TransactionFilter.TRANSFERS;
+        } else if (form.category().equals("filed")) {
+            category = TransactionFilter.FILED;
         } else if (!form.category().isEmpty()) {
             try {
                 category = Long.parseLong(form.category());
@@ -635,6 +637,7 @@ final class TransactionViews {
         }
         if (filter.categoryId() != null) {
             chips.add(filter.categoryId() == TransactionFilter.TRANSFERS ? new Chip("transactions.filter.summary.transfers", "")
+                    : filter.categoryId() == TransactionFilter.FILED ? new Chip("transactions.filter.summary.filed", "")
                     : filter.categoryId() == TransactionFilter.NO_CATEGORY ? new Chip("transactions.filter.summary.noCategory", "")
                     : new Chip("transactions.filter.summary.category", categoryName == null ? "#" + filter.categoryId() : categoryName));
         }

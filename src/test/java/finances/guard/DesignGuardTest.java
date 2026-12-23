@@ -388,6 +388,25 @@ class DesignGuardTest {
     }
 
     /**
+     * The tidy-up of issue #846: text that is left out of a total keeps its full colour (an opacity made it 4.29:1), and a category that shares the colour
+     * of another one has another shape, as a dot and as a bar.
+     */
+    @Test
+    void whatIsNotCountedStaysReadableAndASharedCategoryColourHasItsOwnShape() throws IOException {
+        String css = COMMENT.matcher(Files.readString(CSS)).replaceAll("");
+        assertThat(css).doesNotContainPattern("\\.notcounted[^{]*\\{[^}]*opacity");
+        assertThat(rule(css, ".dot.cat-alt, .cat-alt .dot")).contains("background: transparent").contains("border: 3px solid var(--cat)");
+        assertThat(css).containsPattern("\\.cat-alt [^{]*\\.review-bar \\.fill[^{]*\\{[^}]*fill-opacity[^}]*stroke: var\\(--cat\\)");
+    }
+
+    /** The bar at the bottom of a phone gives a long label its width and scrolls inside itself when large text needs more than the screen (issue #871). */
+    @Test
+    void theLabelsOfThePhoneMenuNeverRunIntoEachOther() throws IOException {
+        String css = COMMENT.matcher(Files.readString(CSS)).replaceAll("");
+        assertThat(rule(css, ".menu-list")).contains("repeat(5, minmax(max-content, 1fr))").contains("overflow-x: auto");
+    }
+
+    /**
      * Issue #844 (the hand walk of #839 at {@code html { font-size: 200% }} and 360 px, where 41 of 75 demo pages scrolled sideways): the layout gives way
      * by the width of the list or card itself, because a media query in rem still counts the browser's 16 px. Each cause found is a line here: the select,
      * the scope switch, the check labels, a date and a phrase that stay together while they can, a row whose amount does not fit, a date row, the big

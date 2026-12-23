@@ -15,6 +15,7 @@ import finances.categories.CategoryService;
 import finances.money.BalanceSeries;
 import finances.money.Freshness;
 import finances.sync.AfterTaxService;
+import finances.sync.BankAccountLink;
 import finances.sync.BankStatus;
 import finances.sync.BusinessAvailableHistory;
 import finances.sync.DailyHistory;
@@ -32,10 +33,13 @@ import finances.sync.NotificationService;
 import finances.sync.PrivateExpensesService;
 import finances.sync.RunwayService;
 import java.time.Clock;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.function.BiFunction;
+import java.util.stream.Collectors;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
@@ -168,6 +172,7 @@ class OverviewController {
         model.addAttribute("budgetBasis", !hasBudgets ? null
                 : IncomeViews.basis(budgetMonth.basis(), accounts.zone(), accounts.today(), staleOfSpending));
         model.addAttribute("groups", AccountViews.groups(active, accounts.today(), Map.of(), accounts.zone(), banks, stale));
+        model.addAttribute("accountCount", active.size());
         return "overview";
     }
 
@@ -178,8 +183,17 @@ class OverviewController {
     private TodayViews.Today needs(List<AccountSummary> active, Map<Long, Freshness.Stale> stale, HeadlineService.Headlines both,
             Map<Long, BankBalanceInfo> banks) {
         List<TodayViews.Entry> entries = new java.util.ArrayList<>();
-        freshness.expiredConsents().forEach(e -> entries.add(TodayViews.consentExpired(e.consent().id(), e.consent().bankName())));
-        freshness.expiringConsents().forEach(e -> entries.add(TodayViews.consentEnds(e.consent().id(), e.consent().bankName(), e.endsOn().toString(),
+        // One cause, said once (issue #846): an account that is out of date because its consent ended is listed under that consent only.
+        Set<Long> explained = new HashSet<>();
+        for (FreshnessService.ExpiredConsent expired : freshness.expiredConsents()) {
+            Set<Long> linked = bank.links(expired.consent().id()).stream().filter(BankAccountLink::linked).map(BankAccountLink::accountId)
+                    .collect(Collectors.toSet());
+            List<TodayViews.AccountLink> affected = active.stream().filter(s -> linked.contains(s.account().id()))
+                    .filter(s -> endedConsent(stale.get(s.account().id()))).map(s -> new TodayViews.AccountLink(s.account().id(), s.account().name(), null)).toList();
+            affected.forEach(account -> explained.add(account.id()));
+            entries.add(TodayViews.consentExpired(expired.consent().id(), expired.consent().bankName(), affected));
+        }
+        freshness.expiringConsents().forEach(e -> entries.add(TodayViews.consentEnds(e.consent().id(), e.consent().bankName(), DateText.longDate(e.endsOn()),
                 e.daysLeft())));
         // A source that changed its address and set older values apart (issues #45, #626 and #681).
         if (afterTax.sourceChange().isPresent()) {
@@ -192,7 +206,8 @@ class OverviewController {
             entries.add(TodayViews.sourceChanged(Needs.BUSINESS_FIXED_COSTS));
         }
         List<TodayViews.AccountLink> staleAccounts = active.stream().filter(s -> stale.containsKey(s.account().id()))
-                .map(s -> new TodayViews.AccountLink(s.account().id(), s.account().name())).toList();
+                .filter(s -> !explained.contains(s.account().id()))
+                .map(s -> new TodayViews.AccountLink(s.account().id(), s.account().name(), AccountViews.stale(stale.get(s.account().id())))).toList();
         if (!staleAccounts.isEmpty()) {
             entries.add(TodayViews.accountsStale(staleAccounts));
         }
@@ -205,6 +220,10 @@ class OverviewController {
         AccountViews.StaleView stalePrivateExpenses = PrivateExpensesViews.stale(privateExpenses);
         if (stalePrivateExpenses != null) {
             entries.add(TodayViews.privateExpensesStale(stalePrivateExpenses));
+        }
+        AccountViews.StaleView staleBusinessFixedCosts = BusinessFixedCostsViews.stale(businessFixedCosts);
+        if (staleBusinessFixedCosts != null) {
+            entries.add(TodayViews.businessFixedCostsStale(staleBusinessFixedCosts));
         }
         // The lowest expected balance of the forecast (issue #122), only when it is below zero or the threshold: an estimate with its age.
         ForecastService.Estimate estimate = forecast.estimate(both);
@@ -227,6 +246,10 @@ class OverviewController {
         entries.add(TodayViews.income(incomeProposals.proposals().size()));
         entries.add(TodayViews.splits(categories.splitReviewCount()));
         return TodayViews.of(entries);
+    }
+
+    private static boolean endedConsent(Freshness.Stale stale) {
+        return stale != null && stale.reason() == Freshness.Reason.CONSENT_EXPIRED;
     }
 
     /** Per scope with an open reservation: the total reserved and the next ones that come due (issue #20). */

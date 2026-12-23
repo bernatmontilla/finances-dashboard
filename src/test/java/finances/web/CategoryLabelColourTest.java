@@ -10,7 +10,7 @@ class CategoryLabelColourTest {
     @Test
     void aCategoryHasTheColourClassOfItsId() {
         assertThat(new CategoryViews.Label(1L, "Groceries", false, "hand", null, false).colourClass()).isEqualTo("cat-1");
-        assertThat(new CategoryViews.Label(10L, "Energy", false, "rule", 3L, false).colourClass()).isEqualTo("cat-2");
+        assertThat(new CategoryViews.Label(10L, "Energy", false, "rule", 3L, false).colourClass()).isEqualTo("cat-2 cat-alt");
     }
 
     @Test

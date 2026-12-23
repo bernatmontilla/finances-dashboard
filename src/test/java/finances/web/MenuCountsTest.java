@@ -5,6 +5,7 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
 import finances.accounts.TransactionService;
+import finances.settings.OptionalPages;
 import org.junit.jupiter.api.Test;
 import org.springframework.dao.DataAccessResourceFailureException;
 
@@ -16,7 +17,7 @@ class MenuCountsTest {
         TransactionService transactions = mock(TransactionService.class);
         when(transactions.reviewInboxCount()).thenReturn(3L);
 
-        assertThat(new MenuCounts(transactions).inboxCount()).isEqualTo(3L);
+        assertThat(new MenuCounts(transactions, mock(OptionalPages.class)).inboxCount()).isEqualTo(3L);
     }
 
     @Test
@@ -24,6 +25,14 @@ class MenuCountsTest {
         TransactionService transactions = mock(TransactionService.class);
         when(transactions.reviewInboxCount()).thenThrow(new DataAccessResourceFailureException("down"));
 
-        assertThat(new MenuCounts(transactions).inboxCount()).isNull();
+        assertThat(new MenuCounts(transactions, mock(OptionalPages.class)).inboxCount()).isNull();
+    }
+
+    @Test
+    void everyPageKeepsItsLinkWhenWhatIsInUseCannotBeRead() {
+        OptionalPages pages = mock(OptionalPages.class);
+        when(pages.shown()).thenThrow(new DataAccessResourceFailureException("down"));
+
+        assertThat(new MenuCounts(mock(TransactionService.class), pages).pages()).isEqualTo(OptionalPages.Shown.ALL);
     }
 }

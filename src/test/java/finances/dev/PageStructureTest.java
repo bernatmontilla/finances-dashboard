@@ -59,6 +59,15 @@ class PageStructureTest {
     }
 
     @Test
+    void itRefusesASpokenNameWithoutTheVisibleWordsAndAcceptsOneThatHasThem() {
+        assertThat(problemsOf("<button aria-label=\"Leave the old rows of Example Gym uncategorised\">Leave these uncategorised</button>"))
+                .singleElement().asString().contains("does not have its visible words");
+        assertThat(problemsOf("<button aria-label=\"Leave these uncategorised: Example Gym\">Leave these\n  uncategorised</button>")).isEmpty();
+        assertThat(problemsOf("<a href=\"/x\" aria-label=\"Rows of Example Gym &amp; Co\"><span aria-hidden=\"true\">?</span> Gym &amp; Co</a>")).isEmpty();
+        assertThat(problemsOf("<button aria-label=\"Close\">\u00d7</button>")).as("a sign is no word").isEmpty();
+    }
+
+    @Test
     void itRefusesACardWithTwoFilledButtons() {
         assertThat(problemsOf("<section class=\"card\"><button class=\"filled\">A</button><a class=\"button filled\" href=\"/x\">B</a></section>"))
                 .singleElement().asString().contains("2 filled buttons");

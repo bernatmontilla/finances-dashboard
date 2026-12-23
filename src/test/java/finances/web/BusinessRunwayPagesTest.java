@@ -11,6 +11,7 @@ import finances.accounts.TransactionService;
 import finances.accounts.TransactionStatus;
 import finances.money.Money;
 import finances.sync.FakeAfterTaxSource;
+import finances.testing.StaleSign;
 import java.io.IOException;
 import java.net.URI;
 import java.net.http.HttpClient;
@@ -148,7 +149,7 @@ class BusinessRunwayPagesTest {
 
         assertThat(card).contains("12.3 months").contains("Business available: €12,345.00.")
                 .contains("Average monthly payment from the business to you: €1,000.00, over 12 months.").contains("Business available:")
-                .doesNotContain("⚠ out of date");
+                .doesNotContain(StaleSign.SIGN);
     }
 
     @Test
@@ -160,7 +161,7 @@ class BusinessRunwayPagesTest {
 
         String card = businessCard(get("/runway"));
 
-        assertThat(card).contains("12.3 months").contains("⚠ out of date").contains("After-tax available")
+        assertThat(card).contains("12.3 months").contains(StaleSign.SIGN).contains("After-tax available")
                 .contains("the source could not be used: the source answered with a status other than 200").contains("class=\"age muted\"");
     }
 

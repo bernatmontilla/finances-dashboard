@@ -23,6 +23,7 @@ import finances.categories.Assignment;
 import finances.categories.Category;
 import finances.categories.CategoryException;
 import finances.categories.CategoryService;
+import finances.categories.MostUsed;
 import finances.money.Money;
 import finances.sync.FreshnessService;
 import finances.sync.PrivateExpensesService;
@@ -621,6 +622,9 @@ class TransactionsController {
         model.addAttribute("ruleParts", label.hasRule() ? ruleParts(assignment.ruleId()) : List.of());
         model.addAttribute("categoryOptions", CategoryViews.optionsFor(categories.categories(), accounts.get(transaction.accountId()).scope(),
                 assignment.how() == Assignment.How.HAND ? assignment.categoryId() : null));
+        // A payment filed automatically offers the most used other categories as buttons: one tap corrects it.
+        model.addAttribute("filedPills", !label.filed() ? List.of() : CategoryViews.pills(MostUsed.buttons(categories.categories(),
+                categories.rowsPerCategory(), accounts.get(transaction.accountId()).scope(), assignment.categoryId())));
         model.addAttribute("categoryError", categoryError);
         model.addAttribute("skipped", categories.skipped(id));
         // A transfer row shows no category, so a hand choice of another scope than its account's would sit hidden under it and block freeing it or

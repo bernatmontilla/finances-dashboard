@@ -3,6 +3,7 @@ package finances.dev;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import finances.testing.StaleSign;
 import java.io.BufferedReader;
 import java.io.IOException;
 import java.io.InputStreamReader;
@@ -83,11 +84,13 @@ class DemoScenarioTest {
     @Test
     void theStaleScenarioMarksEverySourceAsOutOfDate() throws Exception {
         String overview = overviewOf("stale");
-        // Issue #724: a stale figure on Today says "out of date" with the sign and nothing more; the cause is said once, as a need.
-        assertThat(overview).contains("may be out of date").contains("⚠ out of date").containsOnlyOnce("id=\"attention\"").doesNotContain("headline-stale");
+        // Issue #846: a stale figure on Today carries the sign only; each cause is said once, in the banner under the number.
+        assertThat(overview).contains("may be out of date").contains(StaleSign.SIGN).containsOnlyOnce("id=\"attention\"").containsOnlyOnce("has expired.");
+        assertThat(overview.substring(0, overview.indexOf("id=\"out-of-date\""))).contains(StaleSign.SIGN).doesNotContain("headline-stale").doesNotContain("expired");
         assertThat(PageStructure.problems("/ of the stale scenario", overview)).isEmpty();
         String business = overviewOf("stale", "/?scope=business");
-        assertThat(business).contains("⚠ out of date").containsOnlyOnce("id=\"stale-after-tax\"").doesNotContain("headline-stale");
+        assertThat(business).contains(StaleSign.SIGN).containsOnlyOnce("id=\"stale-after-tax\"");
+        assertThat(business.substring(0, business.indexOf("id=\"out-of-date\""))).doesNotContain("headline-stale");
         assertThat(overviewOf("full")).doesNotContain("headline-stale").doesNotContain("Below zero");
     }
 

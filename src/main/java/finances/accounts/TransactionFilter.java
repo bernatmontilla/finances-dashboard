@@ -18,7 +18,7 @@ import java.util.regex.Pattern;
  * @param minCents the smallest size of an amount in cents (the sign is ignored), included
  * @param maxCents the largest size of an amount in cents, included
  * @param categoryId the category a transaction has (the owner's choice, else what a rule gave it, issue #88), or {@link #NO_CATEGORY}
- *     for the ones that have none, or {@link #TRANSFERS} for the transfers between own accounts (issue #96), which have no category
+ *     for the ones that have none, or {@link #TRANSFERS} for the transfers between own accounts (issue #96), which have no category, or {@link #FILED} for the ones filed automatically
  * @param accountIds several accounts (issue #136), archived ones included; a row of any of them matches. Together with {@code accountId}
  *     a row of any of the accounts of both matches. The page sets {@code accountId} for one account and this for two or more.
  * @param incomeRows the rows of one income source (issue #248), already worked out by {@link IncomeService#rowsOfSource}, or the rows of other
@@ -63,6 +63,9 @@ public record TransactionFilter(String text, Long accountId, Scope scope, LocalD
 
     /** What {@code categoryId} is for "the transfers between own accounts": only those are listed. */
     public static final long TRANSFERS = -2L;
+
+    /** What {@code categoryId} is for "filed automatically", whatever the category. */
+    public static final long FILED = -3L;
 
     public enum Direction {
         IN,

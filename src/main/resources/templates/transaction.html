@@ -78,6 +78,21 @@
         <a th:href="@{/rules} + ${'#rule-' + category.ruleId}" th:text="#{transaction.category.rule}"></a>
         <span th:each="part : ${ruleParts}" class="chip" th:text="#{${part.key}(${part.value})}"></span>
       </p>
+      <form th:if="${category.filed()}" id="filed" method="post" th:action="@{/transactions/{id}/category(id=${transaction.id})}" class="one-pills">
+        <input type="hidden" name="back" th:if="${back != null}" th:value="${back}">
+        <input type="hidden" name="from" th:value="'todo'" th:if="${fromToDo}">
+        <input type="hidden" name="at" th:if="${fromToDo}" th:value="${toDoAt}">
+        <p class="muted" th:text="#{transaction.category.filed}"></p>
+        <fieldset th:if="${!filedPills.empty}">
+          <legend th:text="#{transaction.category.filed.wrong}"></legend>
+          <div class="pills">
+            <button th:each="p : ${filedPills}" type="submit" name="category" th:value="${p.id}" class="pill">
+              <span class="dot" th:classappend="${p.colour}" aria-hidden="true"></span>
+              <span th:text="${p.name}"></span>
+            </button>
+          </div>
+        </fieldset>
+      </form>
       <th:block th:if="${offer != null}"><div th:replace="~{fragments :: ruleOffer(${offer}, '/review/rule')}"></div></th:block>
       <th:block th:if="${skipped}">
         <p class="muted" id="left-out" th:text="#{transaction.skipped}"></p>

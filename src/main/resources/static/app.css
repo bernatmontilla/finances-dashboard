@@ -138,6 +138,9 @@
 .cat-6 { --cat: var(--cat-6); }
 .cat-7 { --cat: var(--cat-7); }
 .cat-8 { --cat: var(--cat-8); }
+/* From the ninth category on a colour is used twice (cat-alt), so the shape tells them apart: a ring for a dot, an outlined light bar for a bar. */
+.dot.cat-alt, .cat-alt .dot { background: transparent; border: 3px solid var(--cat); }
+.cat-alt .review-bar .fill, .cat-alt svg.month-bars rect { fill-opacity: 0.35; stroke: var(--cat); stroke-width: 2; vector-effect: non-scaling-stroke; }
 
 * { box-sizing: border-box; }
 
@@ -183,12 +186,12 @@ a { color: var(--accent); }
 @media (max-width: 63.999rem) { .skip-link:focus { position: fixed; top: var(--space-2); left: var(--space-2); } }
 
 /* Phone: the bar shows Today, To do, Transactions, Plan and More; Wealth, Reports and Settings wait in the sheet. Labels may wrap and the count sits in the
-   corner of its cell, so nothing is cut off at 360 px. */
-.menu-list { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); }
+   corner of its cell, so nothing is cut off at 360 px. With large text a label keeps its width and the bar scrolls inside itself (issue #871). */
+.menu-list { display: grid; grid-template-columns: repeat(5, minmax(max-content, 1fr)); overflow-x: auto; }
 .menu-list > li { position: relative; min-width: 0; }
 .menu-list > li:not(.menu-bar):not(.menu-more) { display: none; }
 .menu-group > ul { display: none; }
-.menu-list a { min-width: 0; padding: 0 0 var(--space-1); align-items: flex-end; font-size: 0.75rem; line-height: 1.25; overflow-wrap: normal; }
+.menu-list a { min-width: 0; padding: 0 2px var(--space-1); align-items: flex-end; font-size: 0.8125rem; line-height: 1.25; overflow-wrap: normal; }
 .menu-list .menu-count { position: absolute; top: 2px; left: 50%; transform: translateX(-50%); min-width: 1rem; padding: 0 var(--space-1); font-size: 0.6875rem; line-height: 1rem; }
 html { scroll-padding-bottom: var(--menu-clearance); }
 
@@ -213,7 +216,7 @@ html { scroll-padding-bottom: var(--menu-clearance); }
   body { padding-top: calc(var(--tap) + 2 * var(--space-1) + 1px); }
   .menu:target { outline: none; }
   .menu { top: 0; bottom: auto; padding: var(--space-1) var(--space-4); border-top: 0; border-bottom: 1px solid var(--line); }
-  .menu-list { display: flex; align-items: center; gap: var(--space-1); max-width: calc(var(--page-width) - 2 * var(--space-4)); margin: 0 auto; }
+  .menu-list { display: flex; overflow-x: visible; align-items: center; gap: var(--space-1); max-width: calc(var(--page-width) - 2 * var(--space-4)); margin: 0 auto; }
   .menu-list > li { display: block !important; }
   .menu-list a { justify-content: flex-start; padding: 0 var(--space-3); font-size: 1rem; align-items: center; line-height: 1.5; }
   .menu-list .menu-count { position: static; transform: none; min-width: 1.5rem; padding: 0 var(--space-2); font-size: 0.875rem; line-height: 1.5rem; }
@@ -374,7 +377,8 @@ span.pending { display: inline-block; max-width: 100%; }
 .goal-mark.under-water { border-color: var(--over); color: var(--over); }
 .goal-mark.past-date { border-color: var(--attention); color: var(--attention); }
 
-/* A stale figure reads "out of date" (issue #722): a word and a sign (never colour alone), amber; the reason opens on tap, with the keyboard or on hover. */
+/* A stale figure carries the sign of issue #846 (never colour alone; the words are there for a screen reader), amber; the reason opens on tap, with the
+   keyboard or on hover. */
 details.stale { display: inline-block; vertical-align: middle; max-width: 100%; }
 details.stale > summary { cursor: pointer; color: var(--attention); font-weight: 600; }
 details.stale > summary::before { border-color: var(--attention); background: transparent; z-index: -1; }
@@ -435,7 +439,6 @@ ul.attention li:not(:last-child)::after { content: ","; }
 .buildup .balance { display: block; }
 .list.nested { margin-left: var(--space-4); }
 .buildup-total { display: flex; justify-content: space-between; gap: var(--space-3); font-size: 1.125rem; border-top: 2px solid var(--line); padding-top: var(--space-2); }
-.notcounted { opacity: 0.85; }
 
 /* The standing of one reservation outside a list (the close page). */
 .reservation-due { display: flex; flex-wrap: wrap; gap: 0 var(--space-3); align-items: baseline; }
@@ -660,14 +663,16 @@ ul.rows .received li { padding: var(--space-2) 0; }
 .budget-state { font-weight: 600; }
 .budget-state.over { color: var(--over); border-color: var(--over); }
 .budget-state.near { color: var(--attention); border-color: var(--attention); }
-/* Budgets and forecast in the new style (issue #312). A budget is a bar in its category colour (the class on the row sets --cat) with a thin line for
-   where the month stands; the state is the word beside the name, so no colour carries meaning alone. */
+/* Budgets and forecast in the new style (issue #312). A budget is a bar in the colour of its state (issue #846: green on track, amber near or ahead, red over)
+   with a thin line for where the month stands; the state is the word beside the name, so no colour carries meaning alone. The dot has the category colour. */
 #budget-list .budgets { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0 var(--space-3); }
 #budget-list .budgets > li { min-width: 0; overflow-wrap: anywhere; }
 #budget-list .budgets .budget-head { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-2); align-items: baseline; margin: 0; }
 #budget-list .budgets .budget-bar { margin: var(--space-2) 0; height: 0.75rem; }
 #budget-list .budgets .budget-bar .track { fill: var(--line); }
-#budget-list .budgets .budget-bar .fill { fill: var(--cat, var(--accent)); }
+#budget-list .budgets .budget-bar .fill { fill: var(--in); }
+#budget-list .budgets .budget-bar .fill.near, #budget-list .budgets .budget-bar .fill.ahead { fill: var(--attention); }
+#budget-list .budgets .budget-bar .fill.over { fill: var(--over); }
 #budget-list .budget-bar .committed { fill: var(--planned); }
 #budget-list .budget-committed .committed-swatch { display: inline-block; width: 1.25rem; height: 0.25rem; margin-right: var(--space-2); vertical-align: middle; background: var(--planned); }
 #budget-list .budget-bar .month-halo { stroke: var(--surface); stroke-width: 5; }
@@ -709,6 +714,11 @@ ul.rows > li > svg.bars { grid-column: 1 / -1; display: block; width: 100%; marg
 /* A line over time drawn on the server (issue #123): a step line in the accent colour, an amount owed in the attention colour. */
 .line-chart { margin: var(--space-3) 0; }
 .line-chart svg { display: block; box-sizing: border-box; width: 100%; height: 8rem; padding: 4px 6px; overflow: visible; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); }
+/* The scale: the highest and the lowest value beside the picture, the first and the last day under it. */
+.chart-plot { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: var(--space-1) var(--space-2); font-size: 0.75rem; color: var(--muted); font-variant-numeric: tabular-nums; }
+.chart-plot > svg, .chart-plot > .chart-x { grid-column: 2; }
+.chart-plot > .chart-y { grid-column: 1; display: flex; flex-direction: column; justify-content: space-between; margin: 0; text-align: end; }
+.chart-plot > .chart-x { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 var(--space-3); margin: 0; }
 .line-chart path { fill: none; stroke: var(--accent); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
 .line-chart.owed path { stroke: var(--attention); }
 .line-chart path.put-in { stroke: var(--muted); stroke-width: 2; stroke-dasharray: 6 4; }
@@ -765,7 +775,6 @@ ul.rows > li > .chart-readout { grid-column: 1 / -1; margin: 0; }
 .budget-bar { display: block; flex: 0 0 100%; width: 100%; height: 0.5rem; margin-top: var(--space-2); }
 .budget-bar .track { fill: var(--line); }
 .budget-bar .fill { fill: var(--accent); }
-.budget-rows .budget-bar .fill { fill: var(--cat); }
 .needs-list a, .cards h3 a { display: inline-block; padding: var(--space-2) 0; }
 .cards .reservations-glance p { margin: var(--space-1) 0; }
 @media (min-width: 90rem) { .cards > #accounts-card { grid-column: span 2; } }
@@ -1243,6 +1252,17 @@ main.sections > section { margin: var(--space-4) 0; }
 .up-next-row .amount { font-weight: 600; white-space: nowrap; }
 .done-today { font-size: 0.875rem; }
 
+/* What was filed automatically (To do): the payment, where it went, and one tap to correct it. */
+.filed { max-width: 40rem; overflow-wrap: anywhere; }
+.filed-rows { list-style: none; margin: 0; padding: 0; }
+.filed-rows li { padding: var(--space-3) 0; border-bottom: 1px solid var(--line); }
+.filed-rows p { margin: 0 0 var(--space-2); }
+.filed-what { display: flex; gap: var(--space-3); justify-content: space-between; align-items: baseline; }
+.filed-what .amount { font-weight: 600; white-space: nowrap; }
+.filed-where, .filed-rows .pills { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: center; }
+.filed-rows .tag.cat-name { gap: var(--space-2); }
+.filed-rows button.pill { display: inline-flex; gap: var(--space-2); align-items: center; max-width: 100%; }
+
 /* A progress bar: 10 px, rounded; the words next to it carry the numbers. */
 .progress { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-3); }
 .progress progress { appearance: none; flex: 1 1 min(10rem, 100%); height: 0.625rem; border: 0; border-radius: 999px; background: var(--line); overflow: hidden; }
@@ -1320,6 +1340,17 @@ main > section.card { margin: var(--space-4) 0; }
 .today-top { display: flex; flex-direction: column; gap: var(--space-3); margin: 0 0 var(--space-4); }
 .today-top > .needs { margin: var(--space-1) 0 0; }
 .today-top > .setup { margin: 0; }
+/* Why figures are out of date (issue #846): one box under the number, a row per cause with its fix at the end. */
+.causes { background: var(--surface); border: 1px solid var(--attention); border-left-width: 4px; border-radius: var(--radius-card); padding: var(--space-3) var(--card-padding); container-type: inline-size; }
+.causes h2 { margin: 0; font-size: 1rem; }
+.causes h2 .need-sign { color: var(--attention); }
+.causes ul { list-style: none; margin: 0; padding: 0; }
+.causes > ul > li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-1) var(--space-4); padding: var(--space-2) 0; }
+.causes > ul > li + li { border-top: 1px solid var(--line); }
+.causes .cause-body { flex: 1 1 min(16rem, 100%); }
+.causes p, .causes .cause-action { margin: 0; }
+.causes .cause-accounts li { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--space-2); }
+.causes .cause-accounts a { display: inline-flex; align-items: center; min-height: var(--tap); }
 .today-block { display: flex; flex-direction: column; gap: var(--space-2); }
 .headline-main { display: flex; flex-direction: column; gap: var(--space-1); min-width: 0; }
 .headline-block a, .headline-side a, .headline-side .muted, .headline-side details.age { color: inherit; }
@@ -1350,15 +1381,16 @@ main > section.card { margin: var(--space-4) 0; }
 .mini-amount { font-weight: 700; }
 .mini .age-line, .mini .fixed-basis, .mini .runway-age, .mini-note { font-size: 0.875rem; margin: 0; }
 .mini .fixed-basis, .mini .runway-age { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--space-2); }
-.out-of-date { color: var(--attention); font-weight: 600; }
+.out-of-date { position: relative; color: var(--attention); font-weight: 600; }
 .headline-block .out-of-date, .headline-side .out-of-date { color: inherit; }
 @media (min-width: 64rem) {
   .today-top { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 0; }
   .today-top > .today-block { grid-column: 1 / -1; grid-row: 1; padding: var(--space-6) 40% var(--space-6) var(--space-6); }
   .today-top > .headline-side { grid-column: 2; grid-row: 1; align-self: end; background: transparent; border-radius: 0; padding: 0; margin: var(--space-6) var(--space-6) var(--space-6) 0; z-index: 1; }
-  .today-top > .needs { grid-column: 1 / -1; grid-row: 2; margin: var(--space-4) 0 0; }
-  .today-top > .setup, .today-top > .setup.start ~ .needs { grid-column: 1 / -1; grid-row: 3; margin: var(--space-4) 0 0; }
-  .today-top > .setup.start { grid-row: 2; }
+  .today-top > .setup.start { grid-column: 1 / -1; grid-row: 2; margin: var(--space-4) 0 0; }
+  .today-top > .causes { grid-column: 1 / -1; grid-row: 3; margin: var(--space-4) 0 0; }
+  .today-top > .needs { grid-column: 1 / -1; grid-row: 4; margin: var(--space-4) 0 0; }
+  .today-top > .setup:not(.start) { grid-column: 1 / -1; grid-row: 5; margin: var(--space-4) 0 0; }
 }
 
 /* The first setup list: what a step is for, its state in a word, and its one link; beside each other from 48rem, under each other on a phone. */
@@ -1435,10 +1467,6 @@ details.payee[open] .payee-head .row-name::after { content: "\25B4"; }
 .need-card .need-count { margin: 0; }
 .need-card .need-sign { margin-right: var(--space-2); }
 .need-card .need-action { margin: 0; }
-.need-card ul.need-accounts { display: flex; flex-wrap: wrap; gap: 0 var(--space-3); }
-.need-card ul.need-accounts li { display: block; }
-.need-card ul.need-accounts li::after { content: none; }
-.need-card ul.need-accounts a { display: inline-flex; align-items: center; min-height: var(--tap); }
 .need-card .forecast-age { font-size: 0.875rem; }
 .also-label { margin: var(--space-2) 0 0; color: var(--muted); }
 .also-list { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 0 var(--space-4); }
@@ -1468,9 +1496,12 @@ details.payee[open] .payee-head .row-name::after { content: "\25B4"; }
 .budget-line { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 0 var(--space-3); }
 .budget-line .amount { font-weight: 600; }
 .budget-rows .budget-word, .reservations-glance-rows .reservation-words { margin: 0; font-size: 0.875rem; }
-/* The budget rows keep the colour of their category (decision 417): the state is told by the words, never by an amber or red bar. */
-.budget-rows .progress progress::-webkit-progress-value { background: var(--cat, var(--accent)); }
-.budget-rows .progress progress::-moz-progress-bar { background: var(--cat, var(--accent)); }
+/* The bar of a budget has the colour of its state (issue #846, in place of decision 417); the words say the same, so the colour is never alone. */
+.budget-rows .progress { --state: var(--in); }
+.budget-rows > li.near .progress, .budget-rows > li.ahead .progress { --state: var(--attention); }
+.budget-rows > li.over .progress { --state: var(--over); }
+.budget-rows .progress progress::-webkit-progress-value { background: var(--state); }
+.budget-rows .progress progress::-moz-progress-bar { background: var(--state); }
 .progress.reserved progress::-webkit-progress-value { background: var(--planned); }
 .progress.reserved progress::-moz-progress-bar { background: var(--planned); }
 .reservations-glance-rows > li { display: flex; flex-direction: column; gap: var(--space-1); }

@@ -7,6 +7,7 @@ import finances.accounts.AccountService;
 import finances.accounts.Kind;
 import finances.accounts.Scope;
 import finances.money.Money;
+import finances.testing.StaleSign;
 import java.io.IOException;
 import java.net.URI;
 import java.net.URLEncoder;
@@ -267,7 +268,7 @@ class GoalsPagesTest {
         post("/goals", goal(fresh, "Fresh goal", "1000.00", "", "0.00"));
 
         String page = get("/goals").body();
-        assertThat(page).contains("Progress is as of " + DateText.longDate(today().minusDays(200))).contains("⚠ out of date").contains("No balance entered yet");
+        assertThat(page).contains("Progress is as of " + DateText.longDate(today().minusDays(200))).contains(StaleSign.SIGN).contains("No balance entered yet");
         assertThat(page).doesNotContain("Progress: €0.00");
     }
 
@@ -297,6 +298,8 @@ class GoalsPagesTest {
         post("/goals", goal(savings, "New bike", "1000.00", today().plusMonths(7).toString(), "500.00"));
         post("/goals", goal(savings, "Holiday", "1200.00", "", "600.00"));
         accounts.addBalance(savings.id(), Money.parse("100.00"), today()); // the goals are under water as well
+        // The menu does change with the first goal (issue #846); with every page in it, what is left to compare is the figures.
+        jdbc.sql("update appearance set menu_pages = 'all'").update();
         String withGoals = get("/").body();
         String forecastWithGoals = get("/forecast").body();
         assertThat(get("/goals").body()).contains("Under water");
@@ -305,6 +308,7 @@ class GoalsPagesTest {
 
         assertThat(get("/").body()).isEqualTo(withGoals);
         assertThat(get("/forecast").body()).isEqualTo(forecastWithGoals);
+        jdbc.sql("update appearance set menu_pages = 'used'").update();
     }
 
     @Test

@@ -13,6 +13,8 @@ public record Assignment(Long categoryId, String categoryName, boolean archived,
     public enum How {
         HAND,
         RULE,
+        /** Filed automatically because the payee is familiar (docs/decisions/file-familiar-payments.md): no rule, and no choice of the owner. */
+        FILED,
         NONE,
         SPLIT,
         NONE_BY_HAND

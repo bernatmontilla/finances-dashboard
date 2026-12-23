@@ -281,7 +281,8 @@ public class TransactionService {
         Map<String, Integer> identical = new HashMap<>();
         // Only a bank repeats a reference: a CSV import refuses such a row and the bookkeeping source's reference is its own id.
         List<DeliveredTransaction> items = source == Source.BANK ? batch.toList() : null;
-        Shared shared = items == null ? new Shared(Set.of(), LocalDate.MIN) : new Shared(repeatedReferences(items), coveredFrom != null ? coveredFrom
+        Shared shared = items == null ? new Shared(Set.of(), Set.of(), LocalDate.MIN) : new Shared(repeatedReferences(items),
+                items.stream().map(t -> withoutItsDate(t.reference(), t.amountCents(), t.counterpartyName(), t.description())).collect(java.util.stream.Collectors.toSet()), coveredFrom != null ? coveredFrom
                 : items.stream().map(DeliveredTransaction::bookingDate).min(LocalDate::compareTo).orElse(LocalDate.MIN));
         // Two passes, so the order of the batch decides nothing: first every item is matched to a stored row (by reference or
         // fingerprint) or inserted; only then does a booked item that is left take over a pending row nobody in this batch claimed.
@@ -298,8 +299,8 @@ public class TransactionService {
         return tally;
     }
 
-    /** What a bank's batch says about its references: the ones it gives to transactions that differ, and the first day it lists. */
-    private record Shared(Set<String> repeated, LocalDate from) {
+    /** What a bank's batch says about its references: the ones it gives to transactions that differ, what it lists ({@link #withoutItsDate}), and its first day. */
+    private record Shared(Set<String> repeated, Set<String> listed, LocalDate from) {
     }
 
     /** The references this batch gives to transactions that differ: they name no single transaction, so each of those is told apart by its fingerprint. */
@@ -343,11 +344,21 @@ public class TransactionService {
         boolean sameAmount = stored.amountCents() == delivered.amountCents();
         boolean sameCounterparty = normalise(stored.counterpartyName()).equals(normalise(delivered.counterpartyName()));
         if (!storedBooked) {
+            String pending = withoutItsDate(delivered.reference(), stored.amountCents(), stored.counterpartyName(), stored.description());
+            if (shared.listed().contains(pending) && !pending.equals(withoutItsDate(delivered.reference(), delivered.amountCents(),
+                    delivered.counterpartyName(), delivered.description()))) {
+                return true; // the bank lists the pending one too, still pending or booked by now
+            }
             return !sameAmount && !sameCounterparty;
         }
         long days = daysApart(stored, delivered);
         return !(days == 0 && (sameAmount || sameCounterparty) || days <= PENDING_TAKEOVER_DAYS && sameAmount && sameCounterparty
                 && !LocalDate.parse(stored.bookingDate()).isBefore(shared.from()));
+    }
+
+    /** What stays the same when a pending transaction is booked under its reference. */
+    private static String withoutItsDate(String reference, long amountCents, String counterparty, String description) {
+        return blankToNull(reference) + "\n" + amountCents + "\n" + normalise(counterparty) + "\n" + normalise(description);
     }
 
     private static long daysApart(Fields a, Fields b) {
@@ -380,14 +391,19 @@ public class TransactionService {
         boolean shared = false; // the reference belongs to another stored transaction, so this one is kept without it
         if (fields.reference() != null) {
             stored = byReference(accountId, fields.reference());
-            if (source == Source.BANK && stored != null && !fingerprint(stored.fields()).equals(fingerprint)) {
+            if (source == Source.BANK && (stored == null || !fingerprint(stored.fields()).equals(fingerprint))) {
                 List<Stored> sharing = sharingReference(accountId, fields.reference());
                 Stored own = sameAmong(sharing, stored, fields, fingerprint, references, tally.touched);
-                if (own != null || isAnotherTransaction(stored.fields(), fields, references)
+                if (stored == null) {
+                    // The one that held the reference let go of it (removed as no longer reported, or booked under another): this row takes it.
+                    stored = own;
+                } else if (own != null || isAnotherTransaction(stored.fields(), fields, references)
                         || isBookedNow(accountId, sharing, fields, tally.touched)) {
                     shared = true;
                     fields = fields.withReference(null);
-                    stored = own != null ? own : withoutReference(accountId, fingerprint);
+                    // A row without a reference that already has this fingerprint goes before a corrected one.
+                    Stored same = own != null && fingerprint(own.fields()).equals(fingerprint) ? own : withoutReference(accountId, fingerprint, t.reference().strip());
+                    stored = same != null ? same : own;
                 }
             }
             if (stored == null && t.status() == TransactionStatus.BOOKED) {
@@ -396,10 +412,18 @@ public class TransactionService {
                 }
                 stored = pendingToTakeOver(accountId, fields, tally.touched);
                 claimed = stored != null;
+                if (shared && claimed && t.reference().strip().equals(stored.fields().reference())) {
+                    shared = false; // it is the holder itself that is booked now, so it keeps the reference
+                    fields = fields.withReference(stored.fields().reference());
+                }
             }
         } else {
             occurrence = identical.merge(fingerprint, 1, Integer::sum);
             stored = byFingerprint(accountId, fingerprint, occurrence);
+        }
+
+        if (shared && (stored == null || !fingerprint(stored.fields()).equals(fingerprint))) {
+            occurrence = freePlace(accountId, fingerprint);
         }
 
         // The clean layer of what is delivered now (issue #81); never part of the identity above.
@@ -456,7 +480,7 @@ public class TransactionService {
                 .update();
         jdbc.sql("""
                         update transactions set booking_date = ?, value_date = ?, amount_cents = ?, counterparty_name = ?,
-                            counterparty_iban = ?, description = ?, status = ?, source = ?, reference = ?, fingerprint = ?,
+                            counterparty_iban = ?, description = ?, status = ?, source = ?, reference = ?, fingerprint = ?, occurrence = coalesce(?, occurrence),
                             raw = ?, last_seen_at = ?, claimed_pending = max(claimed_pending, ?),
                             dated_by_fetch = case when ? = 1 then dated_by_fetch else 0 end,
                             clean_counterparty = ?, clean_counterparty_iban = ?, clean_description = ?, clean_pattern = ?, clean_version = ?
@@ -464,7 +488,7 @@ public class TransactionService {
                         """)
                 .params(wanted.bookingDate(), wanted.valueDate(), wanted.amountCents(), wanted.counterpartyName(),
                         wanted.counterpartyIban(), wanted.description(), wanted.status(), wanted.source(), wanted.reference(),
-                        fingerprint, wanted.raw(), now, claimed ? 1 : 0, t.datedByFetch() && t.status() == TransactionStatus.PENDING ? 1 : 0,
+                        fingerprint, shared && !fingerprint(stored.fields()).equals(fingerprint) ? occurrence : null, wanted.raw(), now, claimed ? 1 : 0, t.datedByFetch() && t.status() == TransactionStatus.PENDING ? 1 : 0,
                         clean.counterparty(), clean.counterpartyIban(), clean.description(), clean.pattern(), CleanText.VERSION, stored.id())
                 .update();
         tally.updated++;
@@ -479,7 +503,7 @@ public class TransactionService {
                 .orElse(null);
     }
 
-    /** The rows stored without this reference because another transaction holds it: their {@code raw} still names it. */
+    /** The rows stored without this reference because another transaction held it: their {@code raw} still names it. */
     private List<Stored> sharingReference(long accountId, String reference) {
         return jdbc.sql(STORED + " where account_id = ? and source = 'bank' and reference is null"
                         + " and json_extract(case when json_valid(raw) then raw end, '$.entry_reference') = ? order by booking_date, id")
@@ -490,7 +514,8 @@ public class TransactionService {
 
     /**
      * Which of the rows that share the reference with {@code holder} is the delivered transaction: the one with the same fingerprint, or the booked
-     * one the bank corrected ({@link #isAnotherTransaction}) when that is closer in date than the holder. Null when it is none of them.
+     * one the bank corrected ({@link #isAnotherTransaction}) when that is closer in date than the holder ({@code null}: no row holds it now). Null when
+     * it is none of them.
      */
     private static Stored sameAmong(List<Stored> sharing, Stored holder, Fields delivered, String fingerprint, Shared references, Set<Long> touched) {
         for (Stored row : sharing) {
@@ -501,7 +526,7 @@ public class TransactionService {
         if (!TransactionStatus.BOOKED.code().equals(delivered.status())) {
             return null;
         }
-        long holderDays = isAnotherTransaction(holder.fields(), delivered, references) ? Long.MAX_VALUE : daysApart(holder.fields(), delivered);
+        long holderDays = holder == null || isAnotherTransaction(holder.fields(), delivered, references) ? Long.MAX_VALUE : daysApart(holder.fields(), delivered);
         return sharing.stream()
                 .filter(row -> TransactionStatus.BOOKED.code().equals(row.fields().status()) && !touched.contains(row.id()))
                 .filter(row -> !isAnotherTransaction(row.fields(), delivered, references) && daysApart(row.fields(), delivered) < holderDays)
@@ -518,13 +543,25 @@ public class TransactionService {
         return pending != null && sharing.stream().anyMatch(row -> row.id() == pending.id());
     }
 
-    /** The row kept without its reference because another transaction holds it: identical deliveries of it are one transaction. */
-    private Stored withoutReference(long accountId, String fingerprint) {
-        return jdbc.sql(STORED + " where account_id = ? and reference is null and fingerprint = ? order by occurrence limit 1")
-                .params(accountId, fingerprint)
+    /**
+     * The row without a reference that has this fingerprint: identical deliveries of it are one transaction. Not one whose {@code raw} names another
+     * reference: that is a second, equal payment.
+     */
+    private Stored withoutReference(long accountId, String fingerprint, String reference) {
+        return jdbc.sql(STORED + " where account_id = ? and reference is null and fingerprint = ?"
+                        + " and coalesce(json_extract(case when json_valid(raw) then raw end, '$.entry_reference'), ?) = ? order by occurrence limit 1")
+                .params(accountId, fingerprint, reference, reference)
                 .query(TransactionService::stored)
                 .optional()
                 .orElse(null);
+    }
+
+    /** The next free place among the identical rows without a reference: the unique index allows one row a place. */
+    private int freePlace(long accountId, String fingerprint) {
+        return jdbc.sql("select coalesce(max(occurrence), 0) + 1 from transactions where account_id = ? and fingerprint = ? and reference is null")
+                .params(accountId, fingerprint)
+                .query(Integer.class)
+                .single();
     }
 
     private Stored byFingerprint(long accountId, String fingerprint, int occurrence) {

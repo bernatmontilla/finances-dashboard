@@ -15,7 +15,13 @@ under a known reference replaced the first, and its note with it. For source *ba
   another payment.
 - The second payment is stored **without its reference** (the unique index stays, so no migration) and is found again by its fingerprint.
   The reference stays readable in `raw`, and that is looked at before the row that holds the reference (`sharingReference`): the second of two
-  equal payments stays itself, also when it is corrected, when the bank no longer lists the first. It can still take over its own pending row, with the owner's note.
+  equal payments stays itself, also when it is corrected, when the bank no longer lists the first. It can still take over its own pending row, with the owner's note. When
+  the holder lets go of the reference (a pending one that is removed, or booked under another), the next delivery under it finds this row, which then
+  takes the reference.
+
+- A pending holder that the same fetch still lists, pending or booked, is never the delivered one unless they agree on everything but the date.
+- `BankReferenceHistoriesTest` reads random histories of a bank with three references for fourteen payments, and wants every payment once, with its
+  own note. The code before this change lost payments in every one of 1,500 such histories.
 
 CSV imports already refuse a repeated reference, and the bookkeeping source's reference is its own id: both are unchanged.
 

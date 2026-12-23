@@ -26,6 +26,7 @@ a private network is the installer's job.
 |---|---|
 | `finances.data-dir` (or the environment variable `FINANCES_DATA_DIR`) | **Required.** The folder that holds the database. Starting without it, or twice on the same folder, fails with a clear message. |
 | `server.port` (or `SERVER_PORT`) | The port, default `8080`. |
+| `finances.web.allowed-hosts` (or `FINANCES_WEB_ALLOWED_HOSTS`) | Extra names the dashboard may be opened on, separated by commas, for example `dash.example.com`. Only needed when it says that it does not answer on an address you use yourself; empty by default. See *Publishing the app on a private network* in `docs/install.md`. |
 | `finances.import.max-file-size` (or `FINANCES_IMPORT_MAX_FILE_SIZE`) | The largest CSV file that can be uploaded, default `10MB`. |
 | `finances.freshness.bank-sync-hours` | A bank account is marked stale when its last successful sync is older than this many hours, default `36`. |
 | `finances.freshness.current-days` | A manual or CSV *current* account is marked stale when its newest balance is older than this many days, default `14`. |

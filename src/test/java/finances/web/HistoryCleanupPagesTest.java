@@ -163,7 +163,7 @@ class HistoryCleanupPagesTest {
 
         assertThat(response.statusCode()).isEqualTo(200);
         assertThat(page).contains("History clean-up").contains("0 of 3 old rows categorised").contains("Corner Grocery").contains("2 rows")
-                .contains("1 August 2026 to 10 September 2026").contains("Example Energy").contains("1 row").contains("Leave these uncategorised")
+                .contains("1 August 2026 to 10 September 2026").contains("Example Energy").contains("1 row").contains("aria-label=\"Leave these uncategorised: ").contains("Leave these uncategorised")
                 .contains("href=\"/history-cleanup?sort=amount&amp;page=0\"").contains("aria-current=\"true\"").contains("Back to the review inbox")
 ;
         assertThat(page).doesNotContain("<script>").doesNotContain("onclick=");

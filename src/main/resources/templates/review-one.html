@@ -40,7 +40,7 @@
       <div class="progress">
         <strong class="progress-words" th:text="#{review.one.progress(${one.number}, ${one.total})}"></strong>
         <span th:if="${doneToday gt 0}" class="muted done-today" th:text="#{review.one.doneToday(${doneToday})}"></span>
-        <progress th:max="${one.total}" th:value="${one.at}" th:attr="aria-label=#{review.one.progress(${one.number}, ${one.total})}"></progress>
+        <progress th:max="${doneToday + total}" th:value="${doneToday}" th:attr="aria-label=#{review.one.progress(${one.number}, ${one.total})}"></progress>
       </div>
       <p class="muted one-when" th:text="#{review.one.when(${one.date}, ${one.accountName})}"></p>
       <h2 id="current" class="one-who" tabindex="-1">
@@ -73,7 +73,7 @@
           <input type="hidden" name="view" th:value="${viewValue}">
           <input type="hidden" name="at" th:value="${one.at}">
           <fieldset>
-            <legend class="muted" th:text="#{review.one.other}"></legend>
+            <legend class="muted" th:text="${one.hasSuggestion()} ? #{review.one.other} : #{review.one.choose}"></legend>
             <div class="pills">
               <button th:each="p : ${one.pills}" type="submit" name="category" th:value="${p.id}" class="pill">
                 <span class="dot" th:classappend="${p.colour}" aria-hidden="true"></span>

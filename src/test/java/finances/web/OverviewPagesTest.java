@@ -469,20 +469,19 @@ class OverviewPagesTest {
                 .doesNotContain("class=\"progress over\"");
     }
 
+    /** The tidy-up of issue #846 replaces decision 417: a bar has the colour of its state, the same as the word beside it, and never of its category. */
     @Test
-    void noRuleOfTheStylesheetFillsABudgetsCardBarWithTheAttentionOrOverColour() throws Exception {
+    void theBarOfABudgetHasTheColourOfItsStateAndTheWordSaysTheSame() throws Exception {
         String css = Files.readString(Path.of("src/main/resources/static/app.css")).replaceAll("(?s)/\\*.*?\\*/", "");
-        assertThat(css).contains(".budget-rows .budget-bar .fill { fill: var(--cat); }")
-                .doesNotContain(".budget-rows > li.near .budget-bar .fill").doesNotContain(".budget-rows > li.over .budget-bar .fill");
-        // Issue #724: the same for the progress part of the Today budgets: it takes the category colour, and no rule paints a budget row amber or red.
-        assertThat(css).contains(".budget-rows .progress progress::-webkit-progress-value { background: var(--cat, var(--accent)); }")
-                .contains(".budget-rows .progress progress::-moz-progress-bar { background: var(--cat, var(--accent)); }")
-                .doesNotContain(".progress.near").doesNotContain(".progress.over");
+        assertThat(css).contains(".budget-rows .progress { --state: var(--in); }")
+                .contains(".budget-rows > li.near .progress { --state: var(--attention); }")
+                .contains(".budget-rows > li.over .progress { --state: var(--over); }")
+                .contains(".budget-rows .progress progress::-webkit-progress-value { background: var(--state); }")
+                .contains(".budget-rows .progress progress::-moz-progress-bar { background: var(--state); }");
         java.util.regex.Matcher rule = java.util.regex.Pattern.compile("([^{}]+)\\{([^}]*)\\}").matcher(css);
         while (rule.find()) {
-            String selector = rule.group(1);
-            if (selector.contains("budget-rows") || selector.contains("budgets-card") || selector.contains("budget-attention")) {
-                assertThat(rule.group(2)).as("the rule for " + selector.strip()).doesNotContain("var(--attention)").doesNotContain("var(--over)");
+            if (rule.group(1).contains("budget-rows")) {
+                assertThat(rule.group(2)).as("the rule for " + rule.group(1).strip()).doesNotContain("var(--cat");
             }
         }
     }

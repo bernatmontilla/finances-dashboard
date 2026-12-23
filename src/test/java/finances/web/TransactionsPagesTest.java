@@ -152,6 +152,9 @@ class TransactionsPagesTest {
         String script = get("/app.js").body();
         assertThat(script).contains("form.filter-form").contains("addEventListener(\"change\"").contains("requestSubmit")
                 .contains("button[type=submit]").contains("button.hidden = true");
+        assertThat(page).as("said before the first control, and only where it is true: hidden until the script runs")
+                .containsPattern("(?s)<p class=\"muted filter-live\" hidden(=\"hidden\")?>The list updates when you change a filter\\.</p>\\s*<form method=\"get\"");
+        assertThat(script).contains("filter-live");
         assertThat(script).as("a reload, not a request of its own").doesNotContain("fetch(");
     }
 

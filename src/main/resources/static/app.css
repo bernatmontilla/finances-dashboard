@@ -138,6 +138,9 @@
 .cat-6 { --cat: var(--cat-6); }
 .cat-7 { --cat: var(--cat-7); }
 .cat-8 { --cat: var(--cat-8); }
+/* From the ninth category on a colour is used twice (cat-alt), so the shape tells them apart: a ring for a dot, an outlined light bar for a bar. */
+.dot.cat-alt, .cat-alt .dot { background: transparent; border: 3px solid var(--cat); }
+.cat-alt .review-bar .fill, .cat-alt svg.month-bars rect { fill-opacity: 0.35; stroke: var(--cat); stroke-width: 2; vector-effect: non-scaling-stroke; }
 
 * { box-sizing: border-box; }
 
@@ -183,12 +186,12 @@ a { color: var(--accent); }
 @media (max-width: 63.999rem) { .skip-link:focus { position: fixed; top: var(--space-2); left: var(--space-2); } }
 
 /* Phone: the bar shows Today, To do, Transactions, Plan and More; Wealth, Reports and Settings wait in the sheet. Labels may wrap and the count sits in the
-   corner of its cell, so nothing is cut off at 360 px. */
-.menu-list { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); }
+   corner of its cell, so nothing is cut off at 360 px. With large text a label keeps its width and the bar scrolls inside itself (issue #871). */
+.menu-list { display: grid; grid-template-columns: repeat(5, minmax(max-content, 1fr)); overflow-x: auto; }
 .menu-list > li { position: relative; min-width: 0; }
 .menu-list > li:not(.menu-bar):not(.menu-more) { display: none; }
 .menu-group > ul { display: none; }
-.menu-list a { min-width: 0; padding: 0 0 var(--space-1); align-items: flex-end; font-size: 0.75rem; line-height: 1.25; overflow-wrap: normal; }
+.menu-list a { min-width: 0; padding: 0 0 var(--space-1); align-items: flex-end; font-size: 0.8125rem; line-height: 1.25; overflow-wrap: normal; }
 .menu-list .menu-count { position: absolute; top: 2px; left: 50%; transform: translateX(-50%); min-width: 1rem; padding: 0 var(--space-1); font-size: 0.6875rem; line-height: 1rem; }
 html { scroll-padding-bottom: var(--menu-clearance); }
 
@@ -213,7 +216,7 @@ html { scroll-padding-bottom: var(--menu-clearance); }
   body { padding-top: calc(var(--tap) + 2 * var(--space-1) + 1px); }
   .menu:target { outline: none; }
   .menu { top: 0; bottom: auto; padding: var(--space-1) var(--space-4); border-top: 0; border-bottom: 1px solid var(--line); }
-  .menu-list { display: flex; align-items: center; gap: var(--space-1); max-width: calc(var(--page-width) - 2 * var(--space-4)); margin: 0 auto; }
+  .menu-list { display: flex; overflow-x: visible; align-items: center; gap: var(--space-1); max-width: calc(var(--page-width) - 2 * var(--space-4)); margin: 0 auto; }
   .menu-list > li { display: block !important; }
   .menu-list a { justify-content: flex-start; padding: 0 var(--space-3); font-size: 1rem; align-items: center; line-height: 1.5; }
   .menu-list .menu-count { position: static; transform: none; min-width: 1.5rem; padding: 0 var(--space-2); font-size: 0.875rem; line-height: 1.5rem; }
@@ -435,7 +438,6 @@ ul.attention li:not(:last-child)::after { content: ","; }
 .buildup .balance { display: block; }
 .list.nested { margin-left: var(--space-4); }
 .buildup-total { display: flex; justify-content: space-between; gap: var(--space-3); font-size: 1.125rem; border-top: 2px solid var(--line); padding-top: var(--space-2); }
-.notcounted { opacity: 0.85; }
 
 /* The standing of one reservation outside a list (the close page). */
 .reservation-due { display: flex; flex-wrap: wrap; gap: 0 var(--space-3); align-items: baseline; }
@@ -656,14 +658,16 @@ ul.rows .received li { padding: var(--space-2) 0; }
 .budget-state { font-weight: 600; }
 .budget-state.over { color: var(--over); border-color: var(--over); }
 .budget-state.near { color: var(--attention); border-color: var(--attention); }
-/* Budgets and forecast in the new style (issue #312). A budget is a bar in its category colour (the class on the row sets --cat) with a thin line for
-   where the month stands; the state is the word beside the name, so no colour carries meaning alone. */
+/* Budgets and forecast in the new style (issue #312). A budget is a bar in the colour of its state (issue #846: green on track, amber near or ahead, red over)
+   with a thin line for where the month stands; the state is the word beside the name, so no colour carries meaning alone. The dot has the category colour. */
 #budget-list .budgets { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0 var(--space-3); }
 #budget-list .budgets > li { min-width: 0; overflow-wrap: anywhere; }
 #budget-list .budgets .budget-head { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-2); align-items: baseline; margin: 0; }
 #budget-list .budgets .budget-bar { margin: var(--space-2) 0; height: 0.75rem; }
 #budget-list .budgets .budget-bar .track { fill: var(--line); }
-#budget-list .budgets .budget-bar .fill { fill: var(--cat, var(--accent)); }
+#budget-list .budgets .budget-bar .fill { fill: var(--in); }
+#budget-list .budgets .budget-bar .fill.near, #budget-list .budgets .budget-bar .fill.ahead { fill: var(--attention); }
+#budget-list .budgets .budget-bar .fill.over { fill: var(--over); }
 #budget-list .budget-bar .committed { fill: var(--planned); }
 #budget-list .budget-committed .committed-swatch { display: inline-block; width: 1.25rem; height: 0.25rem; margin-right: var(--space-2); vertical-align: middle; background: var(--planned); }
 #budget-list .budget-bar .month-halo { stroke: var(--surface); stroke-width: 5; }
@@ -705,6 +709,11 @@ ul.rows > li > svg.bars { grid-column: 1 / -1; display: block; width: 100%; marg
 /* A line over time drawn on the server (issue #123): a step line in the accent colour, an amount owed in the attention colour. */
 .line-chart { margin: var(--space-3) 0; }
 .line-chart svg { display: block; box-sizing: border-box; width: 100%; height: 8rem; padding: 4px 6px; overflow: visible; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); }
+/* The scale: the highest and the lowest value beside the picture, the first and the last day under it. */
+.chart-plot { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: var(--space-1) var(--space-2); font-size: 0.75rem; color: var(--muted); font-variant-numeric: tabular-nums; }
+.chart-plot > svg, .chart-plot > .chart-x { grid-column: 2; }
+.chart-plot > .chart-y { grid-column: 1; display: flex; flex-direction: column; justify-content: space-between; margin: 0; text-align: end; }
+.chart-plot > .chart-x { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 var(--space-3); margin: 0; }
 .line-chart path { fill: none; stroke: var(--accent); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
 .line-chart.owed path { stroke: var(--attention); }
 .line-chart path.put-in { stroke: var(--muted); stroke-width: 2; stroke-dasharray: 6 4; }
@@ -761,7 +770,6 @@ ul.rows > li > .chart-readout { grid-column: 1 / -1; margin: 0; }
 .budget-bar { display: block; flex: 0 0 100%; width: 100%; height: 0.5rem; margin-top: var(--space-2); }
 .budget-bar .track { fill: var(--line); }
 .budget-bar .fill { fill: var(--accent); }
-.budget-rows .budget-bar .fill { fill: var(--cat); }
 .needs-list a, .cards h3 a { display: inline-block; padding: var(--space-2) 0; }
 .cards .reservations-glance p { margin: var(--space-1) 0; }
 @media (min-width: 90rem) { .cards > #accounts-card { grid-column: span 2; } }
@@ -1399,9 +1407,12 @@ main > section.card { margin: var(--space-4) 0; }
 .budget-line { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 0 var(--space-3); }
 .budget-line .amount { font-weight: 600; }
 .budget-rows .budget-word, .reservations-glance-rows .reservation-words { margin: 0; font-size: 0.875rem; }
-/* The budget rows keep the colour of their category (decision 417): the state is told by the words, never by an amber or red bar. */
-.budget-rows .progress progress::-webkit-progress-value { background: var(--cat, var(--accent)); }
-.budget-rows .progress progress::-moz-progress-bar { background: var(--cat, var(--accent)); }
+/* The bar of a budget has the colour of its state (issue #846, in place of decision 417); the words say the same, so the colour is never alone. */
+.budget-rows .progress { --state: var(--in); }
+.budget-rows > li.near .progress { --state: var(--attention); }
+.budget-rows > li.over .progress { --state: var(--over); }
+.budget-rows .progress progress::-webkit-progress-value { background: var(--state); }
+.budget-rows .progress progress::-moz-progress-bar { background: var(--state); }
 .progress.reserved progress::-webkit-progress-value { background: var(--planned); }
 .progress.reserved progress::-moz-progress-bar { background: var(--planned); }
 .reservations-glance-rows > li { display: flex; flex-direction: column; gap: var(--space-1); }

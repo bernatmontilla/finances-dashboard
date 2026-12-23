@@ -509,7 +509,7 @@ class BudgetPagesTest {
 
         String page = get("/budgets").body();
 
-        assertThat(page).contains("class=\"fill\"").contains("width=\"25%\"").contains(COMMITTED_RECT).contains("x=\"25%\"")
+        assertThat(page).contains("class=\"fill on-track\"").contains("width=\"25%\"").contains(COMMITTED_RECT).contains("x=\"25%\"")
                 .contains("width=\"6%\"").contains("class=\"committed-swatch\" aria-hidden=\"true\"")
                 .contains("€25.00 committed to fixed costs").doesNotContain("style=\"").satisfies(PageAssertions.ONLY_THE_APP_SCRIPT);
         assertThat(page.indexOf("committed-swatch")).as("the swatch comes before the words").isLessThan(page.indexOf("€25.00 committed to fixed costs"));
@@ -564,7 +564,7 @@ class BudgetPagesTest {
     // ----- the new style (issue #312)
 
     @Test
-    void aBudgetIsABarInItsCategoryColourWithTheMonthMarkAndOneWord() throws Exception {
+    void aBudgetIsABarInTheColourOfItsStateWithTheMonthMarkAndOneWord() throws Exception {
         spend(100, "Groceries");
         post("/budgets", Map.of("category", Long.toString(category("Groceries")), "amount", "400.00"));
 
@@ -572,12 +572,13 @@ class BudgetPagesTest {
 
         assertThat(page).contains("class=\"budget-bar\"").contains("width=\"0%\"").contains("class=\"month-mark\"")
                 .contains("class=\"" + finances.categories.CategoryColour.cssClass(category("Groceries")) + "\"")
+                .contains("<rect class=\"fill on-track\"").contains("<span class=\"dot\" aria-hidden=\"true\"></span>")
                 .contains("pending budget-state on-track\">On track").doesNotContain("On track for this day of the month")
                 .doesNotContain("style=\"").satisfies(PageAssertions.ONLY_THE_APP_SCRIPT);
 
         spend(45000, "Groceries");
         String over = get("/budgets").body();
-        assertThat(over).contains("width=\"100%\"").contains("pending budget-state over\">Over the limit").doesNotContain("On track");
+        assertThat(over).contains("width=\"100%\"").contains("<rect class=\"fill over\"").contains("pending budget-state over\">Over the limit").doesNotContain("On track");
     }
 
     @Test

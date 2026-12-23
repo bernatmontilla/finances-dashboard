@@ -8,6 +8,7 @@
   <main id="content">
     <h1 id="transactions-heading" th:text="#{transactions.all.title}"></h1>
     <p th:each="key : ${errors}" class="error" role="alert" th:text="#{${key}}"></p>
+    <p class="muted filter-live" hidden th:text="#{transactions.filter.live}"></p>
     <form method="get" th:action="@{/transactions}" class="filter-form card" role="search">
       <div class="filter-main">
         <div class="field filter-q">

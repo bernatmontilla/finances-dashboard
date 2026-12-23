@@ -1025,7 +1025,7 @@ class ReviewPagesTest {
 
         String page = get("/review").body();
 
-        assertThat(page).contains("<h2 id=\"current\"").contains("Card Newest").contains("1 of 3").contains("<progress")
+        assertThat(page).contains("<h2 id=\"current\"").contains("Card Newest").contains("1 of 3").contains("<progress max=\"3\" value=\"0\"")
                 .doesNotContain("<tr id=\"review-")
                 .contains("See all 3 as a list").contains("href=\"/review?view=list\"");
         // The other rows are only in "Up next" (issue #742), never on the card itself.
@@ -1077,7 +1077,9 @@ class ReviewPagesTest {
         assertThat(get("/review?view=one&at=0").body()).doesNotContain("done today");
 
         post("/review/" + idOf("C-1") + "/category", Map.of("category", "none", "view", "one", "at", "0"));
-        assertThat(cardOf(get("/review?view=one&at=0").body())).contains("1 done today");
+        assertThat(cardOf(get("/review?view=one&at=0").body())).contains("1 done today")
+                .as("the bar counts what was answered today, not the position in the list").contains("<progress max=\"3\" value=\"1\"");
+        assertThat(cardOf(get("/review?view=one&at=1").body())).as("Skip for now is no answer").contains("<progress max=\"3\" value=\"1\"");
 
         get("/review?view=one&at=1");
         assertThat(get("/review?view=one&at=0").body()).as("Skip for now stores nothing").contains("1 done today");
@@ -1233,6 +1235,14 @@ class ReviewPagesTest {
         assertThat(pills).contains("Or choose another").doesNotContain("value=\"" + groceries + "\"");
         assertThat(pills.split("class=\"pill\"", -1).length - 1).isBetween(1, 6);
         assertThat(card).contains("All categories…").doesNotContain(" selected");
+    }
+
+    @Test
+    void withoutASuggestionTheButtonsAreNotCalledAnotherChoice() throws Exception {
+        history("Corner Grocery", "PN-H1", DAY.minusDays(40), "Groceries");
+        deliver(account, row(TransactionStatus.BOOKED, null, -1234, "Example Gym", "new", "PN-A", DAY));
+
+        assertThat(get("/review?view=one&at=0").body()).contains("class=\"one-pills\"").contains("Choose a category").doesNotContain("Or choose another");
     }
 
     @Test

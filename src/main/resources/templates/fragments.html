@@ -259,13 +259,18 @@
     (issues #729, #731); `AccessibilityGuardTest` refuses a chart without one.
   -->
   <figure th:fragment="namedLineChart(chart, nameKey)" class="line-chart" th:classappend="${chart.owed} ? 'owed'" th:attr="aria-label=${nameKey != null} ? #{${nameKey}}">
-    <svg th:attr="viewBox=${chart.viewBox}" width="100%" preserveAspectRatio="none" aria-hidden="true" focusable="false">
-      <line class="chart-zero" th:if="${chart.hasZeroLine()}" x1="0" th:attr="x2=${chart.width},y1=${chart.zeroY},y2=${chart.zeroY}" vector-effect="non-scaling-stroke"></line>
-      <path th:each="d : ${chart.paths}" th:attr="d=${d}" vector-effect="non-scaling-stroke"></path>
-      <path class="put-in" th:each="d : ${chart.putInPaths}" th:attr="d=${d}" vector-effect="non-scaling-stroke"></path>
-      <line class="chart-cursor" x1="0" x2="0" y1="0" y2="100" vector-effect="non-scaling-stroke"></line>
-      <line class="chart-mark" th:if="${chart.hasMark()}" th:classappend="${chart.mark.negative} ? 'negative'" th:attr="x1=${chart.mark.x},x2=${chart.mark.x},y1=0,y2=100" vector-effect="non-scaling-stroke"></line>
-    </svg>
+    <!-- The scale beside the picture repeats what the caption says in words, so it is hidden from a screen reader. -->
+    <div class="chart-plot">
+      <p class="chart-y" th:if="${chart.hasScale()}" aria-hidden="true"><span th:text="${chart.scaleTop}"></span><span th:text="${chart.scaleBottom}"></span></p>
+      <svg th:attr="viewBox=${chart.viewBox}" width="100%" preserveAspectRatio="none" aria-hidden="true" focusable="false">
+        <line class="chart-zero" th:if="${chart.hasZeroLine()}" x1="0" th:attr="x2=${chart.width},y1=${chart.zeroY},y2=${chart.zeroY}" vector-effect="non-scaling-stroke"></line>
+        <path th:each="d : ${chart.paths}" th:attr="d=${d}" vector-effect="non-scaling-stroke"></path>
+        <path class="put-in" th:each="d : ${chart.putInPaths}" th:attr="d=${d}" vector-effect="non-scaling-stroke"></path>
+        <line class="chart-cursor" x1="0" x2="0" y1="0" y2="100" vector-effect="non-scaling-stroke"></line>
+        <line class="chart-mark" th:if="${chart.hasMark()}" th:classappend="${chart.mark.negative} ? 'negative'" th:attr="x1=${chart.mark.x},x2=${chart.mark.x},y1=0,y2=100" vector-effect="non-scaling-stroke"></line>
+      </svg>
+      <p class="chart-x" aria-hidden="true"><span th:text="${chart.first}"></span><span th:text="${chart.last}"></span></p>
+    </div>
     <p class="chart-readout" aria-live="polite" hidden></p>
     <details class="details">
       <summary th:text="#{details.label}"></summary>

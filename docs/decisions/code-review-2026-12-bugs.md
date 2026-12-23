@@ -17,6 +17,11 @@ under a known reference replaced the first, and its note with it. For source *ba
   The reference stays readable in `raw`, and that is looked at before the row that holds the reference (`sharingReference`): the second of two
   equal payments stays itself, also when it is corrected, when the bank no longer lists the first. It can still take over its own pending row, with the owner's note.
 
+After the review in CI (one round): a row kept without its reference is also found when **nobody holds the reference any more** (the holder
+was removed as no longer reported, or was booked under another reference), by the same fingerprint: the same payment delivered again is not stored
+twice. When the row a booked delivery takes over is the holder itself, it keeps the reference whatever the order of the batch. A kept row that the
+bank corrects (a new fingerprint) takes the next free place under it, so it cannot meet a row of another source in `transactions_by_fingerprint`.
+
 CSV imports already refuse a repeated reference, and the bookkeeping source's reference is its own id: both are unchanged.
 
 Limits: two payments equal in all four fields *and* the reference count as one (it cannot be told from one listed twice). While a reference

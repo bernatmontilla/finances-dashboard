@@ -1152,4 +1152,69 @@ class TransactionServiceTest {
         assertThat(stored()).extracting(t -> t.bookingDate() + " " + t.description() + (t.pending() ? " pending" : ""))
                 .containsExactlyInAnyOrder(DAY + " Lunch", DAY.plusDays(1) + " Coffee pending", DAY.plusDays(2) + " Coffee");
     }
+
+    /** As {@link #fromTheBank} but with its own amount and reference, for payments that share one. */
+    private static DeliveredTransaction underReference(String reference, LocalDate date, TransactionStatus status, long cents, String description) {
+        return new DeliveredTransaction(date, null, cents, "EUR", cents == -10000 ? "Example Energy" : "Corner Grocery", SHOP_IBAN, description, status, reference,
+                "{\"entry_reference\":\"" + reference + "\",\"status\":\"" + status + "\"}");
+    }
+
+    @Test
+    void aPaymentKeptWithoutItsReferenceIsNotStoredAgainWhenTheHolderBecameBookedUnderAnotherReference() {
+        DeliveredTransaction energy = underReference("R1", DAY, TransactionStatus.BOOKED, -10000, "Energy bill");
+        bankDelivers(underReference("R1", DAY, TransactionStatus.PENDING, -1234, "Groceries"), energy);
+        long energyId = stored().stream().filter(t -> t.amount().cents() == -10000).findFirst().orElseThrow().id();
+        transactions.setNote(energyId, "About energy");
+
+        bankDelivers(underReference("R2", DAY.plusDays(1), TransactionStatus.BOOKED, -1234, "Groceries"));
+        bankDelivers(energy);
+        bankDelivers(energy);
+
+        assertThat(stored()).hasSize(2);
+        assertThat(transactions.get(energyId).note()).isEqualTo("About energy");
+    }
+
+    @Test
+    void aPaymentKeptWithoutItsReferenceIsNotStoredAgainWhenTheHolderWasRemovedAsNoLongerReported() {
+        DeliveredTransaction energy = underReference("R1", DAY, TransactionStatus.BOOKED, -10000, "Energy bill");
+        bankDelivers(underReference("R1", DAY, TransactionStatus.PENDING, -1234, "Groceries"), energy);
+        long energyId = stored().stream().filter(t -> t.amount().cents() == -10000).findFirst().orElseThrow().id();
+        transactions.setNote(energyId, "About energy");
+
+        transactions.deliverFromBank(everyday.id(), List.of(energy), DAY.minusDays(1));
+        assertThat(stored()).hasSize(1);
+        transactions.deliverFromBank(everyday.id(), List.of(energy), DAY.minusDays(1));
+
+        assertThat(stored()).singleElement().satisfies(t -> assertThat(t.note()).isEqualTo("About energy"));
+    }
+
+    @Test
+    void theHolderOfAReferenceKeepsItWhenItIsBookedAfterTheOtherOneInEitherOrder() {
+        DeliveredTransaction lunch = underReference("R1", DAY, TransactionStatus.PENDING, -1234, "Lunch");
+        DeliveredTransaction coffee = underReference("R1", DAY, TransactionStatus.PENDING, -1234, "Coffee");
+        bankDelivers(lunch, coffee);
+        DeliveredTransaction bookedLunch = underReference("R1", DAY.plusDays(1), TransactionStatus.BOOKED, -1234, "Lunch");
+        DeliveredTransaction bookedCoffee = underReference("R1", DAY.plusDays(1), TransactionStatus.BOOKED, -1234, "Coffee");
+
+        bankDelivers(bookedCoffee, bookedLunch);
+        bankDelivers(bookedLunch);
+        bankDelivers(bookedCoffee);
+        bankDelivers(bookedLunch, bookedCoffee);
+
+        assertThat(stored()).extracting(t -> t.bookingDate() + " " + t.description() + (t.pending() ? " pending" : ""))
+                .containsExactlyInAnyOrder(DAY.plusDays(1) + " Lunch", DAY.plusDays(1) + " Coffee");
+    }
+
+    @Test
+    void aSharedPaymentThatChangesItsDateNextToAnEqualPaymentWithoutAReferenceKeepsBothSyncsWorking() {
+        bankDelivers(underReference("R1", DAY, TransactionStatus.BOOKED, -1234, "Groceries"), underReference("R1", DAY, TransactionStatus.BOOKED, -10000, "Energy bill"));
+        transactions.deliver(everyday.id(), Source.CSV, java.util.stream.Stream.of(new DeliveredTransaction(DAY.plusDays(1), null, -10000, "EUR",
+                "Example Energy", SHOP_IBAN, "Energy bill", TransactionStatus.BOOKED, null, "")));
+
+        DeliveredTransaction corrected = underReference("R1", DAY.plusDays(1), TransactionStatus.BOOKED, -10000, "Energy bill");
+        transactions.deliverFromBank(everyday.id(), List.of(corrected), DAY.minusDays(1));
+        transactions.deliverFromBank(everyday.id(), List.of(corrected), DAY.minusDays(1));
+
+        assertThat(stored()).hasSize(3);
+    }
 }

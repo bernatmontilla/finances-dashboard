@@ -18,9 +18,9 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 
 /**
- * The monthly review page (issue #120), at {@code /monthly-review}: the review inbox keeps {@code /review}. The last full month by default,
+ * The monthly review page (issue #120), at {@code /monthly-review}: the review inbox keeps {@code /review}. The current month so far by default,
  * {@code ?month=YYYY-MM} for any earlier one. The rules live in {@code MonthlyReviewService} and {@code MonthlyReview}; this class reads the
- * month, calls them and shows what they say. The current month and later ones are not over: one line and a link to the last full month,
+ * month, calls them and shows what they say. A later month has not begun: one line and a link to the last full month,
  * no figures. An unreadable month shows its error and no figures, never another month. The savings goals (issue #286) are shown as they stand now,
  * with the age of their balance, for every month; the fixed costs (issue #242) and the reservations (issue #243) of the month are {@code reviewOf} of their services. A GET writes nothing.
  */
@@ -49,13 +49,13 @@ class MonthlyReviewController {
         YearMonth current = reviews.thisMonth();
         YearMonth wanted;
         try {
-            wanted = month == null || month.isBlank() ? current.minusMonths(1) : readMonth(month);
+            wanted = month == null || month.isBlank() ? current : readMonth(month);
         } catch (DateTimeException e) {
             model.addAttribute("error", "error.monthlyReview.month_invalid");
             response.setStatus(HttpStatus.BAD_REQUEST.value());
             return "monthly-review";
         }
-        if (!wanted.isBefore(current)) {
+        if (wanted.isAfter(current)) {
             model.addAttribute("notOver", MonthlyReviewViews.nav(wanted, current));
             return "monthly-review";
         }
@@ -69,7 +69,7 @@ class MonthlyReviewController {
     }
 
     /** A month as {@code 2026-06}; a year outside 0001 to 9999 is not read (the neighbouring months and the stored form need four digits). */
-    private static YearMonth readMonth(String text) {
+    static YearMonth readMonth(String text) {
         YearMonth month = YearMonth.parse(text.strip());
         if (month.getYear() < 1 || month.getYear() > 9998) {
             throw new DateTimeException("month out of range");

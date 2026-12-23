@@ -134,8 +134,10 @@ parts, page patterns) is in [DESIGN.md](DESIGN.md), with pictures in `design/`.
   amount expected in a given month. The review shows expected against what arrived.
 - An optional monthly budget per private category, with progress during the month. What is left is
   not carried over.
-- A monthly and a yearly review: income, spending per category compared with the average,
-  savings rate and the biggest changes.
+- What was spent this month so far, per category and compared with the usual by the same day, on
+  *Today*; a category leads to its counterparties and their payments.
+- A monthly and a yearly review: spending per category compared with the average, the biggest
+  changes with the counterparties behind them, income and the savings rate.
 - A forecast of private balances to the end of the month and the next three months, from income
   sources, fixed costs, reservations and the average spending of categories without a budget,
   showing the lowest expected balance.
@@ -234,8 +236,10 @@ parts, page patterns) is in [DESIGN.md](DESIGN.md), with pictures in `design/`.
   transfers, fixed costs that need a decision and possible income sources.
 - **Review inbox** (*Categorise* on the *To do* page): the transactions without a category from the
   inbox start date on.
-- **Today**: the first page (the overview): the headline numbers, what needs the owner and what is
-  still to come.
+- **Today**: the first page (the overview): what was spent this month, the headline numbers, what
+  needs the owner and what is still to come.
+- **Usual**: the average of the twelve months before (or as many as there are). For the month that
+  is still running, each of them counts up to the same day of the month.
 - **Inbox start date**: the first booking date the inbox asks about.
 - **Suggestion**: the category the inbox proposes for a row, from the same counterparty's most
   recent category. Never set without the owner's tap.

@@ -276,6 +276,8 @@ mention the test here.
 - Monthly review (#120): `/monthly-review` (`/review` is the review inbox, #92). Averages, differences, biggest changes, the savings rate and "is this month complete" are
   `MonthlyReview` (pure) only; `MonthlyReviewService` gathers the facts, the view only shows them. Every figure must add up from `/transactions` with the same filters
   (`MonthlyReviewServiceTest` checks three months of a fictional year), and a month an account may not fully cover says so instead of showing a confident total.
+  The running month is compared up to the same day (`MonthlyReview.comparedThrough`), so its averages differ from those of the same month once it is over; Today, the
+  review and `/spending` all read them from `MonthlyReviewService` (`docs/decisions/spending-this-month.md`).
 
 - Balance history chart (#123): one value per day is `AccountService.dailyHistory`, the carry-forward and the gaps are `finances.money.BalanceSeries` (the
   limit is `FreshnessService.limitDays`, so a gap is where the figure would be stale), the drawing is `finances.web.LineChart` and `fragments :: lineChart`; all

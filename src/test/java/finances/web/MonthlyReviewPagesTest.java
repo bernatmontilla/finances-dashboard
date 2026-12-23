@@ -134,6 +134,11 @@ class MonthlyReviewPagesTest {
         return YearMonth.from(LocalDate.now(clock)).minusMonths(1);
     }
 
+    /** The review of the last full month: the page itself opens on the month that is running. */
+    private String lastReview() {
+        return "/monthly-review?month=" + lastFullMonth();
+    }
+
     private long category(String name) {
         return categories.categories().stream().filter(c -> c.name().equals(name)).findFirst().orElseThrow().id();
     }
@@ -167,18 +172,19 @@ class MonthlyReviewPagesTest {
     }
 
     @Test
-    void theLastFullMonthIsShownByDefaultWithItsNavigationAndAge() throws Exception {
+    void aFullMonthIsShownWithItsNavigationAndAge() throws Exception {
         history();
         YearMonth last = lastFullMonth();
         book(last.atDay(3), -10000, "Corner Grocery", "NL10SHOP0000000101", "Groceries");
 
-        HttpResponse<String> response = get("/monthly-review");
+        HttpResponse<String> response = get(lastReview());
         String page = response.body();
 
         assertThat(response.statusCode()).isEqualTo(200);
         assertThat(page).contains("Monthly review").contains("Review of " + finances.testing.ShownDates.month(last)).contains("href=\"/monthly-review\"")
                 .contains("aria-current=\"page\"").contains("href=\"/monthly-review?month=" + last.minusMonths(1) + "\"");
-        assertThat(page).as("no later month than the last full one").doesNotContain("month=" + YearMonth.from(LocalDate.now(clock)));
+        assertThat(page).as("the running month is the next one, and there is none after it").contains("href=\"/monthly-review?month=" + last.plusMonths(1) + "\"")
+                .doesNotContain("month=" + last.plusMonths(2));
         assertThat(page).as("the age line is there").contains("only as current as the latest delivery").contains("Read from transactions");
         assertThat(page).contains("id=\"income\"").contains("id=\"spending\"").contains("id=\"budgets\"").contains("id=\"savings\"")
                 .contains("id=\"changes\"").contains("id=\"todo\"");
@@ -192,7 +198,7 @@ class MonthlyReviewPagesTest {
         categories.setSplit(dinner, List.of(new finances.categories.SplitParts.Row(String.valueOf(category("Eating out")), "", "30.00", ""),
                 new finances.categories.SplitParts.Row("", "Robin Example", "30.00", ""), new finances.categories.SplitParts.Row("", "Alex Sample", "", "")));
 
-        String page = get("/monthly-review").body();
+        String page = get(lastReview()).body();
 
         assertThat(page).contains("Spending €30.00").doesNotContain("Spending €90.00");
     }
@@ -205,18 +211,24 @@ class MonthlyReviewPagesTest {
     }
 
     @Test
-    void theThreeFiguresComeFirstThenTheBarsThenTheCardsThenTheDetails() throws Exception {
+    void theSpendingComesFirstThenWhereItWentThenWhatChangedAndTheRestIsOneFold() throws Exception {
         history();
         book(lastFullMonth().atDay(3), -10000, "Corner Grocery", "NL10SHOP0000000101", "Groceries");
 
-        String page = get("/monthly-review").body();
+        String page = get(lastReview()).body();
 
         assertThat(page).contains("<section id=\"summary\"").contains("Income €").contains("Spending €100.00").contains("Savings rate");
         assertThat(page.indexOf("id=\"summary\"")).isLessThan(page.indexOf("id=\"spending\""));
         assertThat(page.indexOf("id=\"spending\"")).isLessThan(page.indexOf("id=\"changes\""));
         assertThat(page.indexOf("id=\"changes\"")).isLessThan(page.indexOf("id=\"income\""));
         assertThat(page.indexOf("id=\"todo\"")).isLessThan(page.indexOf("id=\"budgets\""));
-        assertThat(page).as("the changes and the to-do are cards in one grid").contains("<div class=\"cards review-cards\">")
+        int fold = page.indexOf("<details class=\"details review-more\">");
+        assertThat(fold).as("what changed is in view, the rest folded").isGreaterThan(page.indexOf("id=\"changes\"")).isLessThan(page.indexOf("id=\"savings\""))
+                .isLessThan(page.indexOf("id=\"todo\""));
+        assertThat(page.substring(page.indexOf("id=\"summary\""), page.indexOf("id=\"spending\""))).as("only the spending is above the categories")
+                .contains("Spending €100.00").contains("€70.00 more than usual").contains("Usual is €30.00: your average over the 2 months before.")
+                .doesNotContain("Income €").doesNotContain("Saved");
+        assertThat(page).as("the changes and the to-do are cards").contains("<div class=\"cards review-cards\">")
                 .contains("<section id=\"changes\" class=\"card\">").contains("<section id=\"todo\" class=\"card\">");
         assertThat(page).as("no ? help and no paragraph above the figures: the intros are behind Details and keep their text")
                 .doesNotContain("class=\"page-help\"").doesNotContain("<details class=\"help\">")
@@ -230,7 +242,7 @@ class MonthlyReviewPagesTest {
         history();
         book(lastFullMonth().atDay(6), -7500, "Example Landlord", null, "Housing");
 
-        String page = get("/monthly-review").body();
+        String page = get(lastReview()).body();
 
         assertThat(page).contains("<div id=\"savings\" class=\"card review-figure negative\"").contains("Saved -€75.00")
                 .contains("There was no income this month, so there is no share to show.");
@@ -238,18 +250,17 @@ class MonthlyReviewPagesTest {
     }
 
     @Test
-    void anIncompleteMonthShowsItsNoticeBeforeTheFiguresAndMarksEachOfThem() throws Exception {
+    void anIncompleteMonthSaysSoOnceUnderTheTotalAndFoldsTheReasons() throws Exception {
         history();
         jdbc.sql("delete from balance").update();
         accounts.addBalance(account, Money.eur(1000), LocalDate.now(clock).minusDays(90));
 
-        String page = get("/monthly-review").body();
-        String summary = page.substring(page.indexOf("<section id=\"summary\""), page.indexOf("</section>", page.indexOf("<section id=\"summary\"")));
+        String page = get(lastReview()).body();
 
         assertThat(page.indexOf("id=\"summary\"")).as("the figures come first, the notice with the causes after them").isLessThan(page.indexOf("id=\"incomplete\""));
         assertThat(page.indexOf("id=\"incomplete\"")).isLessThan(page.indexOf("id=\"spending\""));
         assertThat(page).contains("class=\"notice warning\"");
-        assertThat(summary.split("class=\"pending\">incomplete", -1)).as("one mark on each of the three figures").hasSize(4);
+        assertThat(page).as("said once, not beside every figure").containsOnlyOnce("Part of this month may be missing").doesNotContain(">incomplete<");
     }
 
     @Test
@@ -260,7 +271,7 @@ class MonthlyReviewPagesTest {
         book(last.atDay(4), -2000, "Example Energy", null, "Housing");
         book(last.atDay(5), -500, "Example Telecom", null, null);
 
-        String page = get("/monthly-review").body();
+        String page = get(lastReview()).body();
         String groceries = item(page, "<li class=\"" + CategoryColour.cssClass(category("Groceries")) + "\">");
         String housing = item(page, "<li class=\"" + CategoryColour.cssClass(category("Housing")) + "\">");
         String none = item(page, "<li id=\"spending-no-category\" class=\"no-category\">");
@@ -276,14 +287,14 @@ class MonthlyReviewPagesTest {
         assertThat(housing).contains("<title>Spent €20.00. Average of 2 months: ").contains("</title>");
         assertThat(none).contains("<title>Spent €5.00");
         assertThat(none).as("the word the product uses (issue #444)").contains("Not categorised").doesNotContain("No category");
-        assertThat(page).contains("Average of 2 months: €30.00").contains("€70.00 above the average");
+        assertThat(page).contains("Average of 2 months: €30.00").contains("€70.00 more than usual");
     }
 
     @Test
     void withNoEarlierMonthsThereIsNoMarkAtAnAverage() throws Exception {
         book(lastFullMonth().atDay(1), -12000, "Example Gym", null, "Eating out");
 
-        String page = get("/monthly-review").body();
+        String page = get(lastReview()).body();
 
         assertThat(page).contains("class=\"fill\"").doesNotContain("average-mark");
     }
@@ -295,7 +306,7 @@ class MonthlyReviewPagesTest {
         book(last.atDay(3), -1000, "Corner Grocery", "NL10SHOP0000000101", "Groceries");
         book(last.atDay(9), 3000, "Corner Grocery", "NL10SHOP0000000101", "Groceries");
 
-        String page = get("/monthly-review").body();
+        String page = get(lastReview()).body();
         String groceries = item(page, "<li class=\"" + CategoryColour.cssClass(category("Groceries")) + "\">");
 
         assertThat(groceries).contains("Spent -€20.00").contains("class=\"track\"").doesNotContain("class=\"fill\"").contains("average-mark");
@@ -316,20 +327,51 @@ class MonthlyReviewPagesTest {
         String page = get("/monthly-review?month=" + earlier).body();
 
         assertThat(page).contains("Review of " + finances.testing.ShownDates.month(earlier)).contains("Spent €40.00").contains("href=\"/monthly-review?month=" + lastFullMonth() + "\"")
-                .contains("Last full month");
+                .contains("href=\"/monthly-review\">This month</a>");
     }
 
     @Test
-    void theCurrentMonthIsNotOverYetAndShowsNoFiguresButALinkToTheLastFullMonth() throws Exception {
+    void thePageOpensOnTheRunningMonthSoFarWithoutWhatCanOnlyBeToldWhenItIsOver() throws Exception {
+        history();
+        LocalDate today = LocalDate.now(clock);
+        book(today, -10000, "Corner Grocery", "NL10SHOP0000000101", "Groceries");
+
+        String page = get("/monthly-review").body();
+
+        assertThat(page).contains(finances.testing.ShownDates.month(YearMonth.from(today)) + " so far").contains("Spending so far €100.00")
+                .contains("href=\"/monthly-review?month=" + lastFullMonth() + "\"").doesNotContain("month=" + YearMonth.from(today).plusMonths(1));
+        assertThat(page).contains("id=\"spending\"").contains("id=\"changes\"").contains("id=\"todo\"").contains("id=\"budgets\"");
+        assertThat(page).as("what was saved, the fixed costs and the reservations wait for the end of the month").doesNotContain("id=\"savings\"")
+                .doesNotContain("id=\"fixed-costs\"").doesNotContain("id=\"reservations\"");
+        assertThat(page).as("a running month is not incomplete for being unfinished").doesNotContain("id=\"incomplete\"");
+    }
+
+    @Test
+    void aMonthThatHasNotBegunShowsNoFiguresButALinkToTheLastFullMonth() throws Exception {
         history();
         YearMonth current = YearMonth.from(LocalDate.now(clock));
 
-        HttpResponse<String> response = get("/monthly-review?month=" + current);
+        HttpResponse<String> response = get("/monthly-review?month=" + current.plusMonths(3));
 
         assertThat(response.statusCode()).isEqualTo(200);
         assertThat(response.body()).contains("not over yet").contains("href=\"/monthly-review?month=" + lastFullMonth() + "\"")
                 .doesNotContain("id=\"spending\"").doesNotContain("id=\"income\"");
-        assertThat(get("/monthly-review?month=" + current.plusMonths(3)).body()).contains("not over yet").doesNotContain("id=\"spending\"");
+    }
+
+    @Test
+    void aChangeNamesTheShopsBehindItAndLeadsToThem() throws Exception {
+        history();
+        YearMonth last = lastFullMonth();
+        book(last.atDay(3), -12000, "Example Gym", null, "Eating out");
+        book(last.atDay(4), -3000, "Alex Sample", null, "Eating out");
+        book(last.atDay(5), -100, "Robin Example", null, "Eating out");
+
+        String page = get(lastReview()).body();
+        String changes = page.substring(page.indexOf("<section id=\"changes\""), page.indexOf("</section>", page.indexOf("<section id=\"changes\"")));
+
+        assertThat(changes).contains("href=\"/spending?month=" + last + "&amp;category=" + category("Eating out") + "\"").contains("Eating out: €151.00 more than usual")
+                .contains("Example Gym: €120.00 more").contains("Alex Sample: €30.00 more").as("too small to explain it").doesNotContain("Robin Example");
+        assertThat(changes).as("a shop that was not visited explains a fall").contains("Groceries: €30.00 less than usual").contains("Corner Grocery: €30.00 less");
     }
 
     @Test
@@ -343,18 +385,17 @@ class MonthlyReviewPagesTest {
     }
 
     @Test
-    void eachCategoryLineLinksToTheTransactionsPageWithTheSameFilters() throws Exception {
+    void eachCategoryLineLinksToItsShopsAndPayments() throws Exception {
         history();
         YearMonth last = lastFullMonth();
         book(last.atDay(3), -10000, "Corner Grocery", "NL10SHOP0000000101", "Groceries");
         book(last.atDay(4), -500, "Example Telecom", null, null);
 
-        String page = get("/monthly-review").body();
-        String filters = "scope=private&amp;from=" + last.atDay(1) + "&amp;to=" + last.atEndOfMonth();
+        String page = get(lastReview()).body();
 
-        assertThat(page).contains("href=\"/transactions?" + filters + "&amp;category=" + category("Groceries") + "\"")
-                .contains("href=\"/transactions?" + filters + "&amp;category=none\"");
-        assertThat(page).contains("Spent €100.00").contains("Spent €5.00").contains("Average of 2 months: €30.00").contains("€70.00 above the average");
+        assertThat(page).contains("href=\"/spending?month=" + last + "&amp;category=" + category("Groceries") + "\"")
+                .contains("href=\"/spending?month=" + last + "&amp;category=none\"");
+        assertThat(page).contains("Spent €100.00").contains("Spent €5.00").contains("Average of 2 months: €30.00").contains("€70.00 more than usual");
         assertThat(page).contains("Total spending");
     }
 
@@ -364,9 +405,9 @@ class MonthlyReviewPagesTest {
         YearMonth last = lastFullMonth();
         book(last.atDay(3), -12000, "Example Gym", null, "Eating out");
 
-        String page = get("/monthly-review").body();
+        String page = get(lastReview()).body();
 
-        assertThat(page).contains("Eating out €120.00 above your average").contains("Groceries €30.00 below your average");
+        assertThat(page).contains("Eating out: €120.00 more than usual").contains("Groceries: €30.00 less than usual");
     }
 
     @Test
@@ -374,10 +415,10 @@ class MonthlyReviewPagesTest {
         YearMonth last = lastFullMonth();
         book(last.atDay(1), -12000, "Example Gym", null, "Eating out");
 
-        String page = get("/monthly-review").body();
+        String page = get(lastReview()).body();
 
         assertThat(page).contains("Spent €120.00").contains("No earlier months to compare with").contains("nothing to say about changes yet")
-                .doesNotContain("above your average");
+                .doesNotContain("more than usual");
     }
 
     @Test
@@ -388,7 +429,7 @@ class MonthlyReviewPagesTest {
         book(last.atDay(5), 100000, "Example Client BV", "NL53SHOP0000000103", null);
         book(last.atDay(6), -75000, "Example Landlord", null, "Housing");
 
-        String page = get("/monthly-review").body();
+        String page = get(lastReview()).body();
 
         assertThat(page).contains("Income €1,000.00").contains("Spending €750.00").contains("Saved €250.00").contains("That is 25% of your income");
     }
@@ -398,7 +439,7 @@ class MonthlyReviewPagesTest {
         history();
         book(lastFullMonth().atDay(6), -7500, "Example Landlord", null, "Housing");
 
-        assertThat(get("/monthly-review").body()).contains("Saved -€75.00").contains("There was no income this month");
+        assertThat(get(lastReview()).body()).contains("Saved -€75.00").contains("There was no income this month");
     }
 
     @Test
@@ -411,7 +452,7 @@ class MonthlyReviewPagesTest {
                 .update();
         book(last.atDay(10), 123456, "Example Client BV", "NL53SHOP0000000103", "Groceries");
 
-        String page = get("/monthly-review").body();
+        String page = get(lastReview()).body();
 
         assertThat(page).contains("Spent €37.66").contains("Counted as income, not as spending: €1,234.56")
                 .as("the left-out row shows money in with its sign").contains("+ €1,234.56");
@@ -426,7 +467,7 @@ class MonthlyReviewPagesTest {
         book(last.atDay(10), 123456, "Example Client BV", "NL53SHOP0000000103", null);
         book(last.atDay(12), 2500, "Example Landlord", "NL80SHOP0000000102", null);
 
-        String page = get("/monthly-review").body();
+        String page = get(lastReview()).body();
         String income = page.substring(page.indexOf("<section id=\"income\""), page.indexOf("<section id=\"budgets\""));
 
         int totals = income.indexOf("<dl class=\"fields\">");
@@ -444,10 +485,10 @@ class MonthlyReviewPagesTest {
     void otherIncomeOfTheMonthLinksToItsPaymentsOnTheTransactionsPageAndOnlyWhenThereIsSome() throws Exception {
         history();
         YearMonth last = lastFullMonth();
-        assertThat(get("/monthly-review").body()).doesNotContain("income=other");
+        assertThat(get(lastReview()).body()).doesNotContain("income=other");
         book(last.atDay(12), 2500, "Example Landlord", "NL80SHOP0000000102", null);
 
-        String page = get("/monthly-review").body();
+        String page = get(lastReview()).body();
         String income = page.substring(page.indexOf("<section id=\"income\""), page.indexOf("<section id=\"budgets\""));
 
         assertThat(income).contains("from=" + last.atDay(1) + "&amp;to=" + last.atEndOfMonth() + "&amp;income=other").contains("Show the payments");
@@ -467,7 +508,7 @@ class MonthlyReviewPagesTest {
         book(last.atDay(14), -13000, "Example Energy", "NL10SHOP0000000101", null);
         fixedCosts.matchPayments();
 
-        String page = get("/monthly-review").body();
+        String page = get(lastReview()).body();
         String section = page.substring(page.indexOf("<section id=\"fixed-costs\""), page.indexOf("<section id=\"goals\"") > 0
                 ? page.indexOf("<section id=\"goals\"") : page.length());
         String todo = page.substring(page.indexOf("<section id=\"todo\""), page.indexOf("<section id=\"income\""));
@@ -486,7 +527,7 @@ class MonthlyReviewPagesTest {
     void aMonthWithNoFixedCostAndAMonthBeyondTheHistorySayTheirOwnLine() throws Exception {
         history();
 
-        String page = get("/monthly-review").body();
+        String page = get(lastReview()).body();
         String old = get("/monthly-review?month=" + lastFullMonth().minusMonths(14)).body();
 
         assertThat(page).contains("No fixed cost had a charge in this month.").doesNotContain("id=\"todo-fixed-costs\"");
@@ -509,7 +550,7 @@ class MonthlyReviewPagesTest {
         jdbc.sql("update reservation set due_date = ? where id = ?").params(last.atDay(15).toString(), closed.id()).update();
         jdbc.sql("update reservation set closed_at = ? where id = ?").params(last.atDay(20) + "T10:00:00Z", closed.id()).update();
 
-        String page = get("/monthly-review").body();
+        String page = get(lastReview()).body();
         String section = page.substring(page.indexOf("<section id=\"reservations\""), page.indexOf("<section id=\"goals\"") > 0
                 ? page.indexOf("<section id=\"goals\"") : page.length());
 
@@ -529,20 +570,20 @@ class MonthlyReviewPagesTest {
     void withNoReservationTheSectionSaysSo() throws Exception {
         history();
 
-        assertThat(get("/monthly-review").body()).contains("No reservation was open or closed in this month.");
+        assertThat(get(lastReview()).body()).contains("No reservation was open or closed in this month.");
     }
 
     @Test
     void theSavingsGoalsAreShownAsTheyStandNowWithTheAgeOfTheirBalanceAndOnlyWhenThereAreOpenOnes() throws Exception {
         history();
-        assertThat(get("/monthly-review").body()).as("no goal, no section").doesNotContain("id=\"goals\"");
+        assertThat(get(lastReview()).body()).as("no goal, no section").doesNotContain("id=\"goals\"");
 
         long savings = accounts.addManual("Rainy day", Scope.PRIVATE, Kind.SAVINGS, "NL24XMPL0000000002").id();
         accounts.addBalance(savings, Money.eur(130_000), LocalDate.now(clock));
         goals.add(savings, "New bike", Money.eur(100_000), LocalDate.now(clock).plusMonths(7), Money.eur(50_000));
         goals.add(savings, "Holiday fund", Money.eur(120_000), null, Money.eur(70_000));
 
-        String page = get("/monthly-review").body();
+        String page = get(lastReview()).body();
         String section = page.substring(page.indexOf("<section id=\"goals\""));
 
         assertThat(page.indexOf("<section id=\"goals\"")).as("after the budgets").isGreaterThan(page.indexOf("<section id=\"budgets\""));
@@ -561,7 +602,7 @@ class MonthlyReviewPagesTest {
         goals.add(savings, "Holiday fund", Money.eur(120_000), null, Money.eur(40_000));
         accounts.addBalance(savings, Money.eur(50_000), LocalDate.now(clock));
 
-        String section = get("/monthly-review").body();
+        String section = get(lastReview()).body();
         section = section.substring(section.indexOf("<section id=\"goals\""));
 
         assertThat(section).contains("Under water").contains("role=\"status\"");
@@ -576,7 +617,7 @@ class MonthlyReviewPagesTest {
                 .update();
         book(last.atDay(10), 123456, "Example Client BV", "NL53SHOP0000000103", "Groceries");
 
-        String page = get("/monthly-review").body();
+        String page = get(lastReview()).body();
 
         assertThat(page).containsPattern("<details class=\"details\">\\s*<summary>Counted as income, not as spending");
         assertThat(page).as("the age class is for age badges only").doesNotContain("<details class=\"age").doesNotContainPattern("<details[^>]*class=\"age muted\"[^>]*open");
@@ -585,14 +626,14 @@ class MonthlyReviewPagesTest {
     @Test
     void aStaleAccountMarksTheMonthIncompleteAndAFreshOneDoesNot() throws Exception {
         history();
-        assertThat(get("/monthly-review").body()).doesNotContain("may be incomplete").doesNotContain("id=\"incomplete\"");
+        assertThat(get(lastReview()).body()).doesNotContain("may be missing").doesNotContain("id=\"incomplete\"");
 
         jdbc.sql("delete from balance").update();
         accounts.addBalance(account, Money.eur(1000), LocalDate.now(clock).minusDays(90));
 
-        String page = get("/monthly-review").body();
+        String page = get(lastReview()).body();
 
-        assertThat(page).contains("id=\"incomplete\"").contains("The data of this month may be incomplete").contains("Everyday: its figures are out of date")
+        assertThat(page).contains("id=\"incomplete\"").contains("Part of this month may be missing").contains("Everyday: its figures are out of date")
                 .contains("not updated for 90 days");
     }
 
@@ -600,7 +641,7 @@ class MonthlyReviewPagesTest {
     void aMonthBeforeTheFirstTransactionOfAnAccountIsMarkedIncomplete() throws Exception {
         book(lastFullMonth().atDay(15), -1000, "Corner Grocery", "NL10SHOP0000000101", "Groceries");
 
-        assertThat(get("/monthly-review").body()).contains("id=\"incomplete\"")
+        assertThat(get(lastReview()).body()).contains("id=\"incomplete\"")
                 .contains("Everyday: its first transaction is dated " + longDate(lastFullMonth().atDay(15)) + ", after the start of the month");
     }
 
@@ -615,7 +656,7 @@ class MonthlyReviewPagesTest {
         book(lastFullMonth().atDay(4), -500, "Example Telecom", null, null);
         book(lastFullMonth().atDay(5), 700, "Alex Sample", null, null);
 
-        String page = get("/monthly-review").body();
+        String page = get(lastReview()).body();
 
         assertThat(page).contains("2 transactions of this month wait in the review inbox").contains("href=\"/review\"")
                 .contains("1 payment of other income can be linked to a source").contains("href=\"/income?month=" + lastFullMonth() + "\"");
@@ -634,7 +675,7 @@ class MonthlyReviewPagesTest {
                 .query(Long.class).single();
         LogCapture log = LogCapture.open(context);
         try (log) {
-            assertThat(get("/monthly-review").body()).contains("1,234.56").contains("SecretSource");
+            assertThat(get(lastReview()).body()).contains("1,234.56").contains("SecretSource");
             assertThat(get("/monthly-review?month=" + last.minusMonths(1)).statusCode()).isEqualTo(200);
             assertThat(get("/monthly-review?month=abc").statusCode()).isEqualTo(400);
             assertThat(get("/accounts/abc").statusCode()).isEqualTo(400);
@@ -647,5 +688,54 @@ class MonthlyReviewPagesTest {
         assertThat(everything).as("the capture sees Spring\'s own line on a request thread").contains("MethodArgumentTypeMismatchException");
         assertThat(everything).doesNotContain("SecretCounterparty", "SecretSource", "1234.56", "1,234.56", "123456", "987.65", "98765", "NL10SHOP0000000101",
                 "NL53SHOP0000000103", "NL51XMPL0000000001");
+    }
+
+    // ----- one category, down to its payments (docs/decisions/spending-this-month.md)
+
+    @Test
+    void aCategoryLeadsToItsShopsAndEachShopToItsPayments() throws Exception {
+        history();
+        YearMonth last = lastFullMonth();
+        book(last.atDay(8), -1500, "Example Gym", null, "Eating out");
+
+        HttpResponse<String> response = get("/spending?month=" + last + "&category=" + category("Eating out"));
+
+        String page = response.body();
+        assertThat(response.statusCode()).isEqualTo(200);
+        assertThat(page).contains("<h1>Eating out</h1>").contains("more than usual").contains("<details class=\"payee\">").contains("Example Gym")
+                .contains("€15.00").contains("1 payment").containsPattern("href=\"/transactions/\\d+\"")
+                .contains("href=\"/spending?month=" + last.minusMonths(1) + "&amp;category=" + category("Eating out") + "\"")
+                .contains("href=\"/monthly-review?month=" + last + "\"")
+                .contains("href=\"/transactions?scope=private&amp;from=" + last.atDay(1) + "&amp;to=" + last.atEndOfMonth() + "&amp;category=" + category("Eating out") + "\"");
+        assertThat(page).satisfies(PageAssertions.ONLY_THE_APP_SCRIPT);
+    }
+
+    @Test
+    void aCategoryPageOpensOnTheRunningMonthAndRefusesWhatItCannotShow() throws Exception {
+        history();
+
+        assertThat(get("/spending?category=none").body()).contains("<h1>Not categorised</h1>").contains(" so far");
+        assertThat(get("/spending?category=" + category("Groceries")).body()).contains("Nothing was spent here in this month.");
+        assertThat(get("/spending?month=2026-13&category=none").statusCode()).isEqualTo(400);
+        HttpResponse<String> later = get("/spending?month=" + lastFullMonth().plusMonths(2) + "&category=none");
+        assertThat(later.statusCode()).isEqualTo(400);
+        assertThat(later.body()).contains("This month has not started yet.");
+        for (String unknown : new String[] {"999999", "abc", ""}) {
+            assertThat(get("/spending?category=" + unknown).statusCode()).as(unknown).isEqualTo(404);
+        }
+    }
+
+    @Test
+    void aCategoryPageWritesNothingAndLogsNoAmountOrName() throws Exception {
+        history();
+        long groceries = category("Groceries");
+        String counts = "select (select count(*) from transactions) || '/' || (select count(*) from transaction_category) || '/' || (select count(*) from budget)";
+        String before = jdbc.sql(counts).query(String.class).single();
+        LogCapture log = LogCapture.open(context);
+        try (log) {
+            assertThat(get("/spending?month=" + lastFullMonth().minusMonths(1) + "&category=" + groceries).body()).contains("€40.00").contains("Corner Grocery");
+        }
+        assertThat(log.list).extracting(ILoggingEvent::getFormattedMessage).noneMatch(line -> line.contains("40.00") || line.contains("Corner Grocery"));
+        assertThat(jdbc.sql(counts).query(String.class).single()).isEqualTo(before);
     }
 }

@@ -304,4 +304,99 @@ class MonthlyReviewTest {
         assertThat(MonthlyReview.gaps(MONTH, MONTH, List.of(late), ZONE))
                 .isEqualTo(MonthlyReview.review(new Facts(MONTH, Optional.empty(), List.of(), none(), 0, List.of(late), ZONE)).gaps());
     }
+
+    // ----- this month so far, and the counterparties behind a change (docs/decisions/spending-this-month.md)
+
+    @Test
+    void theRunningMonthIsComparedUpToTodayAndAWholeMonthWithWholeMonths() {
+        assertThat(MonthlyReview.comparedThrough(MONTH, LocalDate.of(2026, 11, 1))).isEqualTo(1);
+        assertThat(MonthlyReview.comparedThrough(MONTH, LocalDate.of(2026, 11, 29))).isEqualTo(29);
+        assertThat(MonthlyReview.comparedThrough(MONTH, LocalDate.of(2026, 11, 30))).as("the last day: also the 31st of October counts")
+                .isEqualTo(MonthlyReview.WHOLE_MONTH);
+        assertThat(MonthlyReview.comparedThrough(MONTH, LocalDate.of(2026, 12, 5))).isEqualTo(MonthlyReview.WHOLE_MONTH);
+        assertThat(MonthlyReview.comparedThrough(YearMonth.of(2027, 2), LocalDate.of(2027, 2, 28))).isEqualTo(MonthlyReview.WHOLE_MONTH);
+        assertThat(MonthlyReview.comparedThrough(YearMonth.of(2028, 2), LocalDate.of(2028, 2, 28))).as("a leap year has a day left").isEqualTo(28);
+    }
+
+    @Test
+    void theUsualTotalIsTheAverageOfTheTotalsNotTheSumOfRoundedLines() {
+        // Two months of 1 cent in one of them: each line rounds up to 1 cent, the total of both is 2 cents over 2 months, 1 cent.
+        MonthlyReview.Spending spending = MonthlyReview.spending(MONTH, Optional.of(MONTH.minusMonths(2)),
+                List.of(category(1, "Groceries", spent(500, 1, 0)), category(2, "Shopping", spent(300, 0, 1))), none());
+
+        assertThat(spending.totalCents()).isEqualTo(800);
+        assertThat(spending.totalAverageCents()).hasValue(1);
+        assertThat(spending.totalDifferenceCents()).hasValue(799);
+        assertThat(spending.lines()).extracting(MonthlyReview.Line::name).containsExactly("Groceries", "Shopping");
+    }
+
+    @Test
+    void theFirstMonthHasNoUsual() {
+        MonthlyReview.Spending spending = MonthlyReview.spending(MONTH, Optional.of(MONTH), List.of(category(1, "Groceries", spent(500))), none());
+
+        assertThat(spending.hasAverage()).isFalse();
+        assertThat(spending.totalAverageCents()).isEmpty();
+        assertThat(spending.totalDifferenceCents()).isEmpty();
+    }
+
+    @Test
+    void theLargestCategoriesAreShownAndTheOthersAddUpToOneLine() {
+        MonthlyReview.Spending spending = MonthlyReview.spending(MONTH, Optional.of(MONTH.minusMonths(1)),
+                List.of(category(1, "Groceries", spent(500)), category(2, "Shopping", spent(400)), category(3, "Eating out", spent(300)),
+                        category(4, "Housing", spent(-100)), category(5, "Transport", spent(0, 900))), none());
+
+        MonthlyReview.Largest largest = MonthlyReview.largest(spending, 2);
+
+        assertThat(largest.lines()).extracting(MonthlyReview.Line::name).containsExactly("Groceries", "Shopping");
+        assertThat(largest.otherCount()).as("a refund counts, a category without spending does not").isEqualTo(2);
+        assertThat(largest.otherCents()).isEqualTo(200);
+        assertThat(largest.lines().stream().mapToLong(MonthlyReview.Line::spentCents).sum() + largest.otherCents()).isEqualTo(spending.totalCents());
+        assertThat(MonthlyReview.largest(spending, 3).otherCount()).as("the only other one is a refund, so it stays apart").isEqualTo(1);
+    }
+
+    @Test
+    void aSingleOtherCategoryIsNamed() {
+        MonthlyReview.Spending spending = MonthlyReview.spending(MONTH, Optional.of(MONTH),
+                List.of(category(1, "Groceries", spent(500)), category(2, "Shopping", spent(400)), category(3, "Eating out", spent(300))), none());
+
+        assertThat(MonthlyReview.largest(spending, 2).lines()).hasSize(3);
+        assertThat(MonthlyReview.largest(spending, 2).otherCount()).isZero();
+        assertThat(MonthlyReview.largest(spending, 1).otherCount()).isEqualTo(2);
+    }
+
+    @Test
+    void theCounterpartiesBehindAChangeMovedTheSameWayAndAreLargeEnoughToExplainIt() {
+        List<MonthlyReview.PayeeLine> payees = MonthlyReview.payees(List.of(new MonthlyReview.PayeeFacts("Corner Grocery", spent(9000, 1000)),
+                new MonthlyReview.PayeeFacts("Example Gym", spent(0, 5000)), new MonthlyReview.PayeeFacts("Alex Sample", spent(500)),
+                new MonthlyReview.PayeeFacts("", spent(499)), new MonthlyReview.PayeeFacts("Example Telecom", spent(700, 700))), MONTH, 1);
+
+        assertThat(payees).extracting(MonthlyReview.PayeeLine::name).containsExactly("Corner Grocery", "Example Telecom", "Alex Sample", "", "Example Gym");
+        assertThat(MonthlyReview.behind(5000, payees)).extracting(MonthlyReview.PayeeLine::name).as("a tenth counts, just under does not")
+                .containsExactly("Corner Grocery", "Alex Sample");
+        assertThat(MonthlyReview.behind(-5000, payees)).as("the one that was not paid this month").extracting(MonthlyReview.PayeeLine::name)
+                .containsExactly("Example Gym");
+        assertThat(MonthlyReview.behind(0, payees)).isEmpty();
+    }
+
+    @Test
+    void atMostThreeCounterpartiesAreNamed() {
+        List<MonthlyReview.PayeeFacts> facts = List.of("a", "b", "c", "d").stream().map(name -> new MonthlyReview.PayeeFacts(name, spent(1000))).toList();
+
+        assertThat(MonthlyReview.behind(4000, MonthlyReview.payees(facts, MONTH, 1))).extracting(MonthlyReview.PayeeLine::name)
+                .containsExactly("a", "b", "c");
+    }
+
+    @Test
+    void aRunningMonthIsIncompleteOnlyForADeliveryMoreThanTwoDaysAgo() {
+        AccountFacts early = new AccountFacts(1, "Everyday", Optional.empty(), Optional.of(Instant.parse("2026-11-12T08:00:00Z")),
+                Optional.of(LocalDate.of(2025, 1, 3)));
+        Facts facts = new Facts(MONTH, Optional.of(MONTH.minusMonths(1)), List.of(), none(), 0, List.of(early), ZONE);
+
+        assertThat(MonthlyReview.review(facts, Optional.of(LocalDate.of(2026, 11, 14))).gaps()).isEmpty();
+        assertThat(MonthlyReview.review(facts, Optional.of(LocalDate.of(2026, 11, 15))).gaps()).as("three days are missing, and nothing else says so")
+                .extracting(MonthlyReview.Gap::why).containsExactly(MonthlyReview.Why.DELIVERED_BEFORE_END);
+        assertThat(MonthlyReview.review(facts).gaps()).hasSize(1);
+        AccountFacts never = new AccountFacts(2, "Savings", Optional.empty(), Optional.empty(), Optional.of(LocalDate.of(2025, 1, 3)));
+        assertThat(MonthlyReview.gaps(MONTH, List.of(never), ZONE, Optional.of(LocalDate.of(2026, 11, 14)))).hasSize(1);
+    }
 }

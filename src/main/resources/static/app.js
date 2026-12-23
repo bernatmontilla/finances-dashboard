@@ -248,6 +248,11 @@
       }
       Array.prototype.some.call(form.elements, function (field) {
         if (field.name && keyOf(field) === wanted) {
+          // More filters is folded when the page opens; someone who was choosing in it stays in it.
+          var fold = field.closest("details");
+          if (fold) {
+            fold.open = true;
+          }
           field.focus();
           return true;
         }

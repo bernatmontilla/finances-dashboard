@@ -6,6 +6,7 @@ import finances.accounts.FixedCostBasis;
 import finances.accounts.IncomeMonth;
 import finances.accounts.IncomeService;
 import finances.accounts.Scope;
+import finances.accounts.Source;
 import finances.accounts.TransactionService;
 import finances.categories.BudgetService;
 import finances.categories.Category;
@@ -151,7 +152,20 @@ public class MonthlyReviewService {
     }
 
     private List<MonthlyReview.Gap> gaps(YearMonth month, Optional<FixedCostBasis> basis, Map<Long, Freshness.Stale> stale) {
-        return MonthlyReview.gaps(month, accountFacts(basis, stale), accounts.zone(), runningOn(month));
+        return MonthlyReview.gaps(month, accountFacts(month, basis, stale), accounts.zone(), runningOn(month));
+    }
+
+    /**
+     * The accounts of one month. The private-expenses source always delivers from the first of January of last year on, so in the running month
+     * a first expense halfway is the first there was, not a late start.
+     */
+    private List<MonthlyReview.AccountFacts> accountFacts(YearMonth month, Optional<FixedCostBasis> basis, Map<Long, Freshness.Stale> stale) {
+        List<MonthlyReview.AccountFacts> facts = accountFacts(basis, stale);
+        if (!month.equals(thisMonth())) {
+            return facts;
+        }
+        return facts.stream().map(account -> accounts.get(account.id()).source() == Source.BOOKKEEPING
+                ? new MonthlyReview.AccountFacts(account.id(), account.name(), account.stale(), account.delivered(), Optional.empty()) : account).toList();
     }
 
     /** Today for the running month; empty for a month that is over. */
@@ -185,7 +199,7 @@ public class MonthlyReviewService {
         boolean soFar = month.equals(thisMonth());
         Optional<FixedCostBasis> basis = budgets.basis();
         MonthlyReview.Facts input = new MonthlyReview.Facts(month, historyStart(), categoryFacts(spent), facts(null, "", false, spent),
-                incomeOfMonth.allIncome().cents(), accountFacts(basis, stale), accounts.zone());
+                incomeOfMonth.allIncome().cents(), accountFacts(month, basis, stale), accounts.zone());
         MonthlyReview.Result result = MonthlyReview.review(input, runningOn(month));
         Map<Long, List<MonthlyReview.PayeeLine>> behind = new HashMap<>();
         for (MonthlyReview.Change change : result.changes()) {

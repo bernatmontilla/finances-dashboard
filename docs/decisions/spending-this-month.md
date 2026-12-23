@@ -21,6 +21,7 @@ review of the last full month. There is no issue for this work; the owner approv
   reservations) is left out until then. A delivery before the end of a month that has not ended is no reason to call it incomplete, but one
   of more than two days ago is (`MonthlyReview.DELIVERY_DAYS`): the month is compared up to today, so the days after that delivery are
   missing from it, and that is too early for the stale mark of a CSV account (14 days). Today and the category page say it too.
+  The private-expenses source never starts late in the running month: it always delivers from the first of January of last year on.
   It leads with the total, the categories and what changed most with the counterparties behind it; the rest is one fold. *Part of this month
   may be missing* is said once, under the total, with the accounts in its fold; the mark beside each figure is gone. Every figure is still
   above or in the same block as that box and the age line (hard rule 9).

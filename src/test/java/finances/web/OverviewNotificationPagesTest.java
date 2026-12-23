@@ -2,6 +2,9 @@ package finances.web;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import finances.accounts.AccountService;
+import finances.accounts.Kind;
+import finances.accounts.Scope;
 import finances.sync.FakeNtfy;
 import java.io.IOException;
 import java.net.URI;
@@ -14,6 +17,7 @@ import java.time.Instant;
 import java.util.Comparator;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.MethodOrderer;
 import org.junit.jupiter.api.Order;
 import org.junit.jupiter.api.Test;
@@ -79,6 +83,17 @@ class OverviewNotificationPagesTest {
 
     @Autowired
     JdbcClient jdbc;
+
+    @Autowired
+    AccountService accounts;
+
+    /** Without any account the setup list takes the place of the Needs you card. */
+    @BeforeEach
+    void anAccountIsInUse() {
+        if (accounts.list(false).isEmpty()) {
+            accounts.addManual("Example Bank current", Scope.PRIVATE, Kind.CURRENT, "");
+        }
+    }
 
     private URI uri(String path) {
         return URI.create("http://127.0.0.1:" + port + path);

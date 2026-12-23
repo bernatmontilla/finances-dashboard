@@ -13,7 +13,13 @@
     <div class="today-top">
     <section th:replace="~{fragments :: headlineBlock(${block})}"></section>
 
-    <section class="needs" id="needs-you" aria-labelledby="needs-you-title">
+    <section th:if="${setup != null}" class="card setup" id="setup" aria-labelledby="setup-title">
+      <h2 id="setup-title" th:text="#{setup.title}"></h2>
+      <div th:replace="~{fragments :: setupSteps(${setup})}"></div>
+    </section>
+
+    <!-- With nothing in the dashboard yet the setup list says what to do, so this section is left out: its empty sentence would contradict the list. -->
+    <section th:unless="${setup != null and setup.start and today.empty}" class="needs" id="needs-you" aria-labelledby="needs-you-title">
       <h2 id="needs-you-title" th:if="${today.empty}" th:text="#{overview.needsYou}"></h2>
       <h2 id="needs-you-title" th:unless="${today.empty}" th:text="#{today.needs(${today.total})}"></h2>
       <p th:if="${today.empty}" class="needs-none" th:text="#{overview.needsYou.none}"></p>
@@ -168,7 +174,7 @@
         </div>
         <th:block th:if="${groups.empty}">
           <p th:text="#{overview.noAccounts}"></p>
-          <p><a class="button filled" th:href="@{/accounts/new}" th:text="#{overview.addAccount}"></a></p>
+          <p><a class="button" th:classappend="${setup != null and setup.start} ? 'outlined' : 'filled'" th:href="@{/accounts/new}" th:text="#{overview.addAccount}"></a></p>
         </th:block>
         <div th:each="group : ${groups}" class="account-group">
           <h3 th:text="#{${group.labelKey}}"></h3>

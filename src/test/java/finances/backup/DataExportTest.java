@@ -125,7 +125,7 @@ class DataExportTest {
     // ----- helpers
 
     private DataExport exportOver(AccountService over) {
-        return new DataExport(over, new InvestmentService(jdbc, CLOCK, accounts), new SavingsGoalService(jdbc, CLOCK, accounts), new DebtService(jdbc, CLOCK, accounts), new finances.settings.ThemeService(jdbc, CLOCK), new finances.categories.InboxStartService(jdbc, CLOCK), notifications, categories, reservations, fixedCosts, proposals, afterTax, income, budgets, transfers,
+        return new DataExport(over, new InvestmentService(jdbc, CLOCK, accounts), new SavingsGoalService(jdbc, CLOCK, accounts), new DebtService(jdbc, CLOCK, accounts), new finances.settings.ThemeService(jdbc, CLOCK), new finances.settings.SetupListService(jdbc, CLOCK), new finances.categories.InboxStartService(jdbc, CLOCK), notifications, categories, reservations, fixedCosts, proposals, afterTax, income, budgets, transfers,
                 new finances.accounts.OwnIbanService(jdbc, CLOCK, manager, transfers), transactionExport, new finances.accounts.IncomeProposalService(jdbc, CLOCK, accounts, manager), businessFixedCosts, CLOCK, manager);
     }
 
@@ -357,7 +357,11 @@ class DataExportTest {
         new finances.settings.ThemeService(jdbc, CLOCK).set(finances.settings.Theme.DARK);
 
         assertThat(rows("appearance.csv")).hasSize(1);
-        assertThat(rows("appearance.csv").getFirst()).containsEntry("theme", "dark").containsEntry("changed_at", "2026-11-15T10:00:00Z");
+        assertThat(rows("appearance.csv").getFirst()).containsEntry("theme", "dark").containsEntry("changed_at", "2026-11-15T10:00:00Z")
+                .containsEntry("setup_hidden_at", "");
+
+        new finances.settings.SetupListService(jdbc, CLOCK).hide();
+        assertThat(rows("appearance.csv").getFirst()).containsEntry("theme", "dark").containsEntry("setup_hidden_at", "2026-11-15T10:00:00Z");
     }
 
     @Test

@@ -20,6 +20,8 @@ import finances.sync.BusinessAvailableHistory;
 import finances.sync.DailyHistory;
 import finances.sync.PrivateFreeToSpendHistory;
 import finances.sync.BusinessFixedCostsService;
+import finances.settings.SetupListService;
+import finances.sync.FirstSetup;
 import finances.sync.ForecastService;
 import finances.sync.FreshnessService;
 import finances.sync.HeadlineService;
@@ -73,13 +75,18 @@ class OverviewController {
     private final Clock clock;
     private final BusinessAvailableHistory availableHistory;
     private final PrivateFreeToSpendHistory privateHistory;
+    private final FirstSetup setup;
+    private final SetupListService setupList;
 
     OverviewController(AccountService accounts, BankStatus bank, FreshnessService freshness,
             HeadlineService headlines, ReservationService reservations, FixedCostService fixedCosts,
             FixedCostProposalService proposals, IncomeProposalService incomeProposals, TransactionService transactions, BudgetService budgets, ForecastService forecast,
             TransferService transfers, AfterTaxService afterTax, RunwayService runway, NetWorthService netWorth,
             NotificationService notifications, BusinessFixedCostsService businessFixedCosts, CategoryService categories, PrivateExpensesService privateExpenses,
-            Clock clock, BusinessAvailableHistory availableHistory, PrivateFreeToSpendHistory privateHistory) {
+            Clock clock, BusinessAvailableHistory availableHistory, PrivateFreeToSpendHistory privateHistory, FirstSetup setup,
+            SetupListService setupList) {
+        this.setup = setup;
+        this.setupList = setupList;
         this.availableHistory = availableHistory;
         this.privateHistory = privateHistory;
         this.categories = categories;
@@ -135,6 +142,9 @@ class OverviewController {
                 WealthViews.glance(netWorth.today()), RunwayViews.line(runwayEstimate, accounts, freshness));
         model.addAttribute("block", block);
         model.addAttribute("today", needs(active, stale, both, banks));
+        // The first setup list: the steps that are left, until all are done or the owner hides it. A hidden list is not worked out.
+        boolean setupHidden = setupList.hiddenAt().isPresent();
+        model.addAttribute("setup", setupHidden ? null : SetupViews.today(setup.steps(), false, SetupController.bankReady(bank)));
         model.addAttribute("reservationGroups", reservationGroups());
         model.addAttribute("fixedCostsComing", fixedCostsComing);
         // The business fixed costs the bookkeeping tool reports (issue #175): shown only, with their own age, never in a headline number.

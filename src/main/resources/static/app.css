@@ -1315,6 +1315,7 @@ main > section.card { margin: var(--space-4) 0; }
    dark; the minus sign and the word carry it as well. The figures and the block share one text colour (--headline-fg, 4.5:1 on --headline). */
 .today-top { display: flex; flex-direction: column; gap: var(--space-3); margin: 0 0 var(--space-4); }
 .today-top > .needs { margin: var(--space-1) 0 0; }
+.today-top > .setup { margin: 0; }
 .today-block { display: flex; flex-direction: column; gap: var(--space-2); }
 .headline-main { display: flex; flex-direction: column; gap: var(--space-1); min-width: 0; }
 .headline-block a, .headline-side a, .headline-side .muted, .headline-side details.age { color: inherit; }
@@ -1351,7 +1352,22 @@ main > section.card { margin: var(--space-4) 0; }
   .today-top { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 0; }
   .today-top > .today-block { grid-column: 1 / -1; grid-row: 1; padding: var(--space-6) 40% var(--space-6) var(--space-6); }
   .today-top > .headline-side { grid-column: 2; grid-row: 1; align-self: end; background: transparent; border-radius: 0; padding: 0; margin: var(--space-6) var(--space-6) var(--space-6) 0; z-index: 1; }
-  .today-top > .needs { grid-column: 1 / -1; grid-row: 2; margin: var(--space-4) 0 0; }
+  .today-top > .setup { grid-column: 1 / -1; grid-row: 2; margin: var(--space-4) 0 0; }
+  .today-top > .needs { grid-column: 1 / -1; grid-row: 3; margin: var(--space-4) 0 0; }
+}
+
+/* The first setup list: what a step is for, its state in a word, and its one link; beside each other from 48rem, under each other on a phone. */
+.setup-steps > li { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-2); }
+.setup > h2 { margin-top: 0; }
+.setup-steps .setup-head .chip { color: var(--muted); font-size: 0.875rem; }
+.setup-steps .open .setup-head .chip { color: var(--accent); font-weight: 600; }
+.setup-steps .setup-body { min-width: 0; overflow-wrap: anywhere; }
+.setup-steps .setup-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-2); margin: 0; }
+.setup-steps .setup-text { margin: 0; color: var(--muted); }
+.setup-steps .setup-link { display: inline-flex; align-items: center; min-height: var(--tap); }
+@media (min-width: 48rem) {
+  .setup-steps > li { flex-direction: row; align-items: center; justify-content: space-between; gap: var(--space-4); }
+  .setup-steps > li > a { flex: none; }
 }
 
 /* What needs you: at most three cards side by side from 48rem, then one line of links. A card that makes a figure wrong has an amber border, its sign and

@@ -401,9 +401,7 @@ public class TransactionService {
                         || isBookedNow(accountId, sharing, fields, tally.touched)) {
                     shared = true;
                     fields = fields.withReference(null);
-                    // A row without a reference that already has this fingerprint goes before a corrected one.
-                    Stored same = own != null && fingerprint(own.fields()).equals(fingerprint) ? own : withoutReference(accountId, fingerprint, t.reference().strip());
-                    stored = same != null ? same : own;
+                    stored = own != null ? own : withoutReference(accountId, fingerprint, t.reference().strip());
                 }
             }
             if (stored == null && t.status() == TransactionStatus.BOOKED) {
@@ -422,7 +420,9 @@ public class TransactionService {
             stored = byFingerprint(accountId, fingerprint, occurrence);
         }
 
-        if (shared && (stored == null || !fingerprint(stored.fields()).equals(fingerprint))) {
+        // Kept without a reference from now on, or under another fingerprint: it needs a place of its own among the identical rows without one.
+        boolean newPlace = shared && (stored == null || stored.fields().reference() != null || !fingerprint(stored.fields()).equals(fingerprint));
+        if (newPlace) {
             occurrence = freePlace(accountId, fingerprint);
         }
 
@@ -488,7 +488,7 @@ public class TransactionService {
                         """)
                 .params(wanted.bookingDate(), wanted.valueDate(), wanted.amountCents(), wanted.counterpartyName(),
                         wanted.counterpartyIban(), wanted.description(), wanted.status(), wanted.source(), wanted.reference(),
-                        fingerprint, shared && !fingerprint(stored.fields()).equals(fingerprint) ? occurrence : null, wanted.raw(), now, claimed ? 1 : 0, t.datedByFetch() && t.status() == TransactionStatus.PENDING ? 1 : 0,
+                        fingerprint, newPlace ? occurrence : null, wanted.raw(), now, claimed ? 1 : 0, t.datedByFetch() && t.status() == TransactionStatus.PENDING ? 1 : 0,
                         clean.counterparty(), clean.counterpartyIban(), clean.description(), clean.pattern(), CleanText.VERSION, stored.id())
                 .update();
         tally.updated++;

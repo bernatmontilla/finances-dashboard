@@ -64,6 +64,78 @@ class AccountServiceTest {
         assertThat(accounts.dailyHistory(accounts.addManual("Empty", Scope.PRIVATE, Kind.CURRENT, "").id())).isEmpty();
     }
 
+    // ----- a bank account shows the bank's figure (code review of December 2026)
+
+    private void bankReports(Account account, long cents, LocalDate day) {
+        accounts.addBankBalance(account.id(), Money.eur(cents), day, "CLBD", null, AsOfBasis.BANK_DATE);
+    }
+
+    private Money shown(Account account) {
+        Money latest = accounts.list(false).stream().filter(s -> s.account().id() == account.id()).findFirst().orElseThrow().latest().orElseThrow().amount();
+        assertThat(accounts.history(account.id()).getFirst().amount()).isEqualTo(latest);
+        assertThat(accounts.dailyHistory(account.id()).getLast().amount()).isEqualTo(latest);
+        return latest;
+    }
+
+    @Test
+    void aBalanceTypedBeforeTheBankWasLinkedDoesNotHideWhatTheBankReportsAfterwards() {
+        Account current = accounts.addManual("Everyday", Scope.PRIVATE, Kind.CURRENT, PRIVATE_IBAN);
+        accounts.addBalance(current.id(), Money.eur(8_000), TODAY.minusDays(9));
+        accounts.addBalance(current.id(), Money.eur(10_000), TODAY);
+        accounts.attachToBank(current.id());
+        assertThat(shown(current)).isEqualTo(Money.eur(10_000)); // nothing from the bank yet
+
+        bankReports(current, 12_300, TODAY.minusDays(1));
+
+        assertThat(shown(current)).isEqualTo(Money.eur(12_300));
+        // Nothing typed is lost: it stays in the list, right after the bank's figure.
+        assertThat(accounts.history(current.id())).extracting(e -> e.amount().cents()).containsExactly(12_300L, 10_000L, 8_000L);
+
+        // Once the bank reaches that day the typed one is an ordinary earlier day again.
+        jdbc.sql("update balance set balance_date = ? where amount_cents = 10000").param(TODAY.minusDays(1).toString()).update();
+        jdbc.sql("update balance set balance_date = ? where amount_cents = 12300").param(TODAY.minusDays(2).toString()).update();
+        bankReports(current, 12_400, TODAY);
+        assertThat(shown(current)).isEqualTo(Money.eur(12_400));
+        assertThat(accounts.dailyHistory(current.id())).extracting(e -> e.amount().cents())
+                .containsExactly(8_000L, 12_300L, 10_000L, 12_400L);
+    }
+
+    @Test
+    void aBalanceTypedWhileTheBankWasDetachedCountsUntilTheBankReportsAgainAlsoTheSameFigure() {
+        Account current = accounts.addManual("Everyday", Scope.PRIVATE, Kind.CURRENT, PRIVATE_IBAN);
+        accounts.attachToBank(current.id());
+        bankReports(current, 12_300, TODAY.minusDays(5));
+        accounts.detachFromBank(current.id());
+        accounts.addBalance(current.id(), Money.eur(10_000), TODAY.minusDays(1));
+        assertThat(shown(current)).isEqualTo(Money.eur(10_000));
+        accounts.attachToBank(current.id());
+        assertThat(shown(current)).isEqualTo(Money.eur(10_000));
+
+        bankReports(current, 12_300, TODAY.minusDays(5)); // nothing changed at the bank since
+        assertThat(shown(current)).isEqualTo(Money.eur(12_300));
+        int rows = accounts.history(current.id()).size();
+        bankReports(current, 12_300, TODAY.minusDays(5));
+        assertThat(accounts.history(current.id())).hasSize(rows); // read twice, stored once
+
+        accounts.detachFromBank(current.id());
+        assertThat(shown(current)).isEqualTo(Money.eur(10_000)); // by hand again: the newest date
+    }
+
+    @Test
+    void aBalanceTypedForTheVeryDayOfTheBanksFigureDoesNotHideThatFigureWhenTheBankRepeatsIt() {
+        Account current = accounts.addManual("Everyday", Scope.PRIVATE, Kind.CURRENT, PRIVATE_IBAN);
+        accounts.attachToBank(current.id());
+        bankReports(current, 12_300, TODAY.minusDays(5));
+        accounts.detachFromBank(current.id());
+        accounts.addBalance(current.id(), Money.eur(10_000), TODAY.minusDays(5));
+        accounts.attachToBank(current.id());
+        assertThat(shown(current)).isEqualTo(Money.eur(10_000));
+
+        bankReports(current, 12_300, TODAY.minusDays(5));
+
+        assertThat(shown(current)).isEqualTo(Money.eur(12_300));
+    }
+
     @Test
     void thinningKeepsTheLastBankRowOfEachOlderDayAndNothingTheOwnerEnteredAndIsRepeatable() {
         Account current = accounts.addManual("Everyday", Scope.PRIVATE, Kind.CURRENT, PRIVATE_IBAN);

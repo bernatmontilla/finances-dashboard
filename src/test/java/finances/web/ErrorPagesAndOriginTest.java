@@ -3,13 +3,16 @@ package finances.web;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.io.IOException;
+import java.net.Socket;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Comparator;
+import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.Test;
@@ -90,6 +93,30 @@ class ErrorPagesAndOriginTest {
 
         assertThat(response.statusCode()).isEqualTo(404);
         assertThat(response.body()).contains("Page not found").contains("Back to the overview").contains("href=\"/\"");
+    }
+
+    /** Over a plain socket: Java's own client does not let a test choose the {@code Host}. */
+    private String raw(String path, String host, String... headers) throws IOException {
+        try (Socket socket = new Socket("127.0.0.1", port)) {
+            socket.setSoTimeout(20_000);
+            String request = "GET " + path + " HTTP/1.1\r\nHost: " + host + "\r\nConnection: close\r\n"
+                    + Stream.of(headers).map(header -> header + "\r\n").collect(Collectors.joining()) + "\r\n";
+            socket.getOutputStream().write(request.getBytes(StandardCharsets.UTF_8));
+            return new String(socket.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
+        }
+    }
+
+    @Test
+    void aNameOfAnotherWebsiteThatPointsHereReadsNothing() throws Exception {
+        for (String path : new String[] {"/", "/accounts", "/accounts/99999", "/app.css", "/app.js", "/no-such-page"}) {
+            String refused = raw(path, "dash.example.com:" + port);
+            assertThat(refused).as(path).startsWith("HTTP/1.1 403").contains("Content-Security-Policy: ").contains("finances.web.allowed-hosts")
+                    .doesNotContain("<html").doesNotContain("Set-Cookie");
+            assertThat(raw(path, "localhost:" + port)).as(path).doesNotStartWith("HTTP/1.1 403");
+        }
+        assertThat(raw("/", "box.example.ts.net")).startsWith("HTTP/1.1 200");
+        assertThat(raw("/", "dash.example.com", "Sec-Fetch-Site: none")).as("a browser over https").startsWith("HTTP/1.1 200");
+        assertThat(raw("/health", "dash.example.com")).startsWith("HTTP/1.1 200");
     }
 
     @Test

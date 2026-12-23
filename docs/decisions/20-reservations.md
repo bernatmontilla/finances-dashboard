@@ -26,7 +26,7 @@ ahead) keep the product far from overflowing.
 ## Closing, reopening, removing
 
 - Close sets `closed_at`. A closed reservation reduces nothing. A yearly one starts next year's round in the same transaction (same name,
-  amount, scope; due `D.plusYears(1)`, so 29 Feb becomes 28 Feb; anchor the closing day at 0; `follows_id` the closed one). The round is
+  amount, scope; due `D.plusYears(1)`, so 29 Feb becomes 28 Feb, and the 29th again in a leap year (`code-review-2026-12-smaller-risks.md`); anchor the closing day at 0; `follows_id` the closed one). The round is
   made as the issue says even when the closed one was long overdue, in which case the new round is overdue too; the owner can edit its date.
 - Reopen clears `closed_at`. The next round that closing started is removed when untouched (open, `changed_at` null); if it was edited or
   closed, reopening is refused (`NEXT_ROUND_CHANGED`) and nothing changes: two open rounds would reserve twice and an edited round is the owner's

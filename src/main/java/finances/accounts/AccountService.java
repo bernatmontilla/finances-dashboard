@@ -37,10 +37,26 @@ public class AccountService {
     /** Format only, no check digits: the fictional IBANs of the tests are not real ones either. */
     private static final Pattern IBAN = Pattern.compile("[A-Z]{2}[0-9]{2}[A-Z0-9]{10,30}");
 
+    /**
+     * True for a balance {@code c} that waits for the bank: typed or imported before the bank last reported on the account it feeds, for a day the
+     * bank has not reached. The bank's figure is the account's balance then, though its date is earlier. The row stays in the history and is an
+     * ordinary earlier day once the bank gets there.
+     */
+    private static final String AHEAD_OF_THE_BANK = """
+            (c.as_of_basis is null
+             and exists (select 1 from account fed where fed.id = c.account_id and fed.source = 'bank')
+             and exists (select 1 from balance later
+                         where later.account_id = c.account_id and later.as_of_basis is not null and later.id > c.id)
+             and not exists (select 1 from balance reached
+                             where reached.account_id = c.account_id and reached.as_of_basis is not null
+                               and reached.balance_date >= c.balance_date))
+            """;
+
     private static final String LATEST_BALANCE_JOIN = """
             left join balance b on b.id = (
-                select id from balance where account_id = a.id order by balance_date desc, id desc limit 1)
-            """;
+                select c.id from balance c where c.account_id = a.id and not %s
+                order by c.balance_date desc, c.id desc limit 1)
+            """.formatted(AHEAD_OF_THE_BANK);
 
     private final JdbcClient jdbc;
     private final Clock clock;
@@ -292,13 +308,19 @@ public class AccountService {
 
     // ----- balances
 
-    /** Newest date first; among the same date, the last typed first. */
+    /**
+     * The account's balance first, the same one the lists show; then newest date first, and among the same date the last typed first. A balance
+     * {@link #AHEAD_OF_THE_BANK} comes right after the bank's newest one.
+     */
     public List<BalanceEntry> history(long accountId) {
         get(accountId);
         return jdbc.sql("""
-                        select id, account_id, amount_cents, currency, balance_date, entered_at
-                        from balance where account_id = ? order by balance_date desc, id desc
-                        """)
+                        with days as (
+                            select c.*, %s as ahead from balance c where c.account_id = ?)
+                        select id, account_id, amount_cents, currency, balance_date, entered_at from days
+                        order by case when ahead then (select max(balance_date) from days where as_of_basis is not null) else balance_date end desc,
+                                 ahead, balance_date desc, id desc
+                        """.formatted(AHEAD_OF_THE_BANK))
                 .param(accountId)
                 .query((rs, row) -> balance(rs, "id"))
                 .list();
@@ -306,18 +328,19 @@ public class AccountService {
 
     /**
      * One balance per day, oldest day first, for the chart of the account (issue #123): of the rows of a day the one {@link #history}
-     * lists first (the highest id, a typed, imported or bank row alike), the same rule as the latest balance. An archived account keeps
-     * its days.
+     * lists first (the highest id, a typed, imported or bank row alike), the same rule as the latest balance; a day {@link #AHEAD_OF_THE_BANK}
+     * is left out until the bank gets there. An archived account keeps its days.
      */
     public List<BalanceEntry> dailyHistory(long accountId) {
         get(accountId);
         return jdbc.sql("""
-                        select b.id, b.account_id, b.amount_cents, b.currency, b.balance_date, b.entered_at
-                        from balance b
-                        where b.account_id = ? and b.id = (
-                            select max(id) from balance where account_id = b.account_id and balance_date = b.balance_date)
-                        order by b.balance_date
-                        """)
+                        select c.id, c.account_id, c.amount_cents, c.currency, c.balance_date, c.entered_at
+                        from balance c
+                        where c.account_id = ? and c.id = (
+                            select max(id) from balance where account_id = c.account_id and balance_date = c.balance_date)
+                          and not %s
+                        order by c.balance_date
+                        """.formatted(AHEAD_OF_THE_BANK))
                 .param(accountId)
                 .query((rs, row) -> balance(rs, "id"))
                 .list();
@@ -392,7 +415,8 @@ public class AccountService {
     /**
      * Stores a balance a bank reported, with its type and how old the bank says it is. Only the sync calls
      * this. A debt is stored as the amount owed, whatever sign the bank gave it. A balance equal to the
-     * newest bank balance of the account (same type, amount and bank timestamp) is not stored again.
+     * newest bank balance of the account (same type, amount and bank timestamp) is not stored again, unless a balance was typed since
+     * for that day or a later one: then the bank has said it anew, and its figure counts again.
      * Returns whether a row was added.
      *
      * @param date the day the balance is from: the day of the bank's timestamp or its reference date, else the day of the fetch
@@ -409,7 +433,8 @@ public class AccountService {
             Optional<BankBalanceInfo> newest = latestBankBalanceRow(accountId);
             if (newest.isPresent() && newest.get().type().equals(type) && newest.get().basis() == basis
                     && newest.get().amount().equals(stored) && newest.get().date().equals(day)
-                    && java.util.Objects.equals(newest.get().asOf(), basis == AsOfBasis.BANK_TIME ? asOf : null)) {
+                    && java.util.Objects.equals(newest.get().asOf(), basis == AsOfBasis.BANK_TIME ? asOf : null)
+                    && !typedSinceTheBank(accountId, day)) {
                 return false;
             }
         }
@@ -421,6 +446,15 @@ public class AccountService {
                         basis == AsOfBasis.BANK_DATE ? null : asOf.toString(), basis.code())
                 .update();
         return true;
+    }
+
+    private boolean typedSinceTheBank(long accountId, LocalDate day) {
+        return jdbc.sql("""
+                        select exists (select 1 from balance where account_id = ? and as_of_basis is null and balance_date >= ?
+                                       and id > (select max(id) from balance where account_id = ? and as_of_basis is not null))
+                        """)
+                .params(accountId, day.toString(), accountId)
+                .query(Boolean.class).single();
     }
 
     /** The newest balance a bank reported for the account, with its type and how its age is known. */

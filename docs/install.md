@@ -29,6 +29,9 @@ service, and 8080 is an example port. Nothing here is specific to any installati
    chmod 700 ~/finances-dashboard/data ~/.config/finances-dashboard
    ```
 
+   A data folder the app creates itself is private too. If everybody on the machine can enter or list an existing one, the app says so
+   in its log at every start.
+
 2. **The files.** Copy `deploy/update.sh` and the three unit files from this repository (or from a
    release checkout) to their places:
 
@@ -98,6 +101,16 @@ its own HTTPS port, `tailscale serve --bg --https=<port> 8080`, and open it at `
 This is an example, not part of the install: the app has no login of its own, so anyone who can reach
 that address sees your finances. Do not use `tailscale funnel` or any other way of publishing on the
 open internet.
+
+The app answers only on addresses that can be its own, so that a website cannot make its name point to your
+machine and read the dashboard through your browser. `localhost`, an IP address, a one-word name, a name that
+ends in `.local`, `.lan`, `.home.arpa`, `.internal` or `.ts.net`, and any `https` address in a current browser
+work without a setting. If the app says that it does not answer on an address you use yourself (a name of your own
+domain over plain `http`), add the name to `~/.config/finances-dashboard/env` and restart the service:
+
+```
+FINANCES_WEB_ALLOWED_HOSTS=dash.example.com
+```
 
 ## How an update works
 

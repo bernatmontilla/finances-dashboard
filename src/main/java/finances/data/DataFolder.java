@@ -7,6 +7,12 @@ import java.nio.channels.OverlappingFileLockException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
+import java.nio.file.attribute.PosixFilePermission;
+import java.nio.file.attribute.PosixFilePermissions;
+import java.util.Collections;
+import java.util.Set;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 /**
  * The folder that holds everything an installation owns: the database now, secrets and backups
@@ -23,6 +29,8 @@ public final class DataFolder implements AutoCloseable {
     /** Where a restore parks the database it replaces for a moment; found here after a power cut, it is put back at start. */
     public static final String REPLACED_DATABASE_FILE = "finances.replaced.db";
     static final String LOCK_FILE = "finances.lock";
+
+    private static final Logger LOG = LoggerFactory.getLogger(DataFolder.class);
 
     private final Path path;
     private final FileChannel lockChannel;
@@ -42,12 +50,15 @@ public final class DataFolder implements AutoCloseable {
         }
         Path folder = Path.of(setting.strip()).toAbsolutePath().normalize();
         try {
-            Files.createDirectories(folder);
+            createPrivately(folder);
         } catch (IOException | RuntimeException e) {
             throw new DataFolderException("The data folder " + folder + " cannot be created or is not a folder.", e);
         }
         if (!Files.isDirectory(folder) || !Files.isWritable(folder)) {
             throw new DataFolderException("The data folder " + folder + " is not a writable folder.");
+        }
+        if (openToOthers(folder)) {
+            LOG.warn("Other users of this machine may be able to read the data folder. Make it yours only with chmod 700.");
         }
         FileChannel channel = null;
         try {
@@ -69,6 +80,32 @@ public final class DataFolder implements AutoCloseable {
             closeQuietly(channel);
             throw e;
         }
+    }
+
+    /**
+     * Creates what is missing of the folder for the user the application runs as only, however it was started (the supplied service has
+     * {@code UMask=0077}, a start by hand has not). A folder that exists keeps the permissions it was given.
+     */
+    private static void createPrivately(Path folder) throws IOException {
+        if (hasPermissions(folder)) {
+            Files.createDirectories(folder, PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rwx------")));
+        } else {
+            Files.createDirectories(folder);
+        }
+    }
+
+    /** Whether everybody on this machine can enter or list the folder; a group the owner let in is their own choice. */
+    static boolean openToOthers(Path folder) {
+        try {
+            return hasPermissions(folder) && !Collections.disjoint(Files.getPosixFilePermissions(folder),
+                    Set.of(PosixFilePermission.OTHERS_READ, PosixFilePermission.OTHERS_EXECUTE));
+        } catch (IOException e) {
+            return false;
+        }
+    }
+
+    private static boolean hasPermissions(Path folder) {
+        return folder.getFileSystem().supportedFileAttributeViews().contains("posix");
     }
 
     /**

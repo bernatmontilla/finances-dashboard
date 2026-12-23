@@ -2,9 +2,12 @@ package finances.data;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
+import java.nio.file.FileSystems;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.attribute.PosixFilePermissions;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -19,6 +22,33 @@ class DataFolderTest {
         try (DataFolder opened = DataFolder.open(folder.toString())) {
             assertThat(Files.isDirectory(folder)).isTrue();
             assertThat(opened.databaseFile()).isEqualTo(folder.resolve("finances.db"));
+        }
+    }
+
+    @Test
+    void aFolderItCreatesIsForTheOwnerOnlyAndAnExistingOneKeepsItsPermissions() throws Exception {
+        assumeTrue(FileSystems.getDefault().supportedFileAttributeViews().contains("posix"));
+        Path created = temp.resolve("new").resolve("data");
+        DataFolder.open(created.toString()).close();
+        assertThat(PosixFilePermissions.toString(Files.getPosixFilePermissions(created))).isEqualTo("rwx------");
+
+        Path existing = Files.createDirectory(temp.resolve("existing"));
+        Files.setPosixFilePermissions(existing, PosixFilePermissions.fromString("rwxr-x---"));
+        DataFolder.open(existing.toString()).close();
+        assertThat(PosixFilePermissions.toString(Files.getPosixFilePermissions(existing))).isEqualTo("rwxr-x---");
+    }
+
+    @Test
+    void aFolderOthersCanEnterIsReported() throws Exception {
+        assumeTrue(FileSystems.getDefault().supportedFileAttributeViews().contains("posix"));
+        Path folder = Files.createDirectory(temp.resolve("existing"));
+        for (String open : new String[] {"rwxr-xr-x", "rwx-----x", "rwx---r--"}) {
+            Files.setPosixFilePermissions(folder, PosixFilePermissions.fromString(open));
+            assertThat(DataFolder.openToOthers(folder)).as(open).isTrue();
+        }
+        for (String closed : new String[] {"rwx------", "rwxr-x---"}) {
+            Files.setPosixFilePermissions(folder, PosixFilePermissions.fromString(closed));
+            assertThat(DataFolder.openToOthers(folder)).as(closed).isFalse();
         }
     }
 

@@ -399,11 +399,13 @@ class DesignGuardTest {
         assertThat(css).containsPattern("\\.cat-alt [^{]*\\.review-bar \\.fill[^{]*\\{[^}]*fill-opacity[^}]*stroke: var\\(--cat\\)");
     }
 
-    /** The bar at the bottom of a phone gives a long label its width and scrolls inside itself when large text needs more than the screen (issue #871). */
+    /** The bar at the bottom of a phone gives a long label its width, and takes a second row instead of hiding an entry when large text needs more than the screen (issue #871). */
     @Test
     void theLabelsOfThePhoneMenuNeverRunIntoEachOther() throws IOException {
         String css = COMMENT.matcher(Files.readString(CSS)).replaceAll("");
-        assertThat(rule(css, ".menu-list")).contains("repeat(5, minmax(max-content, 1fr))").contains("overflow-x: auto");
+        assertThat(rule(css, ".menu-list")).contains("flex-wrap: wrap").contains("container-type: inline-size").doesNotContain("overflow");
+        assertThat(rule(css, ".menu-list > li")).contains("flex: 1 0 auto");
+        assertThat(css).containsPattern("(?s)@container \\(max-width: 15rem\\) \\{\\s*\\.menu-list > li \\{ flex-basis: 22%; \\}\\s*\\.menu-list > li > a \\{ min-height: 44px;[^}]*white-space: nowrap;");
     }
 
     /**

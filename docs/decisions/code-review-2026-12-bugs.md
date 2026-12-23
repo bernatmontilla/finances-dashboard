@@ -76,11 +76,6 @@ reservation, so it already leaves as an event of its own; a one-off that was res
 spending as well. `IncomeService.paidByTheBusiness` now reads transfers only (`is_transfer = 1`), so a marked one is spending and the income
 stays. No test held the old rule. This was proposed to the owner and can be turned around in that one condition.
 
-## The date of an ending consent on Today
-
-With the forecast corrected, the demo has no forecast warning any more and shows this card instead, with its date as `2027-01-02`. It is written in
-words now, as #736 and #826 ask of every page. `StalePagesTest` held the old form; it is the one assertion changed.
-
 ## Compatibility
 
-No migration, no new dependency, no change to a contract, the backup or the configuration names.
+No migration, no new dependency, no changed assertion, no change to a contract, the backup or the configuration names.

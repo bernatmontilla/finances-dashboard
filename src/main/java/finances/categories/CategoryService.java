@@ -2570,11 +2570,13 @@ public class CategoryService {
     /**
      * Files the inbox rows of familiar payees: the category goes in the rule columns, without a rule, so every reader of a category sees it, it is
      * never stored as a choice of the owner (hard rule 10) and a choice by hand wins over it. A payee is what it is for a suggestion, the shown
-     * counterparty and the scope, unless its name is too general for a rule ({@link RuleOffer#tooBroad}). When it is familiar: {@link FamiliarPayee}.
+     * counterparty and the scope, see {@link #payeeOf}. When it is familiar: {@link FamiliarPayee}.
      * Read in batches outside a write transaction; each batch that has something to file is one short transaction, and a row that left the inbox
      * or shows other values since it was read is not written.
      */
     private void fileFamiliar() {
+        List<CategoryRule> rules = rules();
+        Map<String, Long> familiar = null;
         int filed = 0;
         long after = 0;
         while (true) {
@@ -2587,25 +2589,26 @@ public class CategoryService {
                 break;
             }
             after = batch.getLast().id();
-            Map<Row, String> payees = new LinkedHashMap<>();
+            if (familiar == null) {
+                familiar = familiarPayees(); // read only when something waits
+            }
+            Map<Row, Long> toFile = new LinkedHashMap<>();
             for (Row row : batch) {
-                String payee = payeeKey(row.subject().accountScope().code(), row.subject().counterparty());
-                if (payee != null) {
-                    payees.put(row, payee);
+                String payee = payeeOf(rules, row);
+                if (payee != null && familiar.containsKey(payee)) {
+                    toFile.put(row, familiar.get(payee));
                 }
             }
-            Map<String, Long> familiar = familiarPayees(new HashSet<>(payees.values()));
-            payees.values().removeIf(payee -> !familiar.containsKey(payee));
-            if (payees.isEmpty()) {
+            if (toFile.isEmpty()) {
                 continue;
             }
             Integer done = inTransaction.execute(status -> {
                 int count = 0;
-                for (Map.Entry<Row, String> entry : payees.entrySet()) {
+                for (Map.Entry<Row, Long> entry : toFile.entrySet()) {
                     Row row = entry.getKey();
                     count += jdbc.sql("update transactions as t set rule_category_id = ?, rule_id = null where t.id = ? and t.rules_checked = 1 and "
                                     + READ_VALUES_UNCHANGED + " and " + MAY_BE_FILED)
-                            .params(concat(new Object[] {familiar.get(entry.getValue()), row.id()}, readValues(row.subject())))
+                            .params(concat(new Object[] {entry.getValue(), row.id()}, readValues(row.subject())))
                             .update();
                 }
                 return count;
@@ -2626,39 +2629,44 @@ public class CategoryService {
         }
     }
 
-    private static String payeeKey(String scope, String counterparty) {
-        return RuleOffer.tooBroad(counterparty) ? null : suggestionKey(scope, counterparty);
+    /**
+     * The payee a row may be filed for, or null: none that is named well enough, or a rule matches the row, also one that is not applied yet (rules
+     * come first, so such a row waits for them).
+     */
+    private static String payeeOf(List<CategoryRule> rules, Row row) {
+        RuleMatcher.Subject subject = row.subject();
+        if (RuleOffer.tooBroad(subject.counterparty()) || RuleMatcher.firstMatch(rules, subject).isPresent()) {
+            return null;
+        }
+        return suggestionKey(subject.accountScope().code(), subject.counterparty());
     }
 
-    /** The familiar ones among these payees, with the category to file under: active and of the payee's scope. The choices are read as a stream. */
-    private Map<String, Long> familiarPayees(Set<String> payees) {
-        Map<String, Long> familiar = new HashMap<>();
-        if (payees.isEmpty()) {
-            return familiar;
-        }
+    /** Every familiar payee, with the category to file under: active and of the payee's scope. The choices are read once, as a stream. */
+    private Map<String, Long> familiarPayees() {
         Map<String, FamiliarPayee> choices = new HashMap<>();
         Map<String, Scope> scopes = new HashMap<>();
         jdbc.sql(PAYEE_CHOICES).query((RowCallbackHandler) rs -> {
-            String payee = payeeKey(rs.getString("scope"), rs.getString("counterparty"));
-            if (payee != null && payees.contains(payee)) {
+            String payee = suggestionKey(rs.getString("scope"), rs.getString("counterparty"));
+            if (payee != null) {
                 long categoryId = rs.getLong("category_id");
                 Long chosen = rs.wasNull() ? null : categoryId;
                 choices.computeIfAbsent(payee, k -> new FamiliarPayee()).older(chosen, rs.getString("set_at"));
-                scopes.put(payee, Scope.parse(rs.getString("scope")));
+                scopes.putIfAbsent(payee, Scope.parse(rs.getString("scope")));
             }
         });
         Map<Long, Category> byId = categoriesById();
+        Map<String, Long> familiar = new HashMap<>();
         choices.forEach((payee, found) -> found.category().map(byId::get)
                 .filter(category -> !category.archived() && category.appliesTo(scopes.get(payee)))
                 .ifPresent(category -> familiar.put(payee, category.id())));
         return familiar;
     }
 
-    /** Whether later payments to this transaction's payee are filed automatically: it is money out to a familiar payee. Reads only. */
+    /** Whether later payments like this transaction are filed automatically: money out to a familiar payee that no rule matches. Reads only. */
     public boolean familiar(long transactionId) {
         return jdbc.sql(ROW_SELECT + " where t.id = ? and t.amount_cents < 0").param(transactionId).query(CategoryService::row).optional()
-                .map(row -> payeeKey(row.subject().accountScope().code(), row.subject().counterparty()))
-                .map(payee -> !familiarPayees(Set.of(payee)).isEmpty())
+                .map(row -> payeeOf(rules(), row))
+                .map(payee -> familiarPayees().containsKey(payee))
                 .orElse(false);
     }
 

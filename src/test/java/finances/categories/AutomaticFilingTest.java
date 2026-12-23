@@ -293,6 +293,38 @@ class AutomaticFilingTest {
     }
 
     @Test
+    void aRowThatARuleMatchesIsLeftToTheRulesAlsoBeforeTheyAreApplied() {
+        pay("W1", "Corner Grocery");
+        pay("A1", "Corner Grocery");
+        pay("A2", "Corner Grocery");
+        categories.categoriseNew();
+        categories.setHand(tx("A1"), groceries);
+        categories.addRule(new CategoryService.RuleInput("corner grocery", null, null, null, null, null, eatingOut));
+        categories.setHand(tx("A2"), groceries);
+        categories.categoriseNew();
+        assertThat(shown("W1")).as("the rule is not applied yet, and filing does not go against it").isEqualTo("-|NONE");
+        assertThat(categories.familiar(tx("A2"))).as("later payments follow the rule").isFalse();
+        categories.apply(categories.preview().fingerprint());
+        assertThat(shown("W1")).isEqualTo("Eating out|RULE");
+    }
+
+    @Test
+    void whatADeletedRuleLeavesWithoutACategoryIsFiledWhenThePayeeIsFamiliar() {
+        pay("A1", "Corner Grocery");
+        pay("A2", "Corner Grocery");
+        categories.categoriseNew();
+        categories.setHand(tx("A1"), groceries);
+        categories.setHand(tx("A2"), groceries);
+        long rule = categories.addRule(new CategoryService.RuleInput("corner grocery", null, null, null, null, null, eatingOut)).id();
+        pay("B1", "Corner Grocery");
+        categories.categoriseNew();
+        assertThat(shown("B1")).isEqualTo("Eating out|RULE");
+        categories.deleteRule(rule);
+        categories.categoriseNew();
+        assertThat(shown("B1")).isEqualTo("Groceries|FILED");
+    }
+
+    @Test
     void aFiledPaymentKeepsItsCategoryWhenItIsLookedAtAgain() {
         familiarGrocery();
         pay("B1", "Corner Grocery");

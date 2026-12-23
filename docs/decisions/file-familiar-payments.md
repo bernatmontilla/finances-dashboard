@@ -26,7 +26,9 @@ newest ones with one-tap buttons to correct them, and so does the page of the pa
 - **Only what the inbox would ask about.** Pending rows and rows from before the inbox start date are left alone, so *the
   history is not categorised for the owner* still holds. Rows that already wait are filed as soon as the second choice is
   made, and at the first start after the update.
-- **Rules come first.** A filed payment that a rule matches later follows the rule when the rules are applied; applying
+- **Rules come first.** A row that a rule matches is never filed, also when the owner has not applied that rule yet: it
+  waits as before. A row that loses its category because its rule was deleted can be filed, when its payee is familiar and the
+  inbox would ask about it (the page that deletes a rule says so). A filed payment that a rule matches later follows the rule when the rules are applied; applying
   them never takes away a filed category that no rule matches. When the rules look at a filed payment again (its name was
   tidied), it keeps its category if that still fits, so a past month does not change by itself.
 - **Stored in the rule columns, without a rule:** `rule_category_id` set and `rule_id` null. No other write leaves that

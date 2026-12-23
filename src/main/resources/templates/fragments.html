@@ -166,7 +166,7 @@
             <span class="tag cat-name"><span class="dot" th:classappend="${f.colour}" aria-hidden="true"></span> <span th:text="${f.category}"></span></span>
             <span class="muted" th:text="${f.date}"></span>
           </p>
-          <form method="post" th:action="@{/review/{id}/category(id=${f.id})}" class="pills" role="group" th:attr="aria-label=#{review.filed.wrong.label(${f.counterparty})}">
+          <form method="post" th:action="@{/review/{id}/category(id=${f.id})}" class="pills" role="group" th:attr="aria-label=#{review.filed.wrong.label(${f.counterparty}, ${f.date}, ${f.amount})}">
             <input th:if="${viewValue != null}" type="hidden" name="view" th:value="${viewValue}">
             <input th:if="${viewValue != null}" type="hidden" name="at" th:value="${at}">
             <input th:if="${viewValue == null}" type="hidden" name="page" th:value="${page}">

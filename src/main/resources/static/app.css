@@ -199,10 +199,10 @@ html { scroll-padding-bottom: var(--menu-clearance); }
    there the page keeps more room under it. */
 @container (max-width: 15rem) {
   .menu-list > li { flex-basis: 22%; }
-  .menu-list > li > a { min-height: 44px; padding: 0 2px; align-items: center; white-space: nowrap; }
+  .menu-list > li > a { min-height: 44px; padding: 0 3px; align-items: center; white-space: nowrap; }
   .menu-list > li > a > .menu-count { position: static; transform: none; }
 }
-@media (max-width: 15rem) { :root { --menu-clearance: 7rem; } }
+@media (max-width: 15rem) { :root { --menu-clearance: 6rem; } }
 
 /* The sheet: More in the bar opens Wealth, Reports and Settings with their pages over the page, through :target, below 64rem only. */
 @media (max-width: 63.999rem) {

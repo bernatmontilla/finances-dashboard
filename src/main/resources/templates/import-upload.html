@@ -10,7 +10,7 @@
     <h1 th:text="#{import.title}"></h1>
     <p th:text="${account.name}"></p>
     <p th:replace="~{fragments :: error}"></p>
-    <p th:if="${errorRow != null}" th:text="#{import.unclosedQuote.row(${errorRow})}"></p>
+    <p id="file-row" th:if="${errorRow != null}" th:text="#{import.unclosedQuote.row(${errorRow})}"></p>
     <details class="details" id="import-details">
       <summary th:text="#{details.label}"></summary>
       <p th:text="#{import.intro}"></p>
@@ -18,7 +18,7 @@
     <form class="card" method="post" enctype="multipart/form-data" th:action="@{/accounts/{id}/import(id=${account.id})}">
       <div class="field">
         <label for="file" th:text="#{import.field.file}"></label>
-        <input id="file" name="file" type="file" accept=".csv,.txt,text/csv,text/plain" required th:attr="aria-invalid=${errorField == 'file'} ? 'true', aria-describedby=${errorField == 'file'} ? 'file-error'">
+        <input id="file" name="file" type="file" accept=".csv,.txt,text/csv,text/plain" required th:attr="aria-invalid=${errorField == 'file'} ? 'true', aria-describedby=${errorField == 'file'} ? (${errorRow != null} ? 'file-error file-row' : 'file-error')">
         <p th:replace="~{fragments :: fieldError('file')}"></p>
       </div>
       <p class="actions">

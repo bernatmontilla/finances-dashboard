@@ -437,6 +437,6 @@ class ImportPagesTest {
 
         assertThat(response.statusCode()).isEqualTo(400);
         assertThat(response.body()).contains("Nothing was imported: a quotation mark in the file is opened and never closed")
-                .contains("in row 3 of the file").contains("id=\"file\"").doesNotContain("Broken<");
+                .contains("in row 3 of the file").contains("aria-describedby=\"file-error file-row\"").contains("id=\"file-row\"").contains("id=\"file\"").doesNotContain("Broken<");
     }
 }

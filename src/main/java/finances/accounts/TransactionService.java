@@ -13,6 +13,7 @@ import java.time.ZoneId;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.HexFormat;
@@ -134,7 +135,7 @@ public class TransactionService {
             boolean complete) {
         Objects.requireNonNull(batch);
         return inTransaction.execute(status -> {
-            Tally tally = store(accountId, Source.BANK, batch.stream());
+            Tally tally = store(accountId, Source.BANK, batch.stream(), coveredFrom);
             String now = Instant.now(clock).toString();
             int removed = 0;
             int kept = 0;
@@ -261,6 +262,11 @@ public class TransactionService {
     }
 
     private Tally store(long accountId, Source source, Stream<DeliveredTransaction> batch) {
+        return store(accountId, source, batch, null);
+    }
+
+    /** {@code coveredFrom} as in {@link #deliverFromBank}; only the bank's references are read with it. */
+    private Tally store(long accountId, Source source, Stream<DeliveredTransaction> batch, LocalDate coveredFrom) {
         String now = Instant.now(clock).toString();
         // The first statement is a write, so the single SQLite writer is taken (and waited for) up front
         // instead of upgrading a read lock halfway, which could fail at once.
@@ -275,20 +281,25 @@ public class TransactionService {
         Map<String, Integer> identical = new HashMap<>();
         // Only a bank repeats a reference: a CSV import refuses such a row and the bookkeeping source's reference is its own id.
         List<DeliveredTransaction> items = source == Source.BANK ? batch.toList() : null;
-        Set<String> repeated = items == null ? Set.of() : repeatedReferences(items);
+        Shared shared = items == null ? new Shared(Set.of(), LocalDate.MIN) : new Shared(repeatedReferences(items), coveredFrom != null ? coveredFrom
+                : items.stream().map(DeliveredTransaction::bookingDate).min(LocalDate::compareTo).orElse(LocalDate.MIN));
         // Two passes, so the order of the batch decides nothing: first every item is matched to a stored row (by reference or
         // fingerprint) or inserted; only then does a booked item that is left take over a pending row nobody in this batch claimed.
         List<DeliveredTransaction> deferred = new ArrayList<>();
         (items == null ? batch : items.stream()).forEachOrdered(delivered -> {
-            if (!storeOne(accountId, source, delivered, now, identical, repeated, tally, false)) {
+            if (!storeOne(accountId, source, delivered, now, identical, shared, tally, false)) {
                 deferred.add(delivered);
             }
         });
-        deferred.forEach(delivered -> storeOne(accountId, source, delivered, now, identical, repeated, tally, true));
+        deferred.forEach(delivered -> storeOne(accountId, source, delivered, now, identical, shared, tally, true));
         if (tally.rulesReset > 0) {
             LOG.info("Set {} transactions back for the category rules", tally.rulesReset);
         }
         return tally;
+    }
+
+    /** What a bank's batch says about its references: the ones it gives to transactions that differ, and the first day it lists. */
+    private record Shared(Set<String> repeated, LocalDate from) {
     }
 
     /** The references this batch gives to transactions that differ: they name no single transaction, so each of those is told apart by its fingerprint. */
@@ -314,10 +325,10 @@ public class TransactionService {
      * Whether the row stored under the reference of {@code delivered} is another transaction, because the bank used the reference twice
      * (docs/decisions/6-enable-banking.md: a reference is not guaranteed to be unique). In a batch that repeats it, only the same
      * fingerprint is the same transaction. Otherwise the bank may have corrected the one it names: the same day with the same amount or
-     * counterparty, or the same amount and counterparty at most {@link #PENDING_TAKEOVER_DAYS} days apart (a repeat that close would have been
-     * listed next to the first one, because a sync asks again for the last days). A pending row may change its date and one of the two.
+     * counterparty, or the same amount and counterparty at most {@link #PENDING_TAKEOVER_DAYS} days apart. The latter only when the stored day is
+     * one this batch lists: otherwise the stored one was not asked for, so that it is missing says nothing. A pending row may change its date and one of the two.
      */
-    private static boolean isAnotherTransaction(Fields stored, Fields delivered, boolean repeated) {
+    private static boolean isAnotherTransaction(Fields stored, Fields delivered, Shared shared) {
         if (fingerprint(stored).equals(fingerprint(delivered))) {
             return false;
         }
@@ -326,7 +337,7 @@ public class TransactionService {
         if (storedBooked && !deliveredBooked) {
             return false; // a late pending delivery changes nothing, see storeOne
         }
-        if (repeated) {
+        if (shared.repeated().contains(delivered.reference())) {
             return true;
         }
         boolean sameAmount = stored.amountCents() == delivered.amountCents();
@@ -334,13 +345,18 @@ public class TransactionService {
         if (!storedBooked) {
             return !sameAmount && !sameCounterparty;
         }
-        long days = Math.abs(ChronoUnit.DAYS.between(LocalDate.parse(stored.bookingDate()), LocalDate.parse(delivered.bookingDate())));
-        return !(days == 0 && (sameAmount || sameCounterparty) || days <= PENDING_TAKEOVER_DAYS && sameAmount && sameCounterparty);
+        long days = daysApart(stored, delivered);
+        return !(days == 0 && (sameAmount || sameCounterparty) || days <= PENDING_TAKEOVER_DAYS && sameAmount && sameCounterparty
+                && !LocalDate.parse(stored.bookingDate()).isBefore(shared.from()));
+    }
+
+    private static long daysApart(Fields a, Fields b) {
+        return Math.abs(ChronoUnit.DAYS.between(LocalDate.parse(a.bookingDate()), LocalDate.parse(b.bookingDate())));
     }
 
     /** Stores one item; false (nothing done) when it is a booked item with an unknown reference and the take-over pass has not come yet. */
     private boolean storeOne(long accountId, Source source, DeliveredTransaction t, String now, Map<String, Integer> identical,
-            Set<String> repeated, Tally tally, boolean takeOverPass) {
+            Shared references, Tally tally, boolean takeOverPass) {
         if (!Money.EUR.equals(t.currency())) {
             tally.refused++;
             return true;
@@ -365,11 +381,13 @@ public class TransactionService {
         if (fields.reference() != null) {
             stored = byReference(accountId, fields.reference());
             if (source == Source.BANK && stored != null && !fingerprint(stored.fields()).equals(fingerprint)) {
-                Stored sharing = sharingReference(accountId, fields, fingerprint, tally.touched);
-                if (sharing != null || isAnotherTransaction(stored.fields(), fields, repeated.contains(fields.reference()))) {
+                List<Stored> sharing = sharingReference(accountId, fields.reference());
+                Stored own = sameAmong(sharing, stored, fields, fingerprint, references, tally.touched);
+                if (own != null || isAnotherTransaction(stored.fields(), fields, references)
+                        || isBookedNow(accountId, sharing, fields, tally.touched)) {
                     shared = true;
                     fields = fields.withReference(null);
-                    stored = sharing != null ? sharing : withoutReference(accountId, fingerprint);
+                    stored = own != null ? own : withoutReference(accountId, fingerprint);
                 }
             }
             if (stored == null && t.status() == TransactionStatus.BOOKED) {
@@ -461,27 +479,43 @@ public class TransactionService {
                 .orElse(null);
     }
 
-    /**
-     * The row that was stored without the reference of {@code delivered} because another transaction holds it (its {@code raw} still names it): the
-     * same fingerprint, or the pending one that is booked now by the rule of {@link #pendingToTakeOver}. It goes before every guess about the row
-     * that holds the reference, also when the bank does not list that one any more.
-     */
-    private Stored sharingReference(long accountId, Fields delivered, String fingerprint, Set<Long> touched) {
-        List<Stored> sharing = jdbc.sql(STORED + " where account_id = ? and source = 'bank' and reference is null"
+    /** The rows stored without this reference because another transaction holds it: their {@code raw} still names it. */
+    private List<Stored> sharingReference(long accountId, String reference) {
+        return jdbc.sql(STORED + " where account_id = ? and source = 'bank' and reference is null"
                         + " and json_extract(case when json_valid(raw) then raw end, '$.entry_reference') = ? order by booking_date, id")
-                .params(accountId, delivered.reference())
+                .params(accountId, reference)
                 .query(TransactionService::stored)
                 .list();
+    }
+
+    /**
+     * Which of the rows that share the reference with {@code holder} is the delivered transaction: the one with the same fingerprint, or the booked
+     * one the bank corrected ({@link #isAnotherTransaction}) when that is closer in date than the holder. Null when it is none of them.
+     */
+    private static Stored sameAmong(List<Stored> sharing, Stored holder, Fields delivered, String fingerprint, Shared references, Set<Long> touched) {
         for (Stored row : sharing) {
             if (fingerprint(row.fields()).equals(fingerprint)) {
                 return row;
             }
         }
-        if (sharing.isEmpty() || !TransactionStatus.BOOKED.code().equals(delivered.status())) {
+        if (!TransactionStatus.BOOKED.code().equals(delivered.status())) {
             return null;
         }
+        long holderDays = isAnotherTransaction(holder.fields(), delivered, references) ? Long.MAX_VALUE : daysApart(holder.fields(), delivered);
+        return sharing.stream()
+                .filter(row -> TransactionStatus.BOOKED.code().equals(row.fields().status()) && !touched.contains(row.id()))
+                .filter(row -> !isAnotherTransaction(row.fields(), delivered, references) && daysApart(row.fields(), delivered) < holderDays)
+                .min(Comparator.comparingLong(row -> daysApart(row.fields(), delivered)))
+                .orElse(null);
+    }
+
+    /** Whether the delivered booked transaction is a pending one of {@code sharing}; the take-over itself waits for the second pass, like every other. */
+    private boolean isBookedNow(long accountId, List<Stored> sharing, Fields delivered, Set<Long> touched) {
+        if (sharing.isEmpty() || !TransactionStatus.BOOKED.code().equals(delivered.status())) {
+            return false;
+        }
         Stored pending = pendingToTakeOver(accountId, delivered, touched);
-        return pending != null && sharing.stream().anyMatch(row -> row.id() == pending.id()) ? pending : null;
+        return pending != null && sharing.stream().anyMatch(row -> row.id() == pending.id());
     }
 
     /** The row kept without its reference because another transaction holds it: identical deliveries of it are one transaction. */

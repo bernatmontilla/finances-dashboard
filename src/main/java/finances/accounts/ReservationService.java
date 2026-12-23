@@ -226,6 +226,15 @@ public class ReservationService {
         return new PaymentCandidatePage(items, found.page(), found.hasNext());
     }
 
+    /**
+     * The transactions that a closed reservation is closed against: money set aside beforehand for one bill. The forecast leaves them out of the
+     * average of everyday spending, because a bill that comes back is an open reservation and leaves the forecast as an event of its own.
+     */
+    public Set<Long> linkedPayments() {
+        return new HashSet<>(jdbc.sql("select distinct transaction_id from reservation where transaction_id is not null and closed_at is not null")
+                .query(Long.class).list());
+    }
+
     /** The payments that another closed reservation is closed against (issue #60). */
     private Set<Long> takenPayments(long id) {
         return new HashSet<>(jdbc.sql("select distinct transaction_id from reservation where transaction_id is not null "

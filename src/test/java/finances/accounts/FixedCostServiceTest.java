@@ -2406,4 +2406,91 @@ class FixedCostServiceTest {
 
         assertThat(fixedCosts.matchedTransactions()).as("an untick: the row is ordinary spending again").isEmpty();
     }
+
+    // ----- a charge at the end of a month that is booked in the next one (found in the code review of 23 December 2026)
+
+    private List<String> toCome(String day) {
+        return fixedCosts.chargesToCome(Scope.PRIVATE, date(day), date("2026-08-31")).stream().map(m -> m.expected().orElseThrow() + (m.overdue() ? " overdue" : "")).toList();
+    }
+
+    @Test
+    void aChargeDueOnTheLastDayStaysToComeIntoTheNextMonthUntilItIsPaidOrItsWindowCloses() {
+        Account everyday = accounts.addManual("Everyday", Scope.PRIVATE, Kind.CURRENT, "NL51XMPL0000000001");
+        clock.set(date("2026-07-31"));
+        FixedCost rent = fixedCosts.create("Rent", Scope.PRIVATE, eur("1000.00"), Rhythm.MONTHLY, date("2026-07-31"), "Example Landlord", "NL80SHOP0000000102", null);
+        assertThat(toCome("2026-07-31")).containsExactly("2026-07-31", "2026-08-31");
+
+        clock.set(date("2026-08-01"));
+        assertThat(toCome("2026-08-01")).containsExactly("2026-07-31 overdue", "2026-08-31");
+        assertThat(fixedCosts.summary(Scope.PRIVATE).stillToComeTotal()).isEqualTo(eur("2000.00"));
+        assertThat(fixedCosts.month(rent.id()).expected()).as("the month of the page is this one").contains(date("2026-08-31"));
+
+        clock.set(date("2026-08-07"));
+        assertThat(toCome("2026-08-07")).hasSize(2);
+        clock.set(date("2026-08-08"));
+        assertThat(toCome("2026-08-08")).as("the missing flag is about it from now on").containsExactly("2026-08-31");
+
+        clock.set(date("2026-08-03"));
+        transactions.deliver(everyday.id(), Source.CSV, List.of(new DeliveredTransaction(date("2026-08-03"), null, -100_000, "EUR", "Example Landlord",
+                "NL80SHOP0000000102", "Fictional", TransactionStatus.BOOKED, "rent-july", "raw")));
+        assertThat(toCome("2026-08-03")).containsExactly("2026-08-31");
+        assertThat(fixedCosts.summary(Scope.PRIVATE).stillToComeTotal()).isEqualTo(eur("1000.00"));
+    }
+
+    @Test
+    void aFixedCostWithoutACounterpartyIsNotCarriedIntoTheNextMonthBecauseNothingWouldEverMarkItPaid() {
+        clock.set(date("2026-07-31"));
+        fixedCosts.create("Rent", Scope.PRIVATE, eur("1000.00"), Rhythm.MONTHLY, date("2026-07-31"), null, null, null);
+        clock.set(date("2026-08-01"));
+
+        assertThat(toCome("2026-08-01")).containsExactly("2026-08-31");
+    }
+
+    // ----- one payment pays one fixed cost (found in the same review)
+
+    private void insurance(Account account, String day, long cents, String reference) {
+        transactions.deliver(account.id(), Source.CSV, List.of(new DeliveredTransaction(date(day), null, cents, "EUR", "Example Insurance",
+                "NL53SHOP0000000103", "Fictional", TransactionStatus.BOOKED, reference, "raw")));
+        fixedCosts.matchPayments();
+    }
+
+    private List<String> statuses() {
+        return fixedCosts.months(Scope.PRIVATE).stream().map(m -> m.cost().name() + " " + m.status()).toList();
+    }
+
+    @Test
+    void aChargeAtAnotherPricePaysOnlyTheFixedCostOfTheCounterpartyWithTheClosestAmount() {
+        clock.set(date("2026-07-16"));
+        Account everyday = accounts.addManual("Everyday", Scope.PRIVATE, Kind.CURRENT, "NL51XMPL0000000001");
+        FixedCost car = fixedCosts.create("Car insurance", Scope.PRIVATE, eur("50.00"), Rhythm.MONTHLY, date("2026-07-15"), "Example Insurance", "NL53SHOP0000000103", null);
+        FixedCost home = fixedCosts.create("Home insurance", Scope.PRIVATE, eur("20.00"), Rhythm.MONTHLY, date("2026-07-15"), "Example Insurance", "NL53SHOP0000000103", null);
+
+        insurance(everyday, "2026-07-15", -6_500, "r1");
+
+        assertThat(statuses()).containsExactly("Car insurance PAID", "Home insurance STILL_TO_COME");
+        assertThat(fixedCosts.flags(car.id())).singleElement().satisfies(f -> assertThat(f.isPriceChange()).isTrue());
+        assertThat(fixedCosts.flags(home.id())).as("it is not the home insurance's price").isEmpty();
+
+        insurance(everyday, "2026-07-16", -2_800, "r2");
+        assertThat(statuses()).as("a second charge pays the other one").containsExactly("Car insurance PAID", "Home insurance PAID");
+        assertThat(fixedCosts.month(home.id()).payment().orElseThrow().amount().cents()).isEqualTo(-2_800);
+    }
+
+    @Test
+    void aFixedCostWhoseSiblingTookTheOnlyChargeIsReportedMissingAndInTheHistory() {
+        clock.set(date("2026-07-16"));
+        Account everyday = accounts.addManual("Everyday", Scope.PRIVATE, Kind.CURRENT, "NL51XMPL0000000001");
+        FixedCost car = fixedCosts.create("Car insurance", Scope.PRIVATE, eur("50.00"), Rhythm.MONTHLY, date("2026-07-15"), "Example Insurance", "NL53SHOP0000000103", null);
+        FixedCost home = fixedCosts.create("Home insurance", Scope.PRIVATE, eur("20.00"), Rhythm.MONTHLY, date("2026-07-15"), "Example Insurance", "NL53SHOP0000000103", null);
+        insurance(everyday, "2026-07-15", -6_500, "r1");
+
+        clock.set(date("2026-07-24"));
+        transactions.deliver(everyday.id(), Source.CSV, List.of(new DeliveredTransaction(date("2026-07-24"), null, -1_000, "EUR", "Corner Grocery",
+                "NL10SHOP0000000101", "Fictional", TransactionStatus.BOOKED, "g1", "raw")));
+        assertThat(fixedCosts.flags(home.id())).singleElement().satisfies(f -> assertThat(f.isMissing()).isTrue());
+
+        clock.set(date("2026-08-10"));
+        assertThat(fixedCosts.history(Scope.PRIVATE).get(car.id()).getFirst().kind()).isEqualTo(FixedCostHistoryEntry.Kind.PAID_BY_MATCH);
+        assertThat(fixedCosts.history(Scope.PRIVATE).get(home.id()).getFirst().kind()).isEqualTo(FixedCostHistoryEntry.Kind.MISSING);
+    }
 }

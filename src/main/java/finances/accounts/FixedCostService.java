@@ -138,13 +138,15 @@ public class FixedCostService {
      * The private fixed costs with a category that are still to come this month, by category (issue #194): what a budget of that category
      * counts as committed. Paid, skipped, paused, ended and not-this-month ones are left out (a paid one is already in what was spent
      * through its categorised transaction, and so is one whose charge has arrived without being matched, issue #384); an overdue one
-     * stays in. The status is {@link #months(Scope)}'s, not a second rule. A transfer to an own account ({@link #transferCosts()}) is
+     * stays in, one of last month that can still arrive included ({@link #carriedOver}: it will be booked, and spent, in this month). The status is {@link #months(Scope)}'s, not a second rule. A transfer to an own account ({@link #transferCosts()}) is
      * not spending and is left out (issue #422).
      */
     public Map<Long, List<FixedCostMonth>> committed() {
         Map<Long, List<FixedCostMonth>> committed = new HashMap<>();
         Set<Long> transfers = transferCosts();
-        for (FixedCostMonth month : months(Scope.PRIVATE)) {
+        List<FixedCostMonth> open = months(Scope.PRIVATE);
+        open.addAll(carriedOver(Scope.PRIVATE, accounts.today()));
+        for (FixedCostMonth month : open) {
             if (month.isStillToCome() && month.cost().categoryId() != null && !transfers.contains(month.cost().id())) {
                 committed.computeIfAbsent(month.cost().categoryId(), key -> new ArrayList<>()).add(month);
             }
@@ -318,27 +320,29 @@ public class FixedCostService {
             running++;
             perYear = Math.addExact(perYear, Math.multiplyExact(cost.amount().cents(), (long) cost.rhythm().perYear()));
         }
-        List<FixedCostMonth> toCome = all.stream().filter(FixedCostMonth::isStillToCome)
+        List<FixedCostMonth> open = new ArrayList<>(all);
+        open.addAll(carriedOver(scope, today));
+        List<FixedCostMonth> toCome = open.stream().filter(FixedCostMonth::isStillToCome)
                 .sorted(Comparator.comparing((FixedCostMonth m) -> m.expected().orElseThrow()).thenComparing(m -> m.cost().name().toLowerCase(java.util.Locale.ROOT))
                         .thenComparingLong(m -> m.cost().id()))
                 .toList();
         // A month is a twelfth of a year, rounded up: a cost is never shown lower than it is (as Reserving does).
         return new FixedCostSummary(scope, running, Money.eur(Math.ceilDiv(perYear, 12L)), Money.eur(perYear), toCome,
-                Money.sum(toCome.stream().map(FixedCostMonth::amount).toList()), basis(scope, all, flagged));
+                Money.sum(toCome.stream().map(FixedCostMonth::amount).toList()), basis(scope, open, flagged));
     }
 
     /**
      * Every charge of a scope that is still to come from {@code from} to {@code to}, by date (issue #122): the months it falls in are
      * read with the same status rules as {@link #months}, so a tick, a match that was not unticked or an arrived charge (issue #384)
      * means paid, a skip means skipped, and a paused or ended fixed cost has none. A charge of {@code from}'s month that is dated before {@code from} and not paid is
-     * overdue and is listed too. The dates come from {@link finances.money.ChargeSchedule}; nothing is worked out twice and nothing
+     * overdue and is listed too, and so is one of the month before while it can still arrive ({@link #carriedOver}). The dates come from {@link finances.money.ChargeSchedule}; nothing is worked out twice and nothing
      * is stored.
      */
     public List<FixedCostMonth> chargesToCome(Scope scope, LocalDate from, LocalDate to) {
         LocalDate today = accounts.today();
         List<FixedCost> costs = jdbc.sql("select " + COLUMNS + " from fixed_cost where scope = ? order by name collate nocase, id")
                 .param(scope.code()).query(FixedCostService::map).list();
-        List<FixedCostMonth> coming = new ArrayList<>();
+        List<FixedCostMonth> coming = new ArrayList<>(carriedOver(scope, from));
         for (YearMonth month = YearMonth.from(from); !month.isAfter(YearMonth.from(to)); month = month.plusMonths(1)) {
             Set<Long> ticked = idsOfMonth("fixed_cost_paid", month);
             Set<Long> unticked = idsOfMonth("fixed_cost_unpaid", month);
@@ -355,6 +359,37 @@ public class FixedCostService {
         coming.sort(Comparator.comparing((FixedCostMonth m) -> m.expected().orElseThrow())
                 .thenComparing(m -> m.cost().name().toLowerCase(java.util.Locale.ROOT)).thenComparingLong(m -> m.cost().id()));
         return coming;
+    }
+
+    /**
+     * The charges of the month before {@code day}'s that are still to come although a new month has begun: due at the end of that month, not
+     * booked yet and inside the window in which a payment still matches them ({@link #MATCH_DAYS}); after it, the missing flag takes over. Only
+     * for a fixed cost that {@link #canBeMatched}: nothing would ever say that another one was paid, because a tick is for this month.
+     */
+    private List<FixedCostMonth> carriedOver(Scope scope, LocalDate day) {
+        YearMonth month = YearMonth.from(day).minusMonths(1);
+        if (month.atEndOfMonth().plusDays(MATCH_DAYS).isBefore(day)) {
+            return List.of();
+        }
+        LocalDate today = accounts.today();
+        Set<Long> ticked = idsOfMonth("fixed_cost_paid", month);
+        Set<Long> unticked = idsOfMonth("fixed_cost_unpaid", month);
+        Set<Long> skipped = idsOfMonth("fixed_cost_skipped", month);
+        Map<Long, Long> links = linksOfMonth(month);
+        List<FixedCostMonth> carried = new ArrayList<>();
+        for (FixedCost cost : jdbc.sql("select " + COLUMNS + " from fixed_cost where scope = ? order by name collate nocase, id")
+                .param(scope.code()).query(FixedCostService::map).list()) {
+            Optional<LocalDate> expected = cost.schedule().chargeIn(month);
+            if (!canBeMatched(cost) || expected.isEmpty() || expected.get().plusDays(MATCH_DAYS).isBefore(day)) {
+                continue;
+            }
+            FixedCostMonth charge = standing(cost, today, month, ticked.contains(cost.id()), unticked.contains(cost.id()),
+                    skipped.contains(cost.id()), links.get(cost.id()));
+            if (charge.isStillToCome()) {
+                carried.add(charge);
+            }
+        }
+        return carried;
     }
 
     /**
@@ -421,7 +456,7 @@ public class FixedCostService {
                 payment = Optional.of(transactions.get(linkedTransaction));
             } else {
                 Optional<Charge> arrived = unticked || linkedTransaction != null ? Optional.empty()
-                        : arrivedCharge(cost, expected.get(), today);
+                        : arrivedCharge(cost, month, expected.get(), today);
                 if (arrived.isPresent()) {
                     status = FixedCostMonth.Status.PAID;
                     payment = Optional.of(transactions.get(arrived.get().id()));
@@ -437,20 +472,80 @@ public class FixedCostService {
     }
 
     /**
-     * The charge that has arrived for an occurrence without being matched (issue #384): the newest of {@link #windowCharges}, only for a
-     * fixed cost that {@link #canBeMatched} and once the window has begun. Read only: a link is written by {@link #matchPayments()} only.
+     * The charge that has arrived for an occurrence without being matched (issue #384): the one of {@link #windowCharges} that is
+     * {@link #settling} it, only for a fixed cost that {@link #canBeMatched} and once the window has begun. Read only: a link is written by
+     * {@link #matchPayments()} only.
      */
-    private Optional<Charge> arrivedCharge(FixedCost cost, LocalDate expected, LocalDate today) {
+    private Optional<Charge> arrivedCharge(FixedCost cost, YearMonth month, LocalDate expected, LocalDate today) {
         if (!canBeMatched(cost) || expected.minusDays(MATCH_DAYS).isAfter(today)) {
             return Optional.empty();
         }
-        Charge newest = null;
-        for (Charge candidate : windowCharges(cost, expected)) {
-            if (newest == null || isLater(candidate, newest)) {
-                newest = candidate;
+        return settling(cost, month, windowCharges(cost, expected), today);
+    }
+
+    /**
+     * Which of the unlinked charges in the window of an occurrence pays it: the newest, at any amount (issue #384). When another fixed cost
+     * waits for one of the same charges (two policies of one insurer), a charge pays one of them only: the closest amount first, then the
+     * closest date, as in {@link #matchPayments()}. A month of the other one that is linked, skipped or unticked waits for nothing; one the
+     * owner ticked still has its charge.
+     */
+    private Optional<Charge> settling(FixedCost cost, YearMonth month, List<Charge> charges, LocalDate today) {
+        if (charges.isEmpty()) {
+            return Optional.empty();
+        }
+        Set<Long> ids = new HashSet<>();
+        charges.forEach(charge -> ids.add(charge.id()));
+        List<Pair> others = new ArrayList<>();
+        for (FixedCost other : sharingCounterparty(cost)) {
+            for (YearMonth near : List.of(month.minusMonths(1), month, month.plusMonths(1))) {
+                Optional<LocalDate> due = other.schedule().chargeIn(near);
+                if (due.isEmpty() || due.get().minusDays(MATCH_DAYS).isAfter(today) || rowExists("fixed_cost_match", other.id(), near)
+                        || rowExists("fixed_cost_skipped", other.id(), near) || rowExists("fixed_cost_unpaid", other.id(), near)) {
+                    continue;
+                }
+                List<Charge> wanted = windowCharges(other, due.get());
+                if (wanted.stream().anyMatch(charge -> ids.contains(charge.id()))) {
+                    wanted.forEach(charge -> others.add(pair(other, near, due.get(), charge)));
+                }
             }
         }
-        return Optional.ofNullable(newest);
+        if (others.isEmpty()) {
+            return charges.stream().reduce((a, b) -> isLater(b, a) ? b : a);
+        }
+        LocalDate expected = cost.schedule().chargeIn(month).orElseThrow();
+        List<Pair> pairs = new ArrayList<>(others);
+        charges.forEach(charge -> pairs.add(pair(cost, month, expected, charge)));
+        Long paying = assign(pairs).get(cost.id() + " " + month);
+        return charges.stream().filter(charge -> paying != null && charge.id() == paying).findFirst();
+    }
+
+    /** The other fixed costs that run in the scope and may have the same counterparty: the same IBAN or name, or one known by IBAN and one by name only. */
+    private List<FixedCost> sharingCounterparty(FixedCost cost) {
+        String name = TransactionService.normalise(cost.counterpartyName());
+        return jdbc.sql("select " + COLUMNS + " from fixed_cost where id <> ? and scope = ? and paused_at is null and (counterparty_name is not null "
+                        + "or counterparty_iban is not null) order by id").params(cost.id(), cost.scope().code()).query(FixedCostService::map).list().stream()
+                .filter(other -> cost.counterpartyIban() == null || other.counterpartyIban() == null
+                        ? cost.counterpartyIban() != other.counterpartyIban() || name.equals(TransactionService.normalise(other.counterpartyName()))
+                        : cost.counterpartyIban().equals(other.counterpartyIban()))
+                .toList();
+    }
+
+    private static Pair pair(FixedCost cost, YearMonth month, LocalDate expected, Charge charge) {
+        return new Pair(cost, month, charge.id(), ReservationService.amountGap(-charge.cents(), cost.amount().cents()),
+                Math.abs(ChronoUnit.DAYS.between(charge.bookingDate(), expected)));
+    }
+
+    /** One transaction for at most one occurrence and the other way round, the closest amount first, then the closest date: by {@code id month}. */
+    private static Map<String, Long> assign(List<Pair> pairs) {
+        Map<String, Long> assigned = new HashMap<>();
+        Set<Long> used = new HashSet<>();
+        pairs.stream().sorted(CLOSEST_FIRST).forEach(pair -> {
+            String key = pair.cost().id() + " " + pair.month();
+            if (!assigned.containsKey(key) && used.add(pair.transactionId())) {
+                assigned.put(key, pair.transactionId());
+            }
+        });
+        return assigned;
     }
 
     /** The fixed cost and month this transaction was matched to, if any (issue #84), for its page. Read only: a match is written by {@link #matchPayments} only. */
@@ -494,7 +589,9 @@ public class FixedCostService {
      * of a fixed cost that is not paused and {@link #canBeMatched}. Differences from {@code standing}, on purpose: a month the owner ticked
      * still counts (the fixed cost already left once, so its charge is not everyday spending), and an ended fixed cost counts for the
      * months before its end date. The occurrences read reach one month before {@code from} and one after {@code to}, because a payment
-     * is booked up to {@code MATCH_DAYS} days from its date and so can belong to a neighbouring month. Together with {@link #matchedTransactions()} these are the rows the
+     * is booked up to {@code MATCH_DAYS} days from its date and so can belong to a neighbouring month. A payment made before the owner's
+     * first charge date counts too, when it would have matched had the rhythm begun earlier (the window and the amount of
+     * {@link #matchPayments()}): the fixed cost says what it costs from now on, so the average must not say it again. Together with {@link #matchedTransactions()} these are the rows the
      * forecast does not average, because the fixed cost already leaves as an event of its own. Read only; nothing is stored.
      */
     public Set<Long> arrivedPayments(YearMonth from, YearMonth to) {
@@ -504,35 +601,34 @@ public class FixedCostService {
             marked.addAll(jdbc.sql("select fixed_cost_id || ' ' || month from " + table).query(String.class).list());
         }
         Set<Long> arrived = new HashSet<>();
+        List<Pair> beforeFirst = new ArrayList<>();
         for (FixedCost cost : jdbc.sql("select " + COLUMNS + " from fixed_cost where paused_at is null").query(FixedCostService::map).list()) {
             if (!canBeMatched(cost)) {
                 continue;
             }
-            List<LocalDate> occurrences = new ArrayList<>();
+            Map<YearMonth, LocalDate> occurrences = new java.util.TreeMap<>();
+            Map<YearMonth, LocalDate> earlier = new java.util.TreeMap<>();
             for (YearMonth month = from.minusMonths(1); !month.isAfter(to.plusMonths(1)); month = month.plusMonths(1)) {
                 Optional<LocalDate> expected = cost.schedule().chargeIn(month);
                 if (expected.isPresent() && !marked.contains(cost.id() + " " + month) && !expected.get().minusDays(MATCH_DAYS).isAfter(today)) {
-                    occurrences.add(expected.get());
+                    occurrences.put(month, expected.get());
                 }
+                YearMonth early = month;
+                cost.schedule().beforeFirstIn(month).ifPresent(day -> earlier.put(early, day));
             }
-            if (occurrences.isEmpty()) {
+            List<LocalDate> days = new ArrayList<>(occurrences.values());
+            days.addAll(earlier.values());
+            if (days.isEmpty()) {
                 continue;
             }
-            List<Charge> charges = chargesBetween(cost, java.util.Collections.min(occurrences).minusDays(MATCH_DAYS),
-                    java.util.Collections.max(occurrences).plusDays(MATCH_DAYS));
-            for (LocalDate expected : occurrences) {
-                Charge newest = null;
-                for (Charge candidate : charges) {
-                    if (Math.abs(ChronoUnit.DAYS.between(candidate.bookingDate(), expected)) <= MATCH_DAYS
-                            && (newest == null || isLater(candidate, newest))) {
-                        newest = candidate;
-                    }
-                }
-                if (newest != null) {
-                    arrived.add(newest.id());
-                }
-            }
+            List<Charge> charges = chargesBetween(cost, java.util.Collections.min(days).minusDays(MATCH_DAYS),
+                    java.util.Collections.max(days).plusDays(MATCH_DAYS));
+            occurrences.forEach((month, expected) ->
+                    settling(cost, month, inWindow(charges, expected), today).ifPresent(charge -> arrived.add(charge.id())));
+            earlier.forEach((month, day) -> beforeFirst.addAll(candidates(cost, month, day, charges)));
         }
+        beforeFirst.removeIf(pair -> arrived.contains(pair.transactionId()));
+        arrived.addAll(assign(beforeFirst).values());
         return arrived;
     }
 
@@ -793,7 +889,7 @@ public class FixedCostService {
     private void untickMonth(long id, YearMonth month) {
         jdbc.sql("delete from fixed_cost_paid where fixed_cost_id = ? and month = ?").params(id, month.toString()).update();
         FixedCost cost = get(id);
-        boolean arrived = cost.schedule().chargeIn(month).flatMap(expected -> arrivedCharge(cost, expected, accounts.today())).isPresent();
+        boolean arrived = cost.schedule().chargeIn(month).flatMap(expected -> arrivedCharge(cost, month, expected, accounts.today())).isPresent();
         if (rowExists("fixed_cost_match", id, month) || arrived) {
             jdbc.sql("insert or ignore into fixed_cost_unpaid (fixed_cost_id, month, unticked_at) values (?, ?, ?)")
                     .params(id, month.toString(), now()).update();
@@ -943,7 +1039,7 @@ public class FixedCostService {
                     kind = FixedCostHistoryEntry.Kind.PAID_BY_MATCH;
                     payment = Optional.of(payment(link.transactionId(), link.bookingDate(), link.cents()));
                 } else {
-                    Charge arrived = unticked.contains(key) || link != null ? null : newestInWindow(unlinked, expected);
+                    Charge arrived = unticked.contains(key) || link != null ? null : settling(cost, month, inWindow(unlinked, expected), today).orElse(null);
                     if (arrived != null) {
                         kind = FixedCostHistoryEntry.Kind.PAID_BY_MATCH;
                         payment = Optional.of(payment(arrived.id(), arrived.bookingDate(), arrived.cents()));
@@ -1011,14 +1107,8 @@ public class FixedCostService {
         return a.isBefore(b) ? a : b;
     }
 
-    private static Charge newestInWindow(List<Charge> charges, LocalDate expected) {
-        Charge newest = null;
-        for (Charge candidate : charges) {
-            if (Math.abs(ChronoUnit.DAYS.between(candidate.bookingDate(), expected)) <= MATCH_DAYS && (newest == null || isLater(candidate, newest))) {
-                newest = candidate;
-            }
-        }
-        return newest;
+    private static List<Charge> inWindow(List<Charge> charges, LocalDate expected) {
+        return charges.stream().filter(charge -> Math.abs(ChronoUnit.DAYS.between(charge.bookingDate(), expected)) <= MATCH_DAYS).toList();
     }
 
     private static FixedCostHistoryEntry.Payment payment(long transactionId, LocalDate booked, long cents) {
@@ -1131,6 +1221,9 @@ public class FixedCostService {
     private record Pair(FixedCost cost, YearMonth month, long transactionId, long amountGap, long dateGap) {
     }
 
+    private static final Comparator<Pair> CLOSEST_FIRST = Comparator.comparingLong(Pair::amountGap).thenComparingLong(Pair::dateGap)
+            .thenComparingLong(Pair::transactionId).thenComparingLong(p -> p.cost().id());
+
     /**
      * Marks occurrences paid by a booked transaction that matches them. Called after a bank sync, after a CSV import that stored
      * rows and after a fixed cost is created, changed or resumed; never from a page read.
@@ -1192,8 +1285,7 @@ public class FixedCostService {
                     java.util.Collections.max(occurrences.values()).plusDays(MATCH_DAYS));
             occurrences.forEach((month, expected) -> pairs.addAll(candidates(cost, month, expected, charges)));
         }
-        pairs.sort(Comparator.comparingLong(Pair::amountGap).thenComparingLong(Pair::dateGap).thenComparingLong(Pair::transactionId)
-                .thenComparingLong(p -> p.cost().id()));
+        pairs.sort(CLOSEST_FIRST);
         Set<Long> usedTransactions = new HashSet<>(jdbc.sql("select transaction_id from fixed_cost_match").query(Long.class).list());
         int added = 0;
         for (Pair pair : pairs) {
@@ -1372,11 +1464,7 @@ public class FixedCostService {
                         .query((rs, row) -> new Charge(rs.getLong("id"), LocalDate.parse(rs.getString("booking_date")),
                                 rs.getLong("amount_cents"))).optional().orElse(null);
             } else {
-                for (Charge candidate : windowCharges(cost, expected.get())) {
-                    if (charge == null || isLater(candidate, charge)) {
-                        charge = candidate;
-                    }
-                }
+                charge = settling(cost, month, windowCharges(cost, expected.get()), context.today()).orElse(null);
             }
             if (charge != null && (latest == null || isLater(charge, latest))) {
                 latest = charge;
@@ -1404,7 +1492,7 @@ public class FixedCostService {
     /**
      * The latest occurrence of the previous or this month whose window has closed ({@code expected + MATCH_DAYS < today}) is missing
      * when the owner did not tick or skip it, no link marks it paid (or the owner unticked the link), no unlinked charge of the
-     * counterparty is in its window at any amount (that would be a price change), and every account it rests on has had
+     * counterparty in its window pays it at any amount (that would be a price change), and every account it rests on has had
      * transactions delivered since the window closed: otherwise "not arrived" is not known yet. An occurrence whose window closed
      * before the fixed cost was entered is not flagged either (an old first charge date is entered as it is).
      */
@@ -1422,7 +1510,7 @@ public class FixedCostService {
             String key = cost.id() + " " + month;
             boolean linked = context.links().containsKey(key) && !context.unticked().contains(key);
             if (context.ticked().contains(key) || context.skipped().contains(key) || linked
-                    || !windowCharges(cost, expected.get()).isEmpty() || !deliveredSince(cost, context, expected.get().plusDays(MATCH_DAYS))) {
+                    || settling(cost, month, windowCharges(cost, expected.get()), context.today()).isPresent() || !deliveredSince(cost, context, expected.get().plusDays(MATCH_DAYS))) {
                 return Optional.empty();
             }
             return Optional.of(new FixedCostFlag(FixedCostFlag.Kind.MISSING, cost, month, expected.get(), Optional.empty(), Optional.empty(),

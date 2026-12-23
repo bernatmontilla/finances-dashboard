@@ -413,10 +413,35 @@ public class ReservationService {
         }
         jdbc.sql("update reservation set closed_at = ?, transaction_id = ? where id = ?").params(now(), transactionId, id).update();
         if (current.yearly()) {
-            insert(current.name(), current.scope(), nextAmount, current.dueDate().plusYears(1), true, accounts.today(),
+            insert(current.name(), current.scope(), nextAmount, aYearLater(current), true, accounts.today(),
                     Money.zero(), id);
         }
         return get(id);
+    }
+
+    /**
+     * The due date of the round after this one. A date of 29 February falls on the 28th in other years; the rounds before this one tell
+     * whether that is what happened, and then a leap year has the 29th again. A round the owner put on the 28th stays there: in a leap year
+     * that is one on the 28th that was changed.
+     */
+    private LocalDate aYearLater(Reservation current) {
+        LocalDate next = current.dueDate().plusYears(1);
+        if (!next.isLeapYear() || next.getMonthValue() != 2 || next.getDayOfMonth() != 28) {
+            return next;
+        }
+        Reservation round = current;
+        while (round.followsId() != null) {
+            Reservation before = get(round.followsId());
+            boolean putThere = round.dueDate().isLeapYear() && !round.isUntouched();
+            if (putThere || !before.dueDate().plusYears(1).equals(round.dueDate())) {
+                return next;
+            }
+            if (before.dueDate().getDayOfMonth() == 29) {
+                return next.withDayOfMonth(29);
+            }
+            round = before;
+        }
+        return next;
     }
 
     /**

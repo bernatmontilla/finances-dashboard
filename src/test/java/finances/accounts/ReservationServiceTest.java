@@ -485,6 +485,52 @@ class ReservationServiceTest {
         assertThat(reservations.open(Scope.PRIVATE)).singleElement().satisfies(next -> assertThat(next.dueDate()).isEqualTo(LocalDate.of(2029, 2, 28)));
     }
 
+    private Reservation closeAndNext(Reservation round) {
+        clock.set(round.dueDate());
+        reservations.close(round.id());
+        return reservations.open(Scope.PRIVATE).getFirst();
+    }
+
+    @Test
+    void aReservationDueOnTheTwentyNinthOfFebruaryIsDueThatDayAgainInTheNextLeapYear() {
+        Reservation round = reservations.create("Leap", Scope.PRIVATE, eur("10.00"), LocalDate.of(2028, 2, 29), true, null);
+        List<LocalDate> due = new java.util.ArrayList<>();
+        for (int year = 0; year < 8; year++) {
+            round = closeAndNext(round);
+            due.add(round.dueDate());
+        }
+        assertThat(due).containsExactly(LocalDate.of(2029, 2, 28), LocalDate.of(2030, 2, 28), LocalDate.of(2031, 2, 28), LocalDate.of(2032, 2, 29),
+                LocalDate.of(2033, 2, 28), LocalDate.of(2034, 2, 28), LocalDate.of(2035, 2, 28), LocalDate.of(2036, 2, 29));
+    }
+
+    @Test
+    void aReservationTheOwnerPutOnTheTwentyEighthOfFebruaryStaysThere() {
+        Reservation typed = reservations.create("Typed", Scope.PRIVATE, eur("10.00"), LocalDate.of(2027, 2, 28), true, null);
+        Reservation next = closeAndNext(typed);
+        assertThat(next.dueDate()).isEqualTo(LocalDate.of(2028, 2, 28));
+
+        // Moved from the 29th by the owner: that is the date from then on.
+        Reservation leap = reservations.update(next.id(), "Typed", Scope.PRIVATE, eur("10.00"), LocalDate.of(2028, 2, 29), true);
+        leap = reservations.update(leap.id(), "Typed", Scope.PRIVATE, eur("10.00"), LocalDate.of(2028, 2, 28), true);
+        for (int year = 0; year < 4; year++) {
+            leap = closeAndNext(leap);
+        }
+        assertThat(leap.dueDate()).isEqualTo(LocalDate.of(2032, 2, 28));
+    }
+
+    @Test
+    void aLeapYearsRoundMovedFromTheTwentyNinthToTheTwentyEighthDecidesTheRoundsAfterIt() {
+        Reservation round = reservations.create("Leap", Scope.PRIVATE, eur("10.00"), LocalDate.of(2028, 2, 29), true, null);
+        for (int year = 0; year < 4; year++) {
+            round = closeAndNext(round);
+        }
+        round = reservations.update(round.id(), "Leap", Scope.PRIVATE, eur("10.00"), LocalDate.of(2032, 2, 28), true);
+        for (int year = 0; year < 4; year++) {
+            round = closeAndNext(round);
+        }
+        assertThat(round.dueDate()).isEqualTo(LocalDate.of(2036, 2, 28));
+    }
+
     @Test
     void closingAOneOffStartsNothing() {
         Reservation created = premium();

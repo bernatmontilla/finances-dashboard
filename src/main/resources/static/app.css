@@ -500,6 +500,10 @@ details.filters .quick { display: flex; gap: var(--space-4); flex-wrap: wrap; ma
 details.filters .quick a, .filter-form .actions a, dl.fields a { display: inline-block; padding: var(--space-3) 0; }
 .totals p { margin: var(--space-1) 0; overflow-wrap: anywhere; }
 .chip + .chip::before { content: ", "; }
+/* The filters in use, each a pill that takes itself off: the list is never narrowed without saying so while the filters are folded. */
+.applied { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); margin: var(--space-2) 0; }
+.applied a.tag { min-height: var(--tap); text-decoration: none; white-space: normal; max-width: 100%; }
+.applied a.tag:hover, .applied a.tag:focus-visible { text-decoration: underline; }
 .list-line > span::before { content: "\00a0\00b7\00a0"; }
 .list-line .delivered { display: inline-flex; align-items: center; gap: var(--space-1); }
 .list-line strong { color: var(--text); }
@@ -862,7 +866,7 @@ details.income-menu .expected-form input[name="amount"] { max-width: 16rem; }
 .review-figure.negative .review-number, .review-figure.negative .review-detail.amount { color: var(--over); }
 @media (min-width: 40rem) { .review-figures { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
 @media (min-width: 64rem) { .review-number { font-size: var(--key-size); } }
-.review-cards > #spending, .review-cards > #months, .review-cards > #categories { grid-column: 1 / -1; }
+.review-cards > #months, .review-cards > #categories { grid-column: 1 / -1; }
 .review-intro { margin: var(--space-4) 0; }
 .month-figure { margin: 0; }
 ul.review-bars > li > svg.review-bar { grid-column: 1 / -1; display: block; width: 100%; height: 0.75rem; margin: var(--space-2) 0; }
@@ -872,7 +876,7 @@ ul.review-bars > li > details.details { grid-column: 1 / -1; }
 .review-bar .average-halo { stroke: var(--surface); stroke-width: 5; }
 .review-bar .average-mark { stroke: var(--text); stroke-width: 2; }
 .no-category .review-bar .fill { fill: var(--muted); }
-.review-cards > .card { min-width: 0; }
+.review-cards > .card, .review-answers > .card { min-width: 0; }
 @media (min-width: 90rem) { .review-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 
 /* The months of the yearly review as columns: income on the left and spending on the right, both against the largest amount of the year. Six a row on a
@@ -1353,6 +1357,54 @@ main > section.card { margin: var(--space-4) 0; }
   .today-top > .headline-side { grid-column: 2; grid-row: 1; align-self: end; background: transparent; border-radius: 0; padding: 0; margin: var(--space-6) var(--space-6) var(--space-6) 0; z-index: 1; }
   .today-top > .needs { grid-column: 1 / -1; grid-row: 2; margin: var(--space-4) 0 0; }
 }
+
+/* Where the money goes, the first card of Today: the total and how it compares, then the largest categories; side by side from 64rem. Its number is the large one of the page, so
+   the number of the headline block under it is a key number there. */
+.spent-card { margin: 0 0 var(--space-4); display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-3); overflow-wrap: anywhere; }
+.spent-total { container-type: inline-size; min-width: 0; }
+.spent-number { margin: var(--space-1) 0; font-size: min(var(--headline-size-phone), 17cqi); font-weight: 700; line-height: 1.05; letter-spacing: -0.03em; font-variant-numeric: tabular-nums; }
+.usual-difference, .usual-what { margin: var(--space-1) 0; }
+.spent-card .fixed-basis, .review-figure > .fixed-basis, .usual-what { font-size: 0.875rem; }
+ul.spent-rows { margin: 0; }
+ul.spent-rows > li { padding: var(--space-1) 0; }
+ul.spent-rows > li > .row-name { display: inline-flex; align-items: center; min-height: var(--tap); }
+ul.spent-rows > li > svg.review-bar { height: 0.5rem; margin: var(--space-1) 0; }
+.today-top .headline-block .headline-number { font-size: min(var(--key-size), 17cqi); }
+@media (min-width: 64rem) {
+  .spent-card { grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); gap: var(--space-6); }
+  .spent-number { font-size: min(var(--headline-size), 17cqi); }
+}
+
+/* The monthly review: where the money went beside what changed, from 64rem. */
+.cards.review-answers { grid-template-columns: minmax(0, 1fr); }
+@media (min-width: 64rem) { .cards.review-answers { grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); } }
+.review-figure > .usual-what { margin-bottom: 0; }
+.review-more .review-number { font-size: var(--section); }
+
+/* The page of one category (/spending): each counterparty is a fold with its payments. The whole line opens it. */
+.behind { margin: 0; padding-left: var(--space-5); }
+.changes .behind { list-style: none; padding: 0 0 0 var(--space-3); }
+.changes .behind > li { padding: 0 0 var(--space-1); border: 0; }
+#incomplete { padding-top: 0; padding-bottom: 0; }
+#incomplete::before { top: calc((var(--tap) - 1lh) / 2); }
+#incomplete > details.details { margin: 0; }
+#incomplete > details > :not(summary) { font-weight: 400; }
+#behind > h2, #payees > h2 { margin-top: 0; }
+.changes > li > a { display: inline-flex; align-items: center; min-height: var(--tap); font-weight: 600; }
+details.payee > summary { cursor: pointer; list-style: none; min-height: var(--tap); padding: var(--space-1) 0; }
+details.payee > summary::-webkit-details-marker { display: none; }
+details.payee > summary:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+.payee-head { display: flex; justify-content: space-between; gap: 0 var(--space-3); }
+.payee-head .row-name { font-weight: 600; min-width: 0; overflow-wrap: anywhere; }
+.payee-head .amount { white-space: nowrap; }
+.payee-head .row-name::after { content: "\25BE"; margin-left: var(--space-2); color: var(--accent); }
+details.payee[open] .payee-head .row-name::after { content: "\25B4"; }
+.payee-detail { display: flex; flex-wrap: wrap; gap: 0 var(--space-3); font-size: 0.875rem; }
+.payee .review-bar { display: block; width: 100%; height: 0.5rem; margin: var(--space-1) 0; }
+.payee-payments > li { display: flex; justify-content: space-between; align-items: center; gap: 0 var(--space-3); padding: 0 0 0 var(--space-3); }
+.payee-payments > li:last-child { border-bottom: 0; }
+.payee-payments .amount { white-space: nowrap; }
+.payee-payments a { display: inline-flex; flex: 1; flex-wrap: wrap; align-items: center; gap: 0 var(--space-2); min-height: var(--tap); min-width: 0; overflow-wrap: anywhere; }
 
 /* What needs you: at most three cards side by side from 48rem, then one line of links. A card that makes a figure wrong has an amber border, its sign and
    its word; the first card's button is filled, the others outlined. */

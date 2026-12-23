@@ -5,11 +5,15 @@ import finances.accounts.TransactionService;
 import java.time.LocalDate;
 import java.time.YearMonth;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
+import java.util.function.Consumer;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Service;
 
@@ -70,6 +74,35 @@ public class SpendingService {
         }
     }
 
+    /** One counted payment, or one part of a split one: {@code cents} is its signed amount, {@code categoryId} null for "no category". */
+    public record Payment(long transactionId, LocalDate booked, String counterparty, String description, Long categoryId, long cents) {
+    }
+
+    /** The payments of one counterparty: {@code name} is the newest spelling, empty when the payments name none; the newest payment first. */
+    public record Payee(String name, List<Payment> payments) {
+    }
+
+    /** Every payment that counts as spending in a range of months, one by one, and the rows left out because they are income. */
+    public record Payments(List<Payment> counted, List<LeftOut> leftOut) {
+
+        /** The same payments added up per month and category: the figures of {@link SpendingService#spending(YearMonth, YearMonth)}. */
+        public Spending spending() {
+            Map<YearMonth, Map<Long, Long>> sums = new HashMap<>();
+            counted.forEach(payment -> add(sums, payment.booked(), payment.categoryId(), payment.cents()));
+            return new Spending(negated(sums), leftOut);
+        }
+
+        /** The payments of one category ({@code null}: no category) per counterparty; names that differ only in case or spaces are one. */
+        public List<Payee> payees(Long categoryId) {
+            Map<String, List<Payment>> groups = new LinkedHashMap<>();
+            counted.stream().filter(payment -> Objects.equals(payment.categoryId(), categoryId))
+                    .sorted(Comparator.comparing(Payment::booked).thenComparingLong(Payment::transactionId).reversed())
+                    .forEach(payment -> groups.computeIfAbsent(RuleMatcher.fold(payment.counterparty()), key -> new ArrayList<>()).add(payment));
+            return groups.values().stream().map(payments -> new Payee(payments.getFirst().counterparty() == null ? ""
+                    : payments.getFirst().counterparty().strip(), List.copyOf(payments))).toList();
+        }
+    }
+
     /**
      * What is left of a written-off advance (issue #517, alias {@code sa}): its size minus the repayments whose incoming row still counts (booked,
      * not a transfer, still reported), never below 0. The same rule as the open rest in {@link AdvanceService}, worked out when read, never stored.
@@ -102,14 +135,69 @@ public class SpendingService {
      * bookkeeping account, savings, a loan) does not lower it. The sets are only read; nothing is stored.
      */
     public Spending spending(YearMonth from, YearMonth to, Set<Long> leaveOut, Set<Long> onlyAccounts) {
+        Map<YearMonth, Map<Long, Long>> sums = new HashMap<>();
+        List<LeftOut> leftOut = new ArrayList<>();
+        read(from, to, leaveOut, onlyAccounts, payment -> add(sums, payment.booked(), payment.categoryId(), payment.cents()), leftOut::add);
+        return new Spending(negated(sums), List.copyOf(leftOut));
+    }
+
+    /**
+     * The same up to a day of the month: the months before {@code to} count only what was booked up to and including day {@code throughDay}
+     * (31 is the whole month), so the running month {@code to} can be compared with the same part of the months before it.
+     */
+    public Spending spendingThrough(YearMonth from, YearMonth to, int throughDay) {
+        Map<YearMonth, Map<Long, Long>> sums = new HashMap<>();
+        List<LeftOut> leftOut = new ArrayList<>();
+        read(from, to, Set.of(), null, payment -> {
+            if (counts(payment.booked(), to, throughDay)) {
+                add(sums, payment.booked(), payment.categoryId(), payment.cents());
+            }
+        }, leftOut::add);
+        return new Spending(negated(sums), List.copyOf(leftOut));
+    }
+
+    /** The payments behind {@link #spendingThrough}, one by one. */
+    public Payments payments(YearMonth from, YearMonth to, int throughDay) {
+        List<Payment> counted = new ArrayList<>();
+        List<LeftOut> leftOut = new ArrayList<>();
+        read(from, to, Set.of(), null, payment -> {
+            if (counts(payment.booked(), to, throughDay)) {
+                counted.add(payment);
+            }
+        }, leftOut::add);
+        return new Payments(List.copyOf(counted), List.copyOf(leftOut));
+    }
+
+    private static boolean counts(LocalDate booked, YearMonth last, int throughDay) {
+        return booked.getDayOfMonth() <= throughDay || YearMonth.from(booked).equals(last);
+    }
+
+    private static void add(Map<YearMonth, Map<Long, Long>> sums, LocalDate booked, Long category, long cents) {
+        sums.computeIfAbsent(YearMonth.from(booked), month -> new HashMap<>()).merge(category, cents, Math::addExact);
+    }
+
+    /** Spent is minus the sum of the signed amounts. */
+    private static Map<YearMonth, Map<Long, Long>> negated(Map<YearMonth, Map<Long, Long>> sums) {
+        Map<YearMonth, Map<Long, Long>> spent = new HashMap<>();
+        sums.forEach((month, perCategory) -> {
+            Map<Long, Long> negated = new HashMap<>();
+            perCategory.forEach((category, sum) -> negated.put(category, Math.negateExact(sum)));
+            spent.put(month, negated);
+        });
+        return spent;
+    }
+
+    /** The one query of every method here: each row goes to {@code asSpending}, or to {@code asIncome} when rule 1 leaves it out. */
+    private void read(YearMonth from, YearMonth to, Set<Long> leaveOut, Set<Long> onlyAccounts, Consumer<Payment> asSpending,
+            Consumer<LeftOut> asIncome) {
         String first = from.atDay(1).toString();
         String last = to.atEndOfMonth().toString();
         Set<Long> incomeRows = new HashSet<>(income.countedAsIncome(from.atDay(1), to.atEndOfMonth()));
         String counted = " a.scope = 'private' and t.status = 'booked' and t.is_transfer = 0 and t.no_longer_reported_at is null"
                 + " and t.booking_date >= ? and t.booking_date <= ?";
         String columns = "t.id as id, a.id as account_id, t.booking_date as booking_date, case when t.clean_description is not null then t.clean_counterparty"
-                + " else t.counterparty_name end as counterparty";
-        String sql = "select id, account_id, booking_date, counterparty, category_id, cents from ("
+                + " else t.counterparty_name end as counterparty, case when t.clean_description is not null then t.clean_description else t.description end as description";
+        String sql = "select id, account_id, booking_date, counterparty, description, category_id, cents from ("
                 + " select " + columns + ", p.category_id as category_id, p.amount_cents as cents from transaction_split_part p"
                 + " join transactions t on t.id = p.transaction_id join account a on a.id = t.account_id where" + counted
                 + " union all"
@@ -128,8 +216,6 @@ public class SpendingService {
                 + " join advance_writeoff w on w.advance_id = sa.id join transactions t on t.id = sa.transaction_id join account a on a.id = t.account_id"
                 + " where" + counted + " and " + WRITTEN_OFF_REST + " > 0"
                 + ")";
-        Map<YearMonth, Map<Long, Long>> sums = new HashMap<>();
-        List<LeftOut> leftOut = new ArrayList<>();
         jdbc.sql(sql).params(first, last, first, last, first, last, first, last).query(rs -> {
             long id = rs.getLong("id");
             if (leaveOut.contains(id) || onlyAccounts != null && !onlyAccounts.contains(rs.getLong("account_id"))) {
@@ -139,17 +225,10 @@ public class SpendingService {
             Long category = rs.getObject("category_id") == null ? null : rs.getLong("category_id");
             long cents = rs.getLong("cents");
             if (incomeRows.contains(id)) {
-                leftOut.add(new LeftOut(id, booked, rs.getString("counterparty"), category, cents));
+                asIncome.accept(new LeftOut(id, booked, rs.getString("counterparty"), category, cents));
                 return;
             }
-            sums.computeIfAbsent(YearMonth.from(booked), month -> new HashMap<>()).merge(category, cents, Math::addExact);
+            asSpending.accept(new Payment(id, booked, rs.getString("counterparty"), rs.getString("description"), category, cents));
         });
-        Map<YearMonth, Map<Long, Long>> spent = new HashMap<>();
-        sums.forEach((month, perCategory) -> {
-            Map<Long, Long> negated = new HashMap<>();
-            perCategory.forEach((category, sum) -> negated.put(category, Math.negateExact(sum)));
-            spent.put(month, negated);
-        });
-        return new Spending(spent, List.copyOf(leftOut));
     }
 }

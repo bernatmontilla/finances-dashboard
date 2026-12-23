@@ -183,9 +183,9 @@ class TransactionsPagesTest {
         }
         assertThat(filtersTag(page)).as("closed without a filter").doesNotContain("open");
         assertThat(filtersTag(get("/transactions?q=corner").body())).as("closed for the search phrase").doesNotContain("open");
-        assertThat(filtersTag(get("/transactions?direction=out").body())).contains("open=\"open\"");
-        assertThat(filtersTag(get("/transactions?min=5").body())).contains("open=\"open\"");
-        assertThat(filtersTag(get("/transactions?scope=private").body())).contains("open=\"open\"");
+        assertThat(filtersTag(get("/transactions?direction=out").body())).as("a filter in use is a pill, the fold stays closed").doesNotContain("open");
+        assertThat(filtersTag(get("/transactions?min=5").body())).as("a filter in use is a pill, the fold stays closed").doesNotContain("open");
+        assertThat(filtersTag(get("/transactions?scope=private").body())).as("a filter in use is a pill, the fold stays closed").doesNotContain("open");
     }
 
     @Test
@@ -208,7 +208,7 @@ class TransactionsPagesTest {
         String part = get("/transactions?from=" + chosen.atDay(3) + "&to=" + chosen.atDay(20)).body();
         assertThat(cardOf(part)).contains("<option value=\"\" selected=\"selected\">Dates under More filters</option>")
                 .contains("<option value=\"" + chosen + "\">" + DateText.monthAndYear(chosen) + "</option>");
-        assertThat(filtersTag(part)).contains("open=\"open\"");
+        assertThat(filtersTag(part)).as("a filter in use is a pill, the fold stays closed").doesNotContain("open");
     }
 
     @Test
@@ -257,7 +257,7 @@ class TransactionsPagesTest {
 
         String several = get("/transactions?account=" + one + "," + two).body();
         assertThat(cardOf(several)).contains("<option value=\"\" selected=\"selected\">Several accounts</option>");
-        assertThat(filtersTag(several)).contains("open=\"open\"");
+        assertThat(filtersTag(several)).as("a filter in use is a pill, the fold stays closed").doesNotContain("open");
         assertThat(several.split("checked=\"checked\"", -1).length - 1).isEqualTo(2);
         assertThat(several).contains("Union alpha row").contains("Union beta row").doesNotContain("Union gamma row");
 
@@ -563,7 +563,7 @@ class TransactionsPagesTest {
         assertThat(page).contains("Weekly Quokka shop").contains("Quokka invoice")
                 .doesNotContain("Quokka in November").doesNotContain("Phone line").doesNotContain("Quokka business");
         assertThat(page).contains("2 transactions").contains("In: €100.00").contains("Out: -€12.34");
-        assertThat(page).contains("search &quot;QUOKKA&quot;").contains("account Search Account Alpha").contains("from 1 October 2026").contains("to 31 October 2026");
+        assertThat(page).contains("search &quot;QUOKKA&quot;").contains("account Search Account Alpha").contains("<span>October 2026</span>");
         assertThat(page).contains("Clear filters").contains("href=\"/transactions\"");
         assertThat(page).contains("value=\"QUOKKA\"").contains("value=\"2026-10-01\"").contains("<details class=\"filters\"");
         assertThat(page).contains("This month").contains("Last month").contains("This year").satisfies(PageAssertions.ONLY_THE_APP_SCRIPT);
@@ -585,7 +585,7 @@ class TransactionsPagesTest {
         assertThat(page).containsPattern("name=\"account\" value=\"" + one + "\" checked")
                 .doesNotContainPattern("name=\"account\" value=\"" + two + "\" checked")
                 .containsPattern("name=\"account\" value=\"" + three + "\" checked");
-        assertThat(page).contains("<details class=\"filters\" open=\"open\"");
+        assertThat(page).contains("<details class=\"filters\">");
         assertThat(get("/transactions?account=" + one + "&account=x").body()).contains("Account: this is not an account.");
     }
 
@@ -617,7 +617,7 @@ class TransactionsPagesTest {
         assertThat(page).contains("Wombat grant October").contains("Wombat grant November").doesNotContain("Wombat refund");
         assertThat(page).contains("2 transactions").contains("In: €150.00").contains("income source Wombat Grant");
         assertThat(page).contains("<option value=\"" + source.id() + "\" selected=\"selected\">Wombat Grant</option>")
-                .contains("<details class=\"filters\" open=\"open\"");
+                .contains("<details class=\"filters\">");
         assertThat(page).contains("name=\"income\" value=\"" + source.id() + "\"");
         assertThat(get("/transactions?income=" + source.id() + "&q=november").body()).contains("1 transaction").contains("Wombat grant November")
                 .doesNotContain("Wombat grant October");
@@ -644,7 +644,7 @@ class TransactionsPagesTest {
         assertThat(page).contains("1 transaction").contains("In: €7.00").contains("other income");
         assertThat(get("/transactions?income=other").body()).as("without the search the rows of other tests may be in it").contains("Quokka gift");
         assertThat(page).contains("<option value=\"other\" selected=\"selected\">Other income</option>")
-                .contains("<details class=\"filters\" open=\"open\"").contains("name=\"income\" value=\"other\"");
+                .contains("<details class=\"filters\">").contains("name=\"income\" value=\"other\"");
         assertThat(get("/transactions?income=other&q=gift").body()).contains("1 transaction").contains("Quokka gift");
         assertThat(get("/transactions?income=other&q=october").body()).doesNotContain("Quokka grant October").contains("0 transactions");
         assertThat(get("/transactions?income=0").body()).contains("Income source: this is not an income source.");
@@ -1213,7 +1213,7 @@ class TransactionsPagesTest {
     }
 
     @Test
-    void theFilterPanelKeepsEveryFieldAndIsOpenOnlyForAFilter() throws Exception {
+    void theFilterPanelKeepsEveryFieldAndOpensOnlyForAFilterThatCannotBeRead() throws Exception {
         String closed = get("/transactions").body();
         String open = get("/transactions?direction=out").body();
 
@@ -1223,7 +1223,9 @@ class TransactionsPagesTest {
         // The account is a group of boxes since issue #136: one name, one box per account.
         assertThat(closed).contains("<legend>Accounts</legend>").contains("type=\"checkbox\" name=\"account\"");
         assertThat(closed).contains("<details class=\"filters\">").doesNotContain("<details class=\"filters\" open");
-        assertThat(open).contains("<details class=\"filters\" open=\"open\">");
+        assertThat(open).as("a filter in use is a pill above the rows, the panel stays folded").contains("<details class=\"filters\">")
+                .containsPattern("<a class=\"tag\" href=\"/transactions\"><span>outgoing</span>").contains(", take this filter off");
+        assertThat(get("/transactions?direction=sideways").body()).as("the field to correct is in view").contains("<details class=\"filters\" open=\"open\">");
         assertThat(open).containsOnlyOnce("action=\"/transactions/export\"").containsOnlyOnce("name=\"direction\" value=\"out\"");
     }
 

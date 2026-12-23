@@ -140,13 +140,17 @@ backup and in the CSV export (`advances.csv`, `advance_settlements.csv`, and the
 
 ### Monthly review
 
-The *Monthly review* page (`/monthly-review`) is the page to open once a month. It shows one full month of your private accounts (the last
-one by default, any earlier one with the links above it): income expected against received per source, spending per category against the
-average of the twelve months before (and over how many months that average is, when there is less history), the budgets, the savings rate
-as an amount and as a share of income, the biggest changes in plain words, and what still needs doing. Incoming money counts once: income
-linked to a source is income, incoming money with a category is a refund in that category, and the rest is other income. Every line links
-to the transactions page with the same filters, so each figure can be checked there. When an account is stale, was last delivered before
-the month ended or starts after the month began, the page says so above the totals instead of showing a confident total.
+*Today* opens with what you spent this month on your private accounts, per category, against your usual: the average of the twelve months
+before (or as many as there are), each counted up to the same day of the month. Tap a category for its shops, largest first, and a shop for
+its payments.
+
+The *Monthly review* page (`/monthly-review`) shows one month of your private accounts: the running one so far, or any earlier one with the
+links above it. It opens with the spending per category against the usual and with what changed most, naming the shops behind each change.
+One fold below holds the rest: income expected against received per source, the budgets, the savings rate as an amount and as a share of
+income, and what still needs doing. Incoming money counts once: income linked to a source is income, incoming money with a category is a
+refund in that category, and the rest is other income. From a category you also reach the transactions page with the same filters, so each
+figure can be checked there. When an account is stale, was last delivered before the month ended or starts after the month began, the page
+says so under the total instead of showing a confident total.
 
 The *Forecast* page estimates the balance of the private current accounts from today's balances: one point per week to the end of this month,
 then one at the end of each of the next three months, and the **lowest expected balance** with its date. It counts the income that is expected

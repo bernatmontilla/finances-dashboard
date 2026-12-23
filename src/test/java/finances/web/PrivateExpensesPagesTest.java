@@ -177,6 +177,7 @@ class PrivateExpensesPagesTest {
         assertThat(get("/transactions?account=" + bookkeepingAccountId()).body()).contains("Corner Grocery").contains("Example Gym");
         assertThat(get("/transactions?scope=private&direction=in").body()).as("a refund is listed but is no income").contains("€5.00");
         assertThat(get("/").body()).doesNotContain("Private expenses (bookkeeping)");
+        assertThat(get("/monthly-review").body()).as("a first expense halfway the running month is no late start").doesNotContain("Part of this month may be missing");
         assertThat(get("/accounts").body()).doesNotContain("bookkeeping").doesNotContain("Private expenses (bookkeeping)");
         assertThat(get("/review?view=list").body()).contains("Corner Grocery");
     }

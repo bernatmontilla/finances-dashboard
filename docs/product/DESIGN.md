@@ -88,8 +88,9 @@ Each exists once, as a fragment or a class, and pages use it instead of their ow
 
 ## Page patterns
 
-- **Today** (`design/today.html`): headline block; *Some figures are out of date* (each cause once,
-  with its fix, only when there is one); *N things need you* (need cards); *Still to come*;
+- **Today** (`design/today.html`): *Spent this month* (the largest number of the page, with the
+  largest categories); headline block; *Some figures are out of date* (each cause once, with its
+  fix, only when there is one); *N things need you* (need cards); *Still to come*;
   *Budgets*; *Reserved*; *Accounts*. *Yours in total* is the third state of the scope switch or a
   line in the build-up, whichever the spec finds simpler; it is not lost.
 - **To do** (`design/to-do.html`): tabs *Categorise*, *Transfers*, *Fixed costs*, *Income*, each

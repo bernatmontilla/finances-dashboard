@@ -17,6 +17,7 @@ final class DateText {
     private static final DateTimeFormatter SHORT = DateTimeFormatter.ofPattern("d MMM", Locale.ENGLISH);
     private static final DateTimeFormatter SHORT_WITH_YEAR = DateTimeFormatter.ofPattern("d MMM uuuu", Locale.ENGLISH);
     private static final DateTimeFormatter LONG = DateTimeFormatter.ofPattern("d MMMM uuuu", Locale.ENGLISH);
+    private static final DateTimeFormatter DAY_AND_MONTH = DateTimeFormatter.ofPattern("d MMMM", Locale.ENGLISH);
     private static final DateTimeFormatter TIME = DateTimeFormatter.ofPattern("HH:mm", Locale.ENGLISH);
     private static final DateTimeFormatter MOMENT = DateTimeFormatter.ofPattern("d MMMM uuuu, HH:mm", Locale.ENGLISH);
 
@@ -36,6 +37,11 @@ final class DateText {
     /** {@code 5 January 2027}. */
     static String longDate(LocalDate date) {
         return date.format(LONG);
+    }
+
+    /** {@code 5 January}: a day in a sentence that already says which year it is about. */
+    static String dayAndMonth(LocalDate date) {
+        return date.format(DAY_AND_MONTH);
     }
 
     /** {@code 5 January 2027, 07:10}: the wall time of {@code instant} in {@code zone}. */

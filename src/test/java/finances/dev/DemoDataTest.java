@@ -242,7 +242,7 @@ class DemoDataTest {
                 "/transactions/" + transaction + "/split", "/transactions/" + transaction + "/payback", "/review", "/review/accept-all", "/reservations", "/reservations/new",
                 "/reservations/" + reservation + "/edit", "/reservations/" + reservation + "/close", "/fixed-costs", "/fixed-costs/new",
                 "/fixed-costs/" + fixedCost + "/edit", "/income", "/income/new", "/income/" + incomeSource + "/edit", "/advances", "/budgets", "/budgets/new",
-                "/forecast", "/monthly-review", "/yearly-review", "/wealth", "/goals", "/goals/" + goal + "/edit", "/runway", "/categories",
+                "/forecast", "/monthly-review", "/spending?category=none", "/yearly-review", "/wealth", "/goals", "/goals/" + goal + "/edit", "/runway", "/categories",
                 "/categories/" + category + "/merge", "/rules", "/rules/new", "/rules/" + rule + "/edit", "/history-cleanup",
                 "/transfers/proposals", "/transfers/own-ibans", "/settings/sources", "/settings/notifications", "/settings/backup", "/settings/appearance", "/settings/bank/link", "/settings/bank/link?country=NL", "/settings/bank/consents/" + linked.personal().consentId(),
                 "/settings/bank/consents/" + linked.business().consentId());
@@ -535,9 +535,9 @@ class DemoDataTest {
         }
     }
 
-    /** Issue #765: the two reviews open on their three figures, name their charts and keep each card to two sentences outside a Details. */
+    /** Issue #765: the two reviews open on their figures, name their charts and keep each card to two sentences outside a Details. */
     @Test
-    void theReviewPagesOpenOnTheirThreeFiguresNameTheirChartsAndKeepEachCardToTwoSentences() throws Exception {
+    void theReviewPagesOpenOnTheirFiguresNameTheirChartsAndKeepEachCardToTwoSentences() throws Exception {
         fillOnce();
         for (String path : new String[] {"/monthly-review", "/yearly-review"}) {
             String page = page(path);
@@ -549,7 +549,8 @@ class DemoDataTest {
             assertThat(beforeFigure.replaceAll("(?s)<p class=\"month-nav actions\">.*?</p>", " ").replaceAll("(?s)<[^>]*>", " ")).as(path + ": no sentence before the figures")
                     .doesNotContain(".");
             String summary = page.substring(page.indexOf("<section id=\"summary\""), page.indexOf("</section>", page.indexOf("<section id=\"summary\"")));
-            assertThat(summary.split("class=\"card review-figure", -1)).as(path + ": three figures").hasSize(4);
+            // The monthly review opens on the spending alone (docs/decisions/spending-this-month.md), the yearly one on its three figures.
+            assertThat(summary.split("class=\"card review-figure", -1)).as(path + ": its figures").hasSize(path.equals("/monthly-review") ? 2 : 4);
             assertThat(page.indexOf("class=\"cards review-cards\"")).as(path).isGreaterThan(page.indexOf("id=\"summary\""));
             assertThat(page.indexOf("<details class=\"details review-intro\">")).as(path + ": the page's own text is the last thing").isGreaterThan(page.lastIndexOf("</section>"));
             Matcher cards = Pattern.compile("(?s)<section\\b[^>]*class=\"card\"[^>]*>.*?</section>").matcher(page);

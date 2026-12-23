@@ -182,7 +182,7 @@ class YearlyReviewPagesTest {
         for (String path : new String[] {"/", "/budgets", "/income", "/transactions", "/monthly-review"}) {
             assertThat(get(path).body()).as(path).contains("href=\"/yearly-review\"").contains("Yearly review");
         }
-        assertThat(get("/monthly-review").body()).contains("href=\"/yearly-review?year=" + thisMonth().minusMonths(1).getYear() + "\"");
+        assertThat(get("/monthly-review?month=" + thisMonth().minusMonths(1)).body()).contains("href=\"/yearly-review?year=" + thisMonth().minusMonths(1).getYear() + "\"");
     }
 
     @Test

@@ -40,7 +40,7 @@
         <input type="hidden" name="order" th:value="${orderCode}">
       </th:block>
       <input type="hidden" name="select" th:value="${1}" th:if="${selecting}">
-      <details class="filters" th:attr="open=${card.open} ? 'open'">
+      <details class="filters" th:attr="open=${!errors.empty} ? 'open'">
         <summary th:text="#{transactions.filter.more}"></summary>
         <div class="filter-fields">
           <fieldset class="field account-choice">
@@ -138,12 +138,10 @@
           <span th:text="#{transactions.totals.in(${totals.incoming})}"></span>
           <span th:text="#{transactions.totals.out(${totals.outgoing})}"></span>
         </p>
-        <p class="muted">
-          <span th:if="${summary.empty}" th:text="#{transactions.filter.summary.none}"></span>
-          <th:block th:unless="${summary.empty}">
-            <span th:text="#{transactions.filter.summary.intro}"></span>
-            <span th:each="chip : ${summary}" class="chip" th:text="#{${chip.key}(${chip.value})}"></span>
-          </th:block>
+        <p th:if="${applied.empty}" class="muted" th:text="#{transactions.filter.summary.none}"></p>
+        <p th:unless="${applied.empty}" class="applied">
+          <span class="muted" th:text="#{transactions.filter.summary.intro}"></span>
+          <a th:each="one : ${applied}" class="tag" th:href="${one.withoutHref}"><span th:text="#{${one.chip.key}(${one.chip.value})}"></span><span aria-hidden="true" th:text="#{transactions.filter.takeOff.sign}"></span><span class="visually-hidden" th:text="#{transactions.filter.takeOff}"></span></a>
         </p>
       </section>
       <p th:if="${form.category == 'none'}" class="review-link"><a th:href="@{/review}" th:text="#{review.link}"></a></p>

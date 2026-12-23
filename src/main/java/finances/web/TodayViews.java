@@ -3,6 +3,7 @@ package finances.web;
 import finances.sync.Needs;
 import finances.sync.Needs.Kind;
 import finances.sync.Needs.Need;
+import java.time.LocalDate;
 import java.util.EnumSet;
 import java.util.List;
 import java.util.Set;
@@ -180,7 +181,7 @@ final class TodayViews {
     /** A consent that ends soon (issue #657): the days left, and Renew as a form on the card. */
     static Entry consentEnds(long consentId, String bankName, String endsOn, long daysLeft) {
         return new Entry(new Need(Kind.CONSENT_ENDS, daysLeft, consentId), new Item("consent-ends-" + consentId, Kind.CONSENT_ENDS, false,
-                "overview.consentEnds", bankName, endsOn, daysLeft, null, "today.also.consentEnds", null, "today.big.days", daysLeft, null,
+                "overview.consentEnds", bankName, DateText.longDate(LocalDate.parse(endsOn)), daysLeft, null, "today.also.consentEnds", null, "today.big.days", daysLeft, null,
                 "bank.renew", consentId, "/settings/bank/consents/" + consentId, null, null, null));
     }
 

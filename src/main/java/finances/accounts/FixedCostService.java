@@ -12,8 +12,10 @@ import java.time.LocalDate;
 import java.time.YearMonth;
 import java.time.ZoneId;
 import java.time.temporal.ChronoUnit;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.Deque;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -493,28 +495,36 @@ public class FixedCostService {
         if (charges.isEmpty()) {
             return Optional.empty();
         }
-        Set<Long> ids = new HashSet<>();
-        charges.forEach(charge -> ids.add(charge.id()));
-        List<Pair> others = new ArrayList<>();
-        for (FixedCost other : sharingCounterparty(cost)) {
-            for (YearMonth near : List.of(month.minusMonths(1), month, month.plusMonths(1))) {
-                Optional<LocalDate> due = other.schedule().chargeIn(near);
-                if (due.isEmpty() || due.get().minusDays(MATCH_DAYS).isAfter(today) || rowExists("fixed_cost_match", other.id(), near)
-                        || rowExists("fixed_cost_skipped", other.id(), near) || rowExists("fixed_cost_unpaid", other.id(), near)) {
-                    continue;
-                }
-                List<Charge> wanted = windowCharges(other, due.get());
-                if (wanted.stream().anyMatch(charge -> ids.contains(charge.id()))) {
-                    wanted.forEach(charge -> others.add(pair(other, near, due.get(), charge)));
+        LocalDate expected = cost.schedule().chargeIn(month).orElseThrow();
+        List<Pair> pairs = new ArrayList<>();
+        charges.forEach(charge -> pairs.add(pair(cost, month, expected, charge)));
+        // Every occurrence that wants one of the charges found so far joins with all of its own, until none is left: so each of them, asked
+        // for itself, comes to the same division.
+        Set<String> joined = new HashSet<>(Set.of(cost.id() + " " + month));
+        Map<Long, List<FixedCost>> sharing = new HashMap<>();
+        Deque<Pair> open = new ArrayDeque<>(pairs);
+        while (!open.isEmpty()) {
+            Pair pair = open.remove();
+            for (FixedCost other : sharing.computeIfAbsent(pair.cost().id(), id -> sharingCounterparty(pair.cost()))) {
+                for (YearMonth near : List.of(pair.month().minusMonths(1), pair.month(), pair.month().plusMonths(1))) {
+                    Optional<LocalDate> due = other.schedule().chargeIn(near);
+                    if (joined.contains(other.id() + " " + near) || due.isEmpty() || due.get().minusDays(MATCH_DAYS).isAfter(today)
+                            || rowExists("fixed_cost_match", other.id(), near) || rowExists("fixed_cost_skipped", other.id(), near)
+                            || rowExists("fixed_cost_unpaid", other.id(), near)) {
+                        continue;
+                    }
+                    List<Pair> wanted = windowCharges(other, due.get()).stream().map(charge -> pair(other, near, due.get(), charge)).toList();
+                    if (wanted.stream().anyMatch(w -> w.transactionId() == pair.transactionId())) {
+                        joined.add(other.id() + " " + near);
+                        pairs.addAll(wanted);
+                        open.addAll(wanted);
+                    }
                 }
             }
         }
-        if (others.isEmpty()) {
+        if (joined.size() == 1) {
             return charges.stream().reduce((a, b) -> isLater(b, a) ? b : a);
         }
-        LocalDate expected = cost.schedule().chargeIn(month).orElseThrow();
-        List<Pair> pairs = new ArrayList<>(others);
-        charges.forEach(charge -> pairs.add(pair(cost, month, expected, charge)));
         Long paying = assign(pairs).get(cost.id() + " " + month);
         return charges.stream().filter(charge -> paying != null && charge.id() == paying).findFirst();
     }
@@ -1538,22 +1548,25 @@ public class FixedCostService {
         return true;
     }
 
-    /** The owner says the flagged charge was paid: ticks that occurrence's month. Only for a month that is flagged as missing. */
+    /** The owner says the charge was paid: ticks that occurrence's month. Only for a month that is flagged as missing, or last month's charge that is still to come ({@link #carriedOver}). */
     @Transactional
     public void markPaid(long id, YearMonth month) {
-        requireMissingFlag(get(id), month);
+        FixedCost cost = get(id);
+        if (!isCarriedOver(cost, month)) {
+            requireMissingFlag(cost, month);
+        }
         tickMonth(id, month);
     }
 
     /**
      * The owner skips a period: that occurrence is neither paid nor still to come and is not flagged. Only the month of a missing
-     * flag or this month's charge of a running fixed cost that is not paid. A tick of that month takes the skip away.
+     * flag, last month's charge that is still to come ({@link #carriedOver}) or this month's charge of a running fixed cost that is not paid. A tick of that month takes the skip away.
      */
     @Transactional
     public void skip(long id, YearMonth month) {
         FixedCost cost = get(id);
         boolean flagged = flagsOf(cost, context()).stream().anyMatch(f -> f.isMissing() && f.month().equals(month));
-        if (!flagged) {
+        if (!flagged && !isCarriedOver(cost, month)) {
             YearMonth current = requireTickable(id);
             if (!month.equals(current) || month(id).status() == FixedCostMonth.Status.PAID) {
                 throw new FixedCostException(Reason.NOT_FLAGGED);
@@ -1594,6 +1607,11 @@ public class FixedCostService {
         FixedCostFlag flag = requirePriceFlag(get(id), transactionId);
         jdbc.sql("insert or replace into fixed_cost_price_kept (fixed_cost_id, transaction_id, kept_at, amount_cents) values (?, ?, ?, ?)")
                 .params(id, transactionId, now(), flag.charged().orElseThrow().cents()).update();
+    }
+
+    private boolean isCarriedOver(FixedCost cost, YearMonth month) {
+        return carriedOver(cost.scope(), accounts.today()).stream()
+                .anyMatch(m -> m.cost().id() == cost.id() && YearMonth.from(m.expected().orElseThrow()).equals(month));
     }
 
     private void requireMissingFlag(FixedCost cost, YearMonth month) {

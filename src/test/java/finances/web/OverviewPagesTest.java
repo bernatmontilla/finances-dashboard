@@ -177,6 +177,64 @@ class OverviewPagesTest {
                 TransactionStatus.BOOKED, reference, "raw " + reference)));
     }
 
+    // ----- spent this month (docs/decisions/spending-this-month.md)
+
+    private void spend(long account, LocalDate day, long cents, String shop, String category) {
+        String reference = "s" + jdbc.sql("select count(*) from transactions").query(Long.class).single();
+        transactions.deliver(account, Source.CSV, List.of(new DeliveredTransaction(day, null, -cents, "EUR", shop, null, "Fictional", TransactionStatus.BOOKED,
+                reference, "raw " + reference)));
+        if (category != null) {
+            categories.setHand(jdbc.sql("select id from transactions where reference = ?").param(reference).query(Long.class).single(), categoryId(category));
+        }
+    }
+
+    private long categoryId(String name) {
+        return categories.categories().stream().filter(c -> c.name().equals(name)).findFirst().orElseThrow().id();
+    }
+
+    @Test
+    void todayOpensWithWhatWasSpentThisMonthByCategoryAgainstTheUsual() throws Exception {
+        assertThat(overview()).as("nothing to add up yet").doesNotContain("id=\"spent-card\"");
+        long everyday = account("Example Bank current", Scope.PRIVATE, Kind.CURRENT, 123_456, today());
+        java.time.YearMonth month = java.time.YearMonth.from(today());
+        spend(everyday, month.minusMonths(1).atDay(1), 4000, "Corner Grocery", "Groceries");
+        spend(everyday, today(), 10000, "Corner Grocery", "Groceries");
+        spend(everyday, today(), 1234, "Example Gym", null);
+
+        String page = overview();
+        assertThat(page.indexOf("id=\"spent-card\"")).as("before the free to spend number").isPositive().isLessThan(page.indexOf("id=\"headlines\""));
+        String card = page.substring(page.indexOf("id=\"spent-card\""), page.indexOf("id=\"headlines\""));
+        assertThat(card).contains("Spent this month").contains("€112.34").contains("€72.34 more than usual").contains("Groceries").contains("€60.00 more than usual")
+                .contains("href=\"/spending?month=" + month + "&amp;category=" + categoryId("Groceries") + "\"")
+                .contains("href=\"/spending?month=" + month + "&amp;category=none\"").contains("href=\"/monthly-review?month=" + month + "\"");
+        assertThat(card.indexOf("Groceries")).isLessThan(card.indexOf("Not categorised"));
+    }
+
+    @Test
+    void anAccountThatWasNotDeliveredForDaysIsNamedOnceUnderTheTotal() throws Exception {
+        long everyday = account("Example Bank current", Scope.PRIVATE, Kind.CURRENT, 123_456, today());
+        spend(everyday, today().minusMonths(1).withDayOfMonth(1), 1000, "Corner Grocery", "Groceries");
+        assertThat(overview()).as("delivered today").doesNotContain("Part of this month may be missing");
+
+        jdbc.sql("update account set transactions_delivered_at = ?").param(clock.instant().minus(java.time.Duration.ofDays(5)).toString()).update();
+
+        for (String path : new String[] {"/", "/monthly-review", "/spending?category=none"}) {
+            assertThat(page(path)).as(path).containsOnlyOnce("Part of this month may be missing").contains("Example Bank current: its latest delivery was on");
+        }
+    }
+
+    @Test
+    void businessSpendingAndAnotherMonthAreNotInTheSpendingOfToday() throws Exception {
+        long everyday = account("Example Bank current", Scope.PRIVATE, Kind.CURRENT, 123_456, today());
+        long business = account("Example Bank business", Scope.BUSINESS, Kind.CURRENT, 123_456, today());
+        spend(everyday, today().withDayOfMonth(1), 1000, "Corner Grocery", "Groceries");
+        spend(business, today(), 9900, "Example Telecom", null);
+
+        String page = overview();
+        String card = page.substring(page.indexOf("id=\"spent-card\""), page.indexOf("id=\"headlines\""));
+        assertThat(card).contains("€10.00").doesNotContain("€99.00").doesNotContain("€109.00").contains("No earlier months to compare with.");
+    }
+
     // ----- the grid
 
     @Test

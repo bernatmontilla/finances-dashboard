@@ -25,6 +25,7 @@ import finances.sync.FirstSetup;
 import finances.sync.ForecastService;
 import finances.sync.FreshnessService;
 import finances.sync.HeadlineService;
+import finances.sync.MonthlyReviewService;
 import finances.sync.NetWorthService;
 import finances.sync.Needs;
 import finances.sync.NotificationService;
@@ -72,6 +73,7 @@ class OverviewController {
     private final BusinessFixedCostsService businessFixedCosts;
     private final CategoryService categories;
     private final PrivateExpensesService privateExpenses;
+    private final MonthlyReviewService reviews;
     private final Clock clock;
     private final BusinessAvailableHistory availableHistory;
     private final PrivateFreeToSpendHistory privateHistory;
@@ -83,12 +85,13 @@ class OverviewController {
             FixedCostProposalService proposals, IncomeProposalService incomeProposals, TransactionService transactions, BudgetService budgets, ForecastService forecast,
             TransferService transfers, AfterTaxService afterTax, RunwayService runway, NetWorthService netWorth,
             NotificationService notifications, BusinessFixedCostsService businessFixedCosts, CategoryService categories, PrivateExpensesService privateExpenses,
-            Clock clock, BusinessAvailableHistory availableHistory, PrivateFreeToSpendHistory privateHistory, FirstSetup setup,
-            SetupListService setupList) {
+            MonthlyReviewService reviews, Clock clock, BusinessAvailableHistory availableHistory, PrivateFreeToSpendHistory privateHistory,
+            FirstSetup setup, SetupListService setupList) {
         this.setup = setup;
         this.setupList = setupList;
         this.availableHistory = availableHistory;
         this.privateHistory = privateHistory;
+        this.reviews = reviews;
         this.categories = categories;
         this.privateExpenses = privateExpenses;
         this.businessFixedCosts = businessFixedCosts;
@@ -141,6 +144,9 @@ class OverviewController {
         HeadlineViews.Block block = HeadlineViews.block(HeadlineViews.scopeOf(scope), both, accounts.today(), accounts.zone(), banks, fixedCostsComing,
                 WealthViews.glance(netWorth.today()), RunwayViews.line(runwayEstimate, accounts, freshness));
         model.addAttribute("block", block);
+        // Where the money goes, first on the page: what was spent so far this month per category, against the same part of the months before.
+        Map<Long, Freshness.Stale> staleOfSpending = BudgetViews.staleOf(accounts, freshness);
+        model.addAttribute("spent", SpendingViews.card(reviews.soFar(staleOfSpending), accounts.zone(), accounts.today(), staleOfSpending));
         model.addAttribute("today", needs(active, stale, both, banks));
         // The first setup list: the steps that are left, until all are done or the owner hides it. A hidden list is not worked out.
         boolean setupHidden = setupList.hiddenAt().isPresent();
@@ -158,7 +164,7 @@ class OverviewController {
         boolean hasBudgets = !budgetMonth.rows().isEmpty();
         model.addAttribute("hasBudgets", hasBudgets);
         model.addAttribute("budgetBasis", !hasBudgets ? null
-                : IncomeViews.basis(budgetMonth.basis(), accounts.zone(), accounts.today(), BudgetViews.staleOf(accounts, freshness)));
+                : IncomeViews.basis(budgetMonth.basis(), accounts.zone(), accounts.today(), staleOfSpending));
         model.addAttribute("groups", AccountViews.groups(active, accounts.today(), Map.of(), accounts.zone(), banks, stale));
         return "overview";
     }

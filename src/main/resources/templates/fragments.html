@@ -1276,5 +1276,50 @@
       </p>
     </form>
   </section>
+  <!--
+    How an amount compares with the usual one, in words: the difference first, then what "usual" is. `usual` is a UsualView (null: no earlier months), `through`
+    the day the months before are counted to while the month is running (null: whole months), `months` how many months the average takes.
+  -->
+  <th:block th:fragment="usual(usual, through, months)">
+    <p th:if="${usual != null}" class="usual-difference"><strong th:text="#{${usual.key}(${usual.difference})}"></strong></p>
+    <p th:if="${usual != null}" class="muted usual-what" th:text="${through != null} ? #{monthlyReview.usual.through(${through}, ${usual.usual}, ${months})} : #{monthlyReview.usual.whole(${usual.usual}, ${months})}"></p>
+    <p th:if="${usual == null}" class="muted usual-what" th:text="#{monthlyReview.average.none}"></p>
+  </th:block>
+
+  <!-- The bar of an amount with a mark at the usual one, for a row whose words say the same (so it is hidden from a screen reader); 0 draws nothing. -->
+  <svg th:fragment="usualBar(bar, mark)" class="review-bar" viewBox="0 0 100 4" preserveAspectRatio="none" aria-hidden="true" focusable="false">
+    <rect class="track" x="0" y="0" width="100%" height="4"></rect>
+    <rect class="fill" th:if="${bar gt 0}" x="0" y="0" height="4" th:attr="width=|${bar}%|"></rect>
+    <line class="average-halo" th:if="${mark gt 0}" th:attr="x1=${mark},x2=${mark},y1=0,y2=4" vector-effect="non-scaling-stroke"></line>
+    <line class="average-mark" th:if="${mark gt 0}" th:attr="x1=${mark},x2=${mark},y1=0,y2=4" vector-effect="non-scaling-stroke"></line>
+  </svg>
+
+  <!-- One category of the card on Today: its name leads to its counterparties and payments. -->
+  <th:block th:fragment="spentRow(line)">
+    <a class="row-name" th:href="${line.href}" th:text="${line.hasName()} ? ${line.name} : #{monthlyReview.noCategory}"></a>
+    <span class="row-amount"><strong class="amount" th:text="${line.spent}"></strong></span>
+    <span class="row-detail" th:if="${line.hasAverage()}" th:text="#{${line.differenceKey()}(${line.difference})}"></span>
+    <svg th:replace="~{fragments :: usualBar(${line.bar}, ${line.averageMark})}"></svg>
+  </th:block>
+
+  <!-- Why a month may be missing something, said once on a page: one line, the accounts in its fold. -->
+  <th:block th:fragment="incomplete(gaps)"><section id="incomplete" th:unless="${gaps.empty}" class="notice warning">
+    <details class="details">
+      <summary th:text="#{monthlyReview.incomplete.title}"></summary>
+      <p th:text="#{monthlyReview.incomplete.intro}"></p>
+      <ul>
+        <li th:each="gap : ${gaps}">
+          <span th:if="${gap.hasDate()}" th:text="#{${gap.key}(${gap.account}, ${gap.date})}"></span>
+          <span th:unless="${gap.hasDate()}" th:text="#{${gap.key}(${gap.account})}"></span>
+          <th:block th:replace="~{fragments :: stale(${gap.stale})}"></th:block>
+        </li>
+      </ul>
+    </details>
+  </section></th:block>
+
+  <!-- The counterparties behind a change, the one that did most first. -->
+  <ul th:fragment="behind(payees)" class="behind">
+    <li th:each="payee : ${payees}" th:text="#{${payee.key}(${payee.hasName()} ? ${payee.name} : #{spending.noName}, ${payee.amount})}"></li>
+  </ul>
 </body>
 </html>

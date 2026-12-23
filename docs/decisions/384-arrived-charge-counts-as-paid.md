@@ -50,7 +50,7 @@ already do the same on every page read.
   its window writes `fixed_cost_unpaid`: otherwise the untick would flip straight back to paid. For a skipped month with an arrived
   charge it also writes the row; harmless, the skip wins in `standing`.
 - Two fixed costs with one counterparty and different amounts stay the known limit of #71 (left out in the spec): while one's charge is
-  unlinked, the other can show paid by it too.
+  unlinked, the other can show paid by it too. (Solved since: `code-review-2026-12-bugs.md`, point 6.)
 - An untick made because of an arrived charge covers the whole month (`fixed_cost_unpaid`): a real charge that arrives later does not link
   and does not flag, and the month stays "still to come" until it is ticked by hand. That overstates what is still to pay, the safe
   direction.

@@ -64,7 +64,8 @@ public final class CsvFile {
      * Reads the whole file with the mapping. {@code today} is the newest date a row may have: a booking
      * date in the future is refused.
      *
-     * @throws CsvImportException {@code MAPPING_INCOMPLETE} when there is no date or no amount column
+     * @throws CsvImportException {@code MAPPING_INCOMPLETE} when there is no date or no amount column, {@code UNCLOSED_QUOTE} when the
+     *         file ends inside quotes
      */
     public static ParsedFile parse(byte[] bytes, CsvMapping mapping, LocalDate today) {
         return parse(bytes, mapping, today, t -> false);
@@ -94,7 +95,11 @@ public final class CsvFile {
         String text = decode(bytes, mapping.encoding());
         Reader reader = new Reader(mapping, today, conflicts, maxRows);
         try {
-            CsvParser.records(text, mapping.delimiter(), reader::accept);
+            if (maxRows > 0) {
+                CsvParser.records(text, mapping.delimiter(), reader::accept);
+            } else {
+                CsvParser.wholeFile(text, mapping.delimiter(), reader::accept);
+            }
         } catch (StopReading done) {
             // the rows asked for have been read
         }

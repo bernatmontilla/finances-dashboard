@@ -389,7 +389,7 @@ public class ForecastService {
     /**
      * Everyday spending of the categories without a budget (issue #207), and of spending without a category: each one's average over the
      * last {@code months} full months ({@link MonthlyReview#averageMonths}, the n of the monthly review and the runway), without transfers
-     * and without a row matched to a fixed cost, because that fixed cost already leaves as an event of its own. What is left of the average
+     * and without a row matched to a fixed cost or a reservation, because those already leave as events of their own. What is left of the average
      * this month is spread over the days from today, the whole average over every later month, as a budget's limit is. A category stands
      * for itself in a month in which it has no budget (issue #199): one with a budget this month and none in a later month (a planned
      * removal) is averaged from that month on, and one with a budget planned for a later month is averaged until then. With no full
@@ -404,9 +404,11 @@ public class ForecastService {
             return used;
         }
         // A payment that was matched, and one that only arrived in the window of a charge without a match (issue #504), is the fixed cost's.
-        Set<Long> fixedCostPayments = new HashSet<>(fixedCosts.matchedTransactions());
-        fixedCostPayments.addAll(fixedCosts.arrivedPayments(thisMonth.minusMonths(months), thisMonth));
-        SpendingService.Spending spent = spending.spending(thisMonth.minusMonths(months), thisMonth, fixedCostPayments, countedIds);
+        // So is the bill a reservation was closed against the reservation's: its next round, if any, is an event as well.
+        Set<Long> eventPayments = new HashSet<>(fixedCosts.matchedTransactions());
+        eventPayments.addAll(reservations.linkedPayments());
+        eventPayments.addAll(fixedCosts.arrivedPayments(thisMonth.minusMonths(months), thisMonth));
+        SpendingService.Spending spent = spending.spending(thisMonth.minusMonths(months), thisMonth, eventPayments, countedIds);
         // The key null is spending without a category; its label is empty, which no category name is (the page says "No category").
         Map<Long, String> labels = new HashMap<>();
         Set<Long> budgetedNow = new HashSet<>();

@@ -22,6 +22,9 @@ mention the test here.
   stored twice: without a reference the fingerprint includes the booking date. With a reference the booked
   one takes over the matching pending row (same amount, counterparty, description, at most 7 days earlier):
   `docs/decisions/8-transactions-store.md`, `10-bank-sync.md`.
+- A bank may use one `entry_reference` for several transactions: only the first keeps it in `reference`, another is stored without and is
+  found by its fingerprint (`TransactionService.isAnotherTransaction`, `docs/decisions/code-review-2026-12-bugs.md`). Never read `reference` as
+  "every transaction the bank gave one".
 - Only the bank sync deletes a transaction, and only a pending one of source bank that a complete fetch did not
   report (`TransactionService.deliverFromBank`); never call it after a failed or partial fetch.
 
@@ -120,7 +123,8 @@ mention the test here.
   by the month of the *expected* date, and never moved by matching (only `update` drops the earlier-month links that no longer fit a changed counterparty, account or scope, #184); a hand tick beats a link and an untick of a matched month (`fixed_cost_unpaid`) beats it
   again, so never delete either from a sync or an import (`docs/decisions/63-fixed-costs-matched.md`). Matching covers every occurrence from
   `first_due` up to next month (#69), with one transactions read per fixed cost (`chargesBetween`); keep it one read, it runs after every sync.
-  A booked, unlinked charge of the counterparty in an occurrence's window (any amount, window begun, newest wins) marks the month paid on read, in
+  A booked, unlinked charge of the counterparty in an occurrence's window (any amount, window begun, newest wins; divided by closest amount when two
+  fixed costs share the counterparty: `FixedCostService.settling`, the one rule) marks the month paid on read, in
   `standing` only (#384): never store it as a link, and the owner's untick of such a month writes `fixed_cost_unpaid` so it stays to come
   (`docs/decisions/384-arrived-charge-counts-as-paid.md`).
 

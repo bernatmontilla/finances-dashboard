@@ -237,12 +237,13 @@ public class IncomeService {
                 });
         // What the owner paid back to the business (issue #296, owner decision of 1 Dec 2026): an outgoing booked row of a private account
         // whose counterparty IBAN is an own IBAN of scope business (an account's, or an entry of the list that no account has). It is no
-        // spending (it is a transfer) and lowers the income from the business by its amount. Only the booking month counts.
+        // spending (it is a transfer) and lowers the income from the business by its amount. Only the booking month counts. One the owner
+        // marked "not a transfer" is spending (SpendingService reads is_transfer = 0), so it is not taken off the income as well.
         jdbc.sql("""
                 select t.id, t.account_id, a.name as account_name, t.booking_date, t.amount_cents, t.currency, t.counterparty_name,
                        t.clean_counterparty, t.clean_description
                 from transactions t join account a on a.id = t.account_id
-                where a.scope = 'private' and a.source <> 'bookkeeping' and t.status = 'booked' and t.amount_cents < 0
+                where a.scope = 'private' and a.source <> 'bookkeeping' and t.status = 'booked' and t.amount_cents < 0 and t.is_transfer = 1
                   and t.no_longer_reported_at is null and t.booking_date >= ? and t.booking_date <= ?
                   and upper(replace(coalesce(t.clean_counterparty_iban, t.counterparty_iban), ' ', '')) in (""" + BUSINESS_IBANS + """
                 ) order by t.booking_date, t.id""")

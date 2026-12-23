@@ -984,4 +984,346 @@ class TransactionServiceTest {
             return now;
         }
     }
+
+    // ----- a reference the bank uses more than once (found in the code review of 23 December 2026)
+
+    private void bankDelivers(DeliveredTransaction... batch) {
+        transactions.deliverFromBank(everyday.id(), List.of(batch), null);
+    }
+
+    private List<String> amountsAndDescriptions() {
+        return stored().stream().map(t -> t.bookingDate() + " " + t.amount().cents() + " " + t.description()).sorted().toList();
+    }
+
+    @Test
+    void twoPaymentsUnderOneReferenceInOneFetchAreBothKeptInEitherOrderAndOnEverySync() {
+        DeliveredTransaction groceries = booked(DAY, -1234, "Corner Grocery", "Groceries", "SAME");
+        DeliveredTransaction energy = booked(DAY.plusDays(1), -10000, "Example Energy", "Energy bill", "SAME");
+        List<String> both = List.of(DAY + " -1234 Groceries", DAY.plusDays(1) + " -10000 Energy bill");
+
+        bankDelivers(groceries, energy);
+        assertThat(amountsAndDescriptions()).isEqualTo(both);
+        long energyId = stored().stream().filter(t -> t.amount().cents() == -10000).findFirst().orElseThrow().id();
+        transactions.setNote(energyId, "About energy");
+
+        bankDelivers(energy, groceries);
+        bankDelivers(energy);
+        bankDelivers(groceries, energy, groceries);
+
+        assertThat(amountsAndDescriptions()).isEqualTo(both);
+        assertThat(transactions.get(energyId).note()).isEqualTo("About energy");
+        assertThat(transactions.get(energyId).amount().cents()).isEqualTo(-10000);
+    }
+
+    @Test
+    void aReferenceUsedAgainLaterIsAnotherPaymentAndTheFirstOneKeepsItsNote() {
+        bankDelivers(booked(DAY, -1234, "Corner Grocery", "Groceries", "0001"));
+        long first = stored().getFirst().id();
+        transactions.setNote(first, "About groceries");
+
+        bankDelivers(booked(DAY.plusDays(20), -10000, "Example Energy", "Energy bill", "0001"));
+        bankDelivers(booked(DAY.plusMonths(1), -1234, "Corner Grocery", "Groceries", "0001"));
+        bankDelivers(booked(DAY.plusMonths(1), -1234, "Corner Grocery", "Groceries", "0001"));
+
+        assertThat(stored()).hasSize(3);
+        assertThat(transactions.get(first)).satisfies(t -> {
+            assertThat(t.bookingDate()).isEqualTo(DAY);
+            assertThat(t.amount().cents()).isEqualTo(-1234);
+            assertThat(t.note()).isEqualTo("About groceries");
+        });
+    }
+
+    @Test
+    void twoPaymentsOfOneDayAndCounterpartyUnderOneReferenceAreTwo() {
+        bankDelivers(booked(DAY, -250, "Corner Grocery", "Coffee", "SAME"), booked(DAY, -400, "Corner Grocery", "Lunch", "SAME"));
+        bankDelivers(booked(DAY, -400, "Corner Grocery", "Lunch", "SAME"), booked(DAY, -250, "Corner Grocery", "Coffee", "SAME"));
+
+        assertThat(amountsAndDescriptions()).isEqualTo(List.of(DAY + " -250 Coffee", DAY + " -400 Lunch"));
+    }
+
+    @Test
+    void aBookedPaymentTheBankCorrectsUnderItsReferenceStaysOneTransaction() {
+        bankDelivers(booked(DAY, -1234, "Corner Grocery", "Groceries", "REF-1"));
+        long id = stored().getFirst().id();
+
+        bankDelivers(booked(DAY, -1299, "Corner Grocery", "Groceries and bags", "REF-1"));
+        bankDelivers(booked(DAY, -1299, "Corner Grocery Centre", "Groceries", "REF-1"));
+        transactions.deliverFromBank(everyday.id(), List.of(booked(DAY.plusDays(1), -1299, "Corner Grocery Centre", "Groceries", "REF-1")), DAY.minusDays(3));
+
+        assertThat(stored()).singleElement().satisfies(t -> {
+            assertThat(t.id()).isEqualTo(id);
+            assertThat(t.bookingDate()).isEqualTo(DAY.plusDays(1));
+            assertThat(t.amount().cents()).isEqualTo(-1299);
+        });
+    }
+
+    @Test
+    void aPendingPaymentBookedUnderAReferenceAnotherPaymentHoldsStaysOneTransactionWithItsNote() {
+        bankDelivers(booked(DAY, -1234, "Corner Grocery", "Groceries", "SAME"), pending(DAY.plusDays(1), -10000, "Example Energy", "Energy bill"));
+        long energy = stored().stream().filter(t -> t.amount().cents() == -10000).findFirst().orElseThrow().id();
+        transactions.setNote(energy, "About energy");
+
+        DeliveredTransaction bookedEnergy = booked(DAY.plusDays(2), -10000, "Example Energy", "Energy bill", "SAME");
+        bankDelivers(booked(DAY, -1234, "Corner Grocery", "Groceries", "SAME"), bookedEnergy);
+        bankDelivers(bookedEnergy);
+
+        assertThat(stored()).hasSize(2);
+        assertThat(transactions.get(energy)).satisfies(t -> {
+            assertThat(t.pending()).isFalse();
+            assertThat(t.note()).isEqualTo("About energy");
+        });
+    }
+
+    /** As the bank client stores it: {@code raw} is the bank's own item, which names the reference. */
+    private static DeliveredTransaction fromTheBank(LocalDate date, TransactionStatus status, String description) {
+        return new DeliveredTransaction(date, null, -1234, "EUR", "Corner Grocery", SHOP_IBAN, description, status, "0001",
+                "{\"entry_reference\":\"0001\",\"status\":\"" + status + "\"}");
+    }
+
+    @Test
+    void theSecondOfTwoEqualPaymentsUnderOneReferenceIsStillItselfWhenTheBankNoLongerListsTheFirst() {
+        DeliveredTransaction first = fromTheBank(DAY, TransactionStatus.BOOKED, "Groceries");
+        DeliveredTransaction second = fromTheBank(DAY.plusDays(5), TransactionStatus.BOOKED, "Groceries");
+        bankDelivers(first, second);
+        long id = stored().stream().filter(t -> t.bookingDate().equals(DAY)).findFirst().orElseThrow().id();
+        transactions.setNote(id, "About the first");
+
+        bankDelivers(second);
+        bankDelivers(second);
+
+        assertThat(stored()).extracting(Transaction::bookingDate).containsExactlyInAnyOrder(DAY, DAY.plusDays(5));
+        assertThat(transactions.get(id)).satisfies(t -> {
+            assertThat(t.bookingDate()).isEqualTo(DAY);
+            assertThat(t.note()).isEqualTo("About the first");
+        });
+    }
+
+    @Test
+    void aPendingPaymentUnderAReferenceAnotherOneIsBookedWithStaysAndIsBookedInItsPlace() {
+        DeliveredTransaction lunch = fromTheBank(DAY, TransactionStatus.PENDING, "Lunch");
+        bankDelivers(fromTheBank(DAY, TransactionStatus.PENDING, "Groceries"), lunch);
+        long pending = stored().stream().filter(t -> t.description().equals("Lunch")).findFirst().orElseThrow().id();
+        transactions.setNote(pending, "About lunch");
+
+        bankDelivers(fromTheBank(DAY.plusDays(1), TransactionStatus.BOOKED, "Groceries"), lunch);
+        bankDelivers(lunch);
+        assertThat(stored()).extracting(t -> t.description() + (t.pending() ? " pending" : "")).containsExactlyInAnyOrder("Groceries", "Lunch pending");
+
+        bankDelivers(fromTheBank(DAY.plusDays(2), TransactionStatus.BOOKED, "Lunch"));
+        assertThat(stored()).extracting(t -> t.bookingDate() + " " + t.description()).containsExactlyInAnyOrder(DAY.plusDays(1) + " Groceries", DAY.plusDays(2) + " Lunch");
+        assertThat(transactions.get(pending)).satisfies(t -> {
+            assertThat(t.pending()).isFalse();
+            assertThat(t.note()).isEqualTo("About lunch");
+        });
+    }
+
+    @Test
+    void aCorrectionOfTheSecondOfTwoEqualPaymentsUnderOneReferenceChangesTheSecond() {
+        bankDelivers(fromTheBank(DAY, TransactionStatus.BOOKED, "Groceries"), fromTheBank(DAY.plusDays(5), TransactionStatus.BOOKED, "Groceries"));
+        long first = stored().stream().filter(t -> t.bookingDate().equals(DAY)).findFirst().orElseThrow().id();
+        transactions.setNote(first, "About the first");
+
+        transactions.deliverFromBank(everyday.id(), List.of(fromTheBank(DAY.plusDays(5), TransactionStatus.BOOKED, "Groceries and bags")), DAY.minusDays(3));
+
+        assertThat(stored()).extracting(t -> t.bookingDate() + " " + t.description()).containsExactlyInAnyOrder(DAY + " Groceries", DAY.plusDays(5) + " Groceries and bags");
+        assertThat(transactions.get(first).note()).isEqualTo("About the first");
+    }
+
+    @Test
+    void anEqualPaymentUnderTheReferenceOfOneTheBankWasNotAskedForAgainIsAnotherPayment() {
+        bankDelivers(fromTheBank(DAY, TransactionStatus.BOOKED, "Groceries"));
+
+        transactions.deliverFromBank(everyday.id(), List.of(fromTheBank(DAY.plusDays(7), TransactionStatus.BOOKED, "Groceries")), DAY.plusDays(1));
+
+        assertThat(stored()).extracting(Transaction::bookingDate).containsExactlyInAnyOrder(DAY, DAY.plusDays(7));
+    }
+
+    @Test
+    void aPendingPaymentTheBankStillListsIsNotTakenOverByAThirdOneUnderTheReferenceInEitherOrder() {
+        DeliveredTransaction lunch = fromTheBank(DAY, TransactionStatus.PENDING, "Lunch");
+        DeliveredTransaction coffee = fromTheBank(DAY.plusDays(1), TransactionStatus.PENDING, "Coffee");
+        bankDelivers(lunch, coffee);
+        bankDelivers(fromTheBank(DAY, TransactionStatus.BOOKED, "Lunch"), coffee);
+
+        DeliveredTransaction third = fromTheBank(DAY.plusDays(2), TransactionStatus.BOOKED, "Coffee");
+        transactions.deliverFromBank(everyday.id(), List.of(third, coffee), DAY.plusDays(1));
+        transactions.deliverFromBank(everyday.id(), List.of(coffee, third), DAY.plusDays(1));
+
+        assertThat(stored()).extracting(t -> t.bookingDate() + " " + t.description() + (t.pending() ? " pending" : ""))
+                .containsExactlyInAnyOrder(DAY + " Lunch", DAY.plusDays(1) + " Coffee pending", DAY.plusDays(2) + " Coffee");
+    }
+
+    private static DeliveredTransaction shared(LocalDate date, long cents, String counterparty, TransactionStatus status, String reference) {
+        return new DeliveredTransaction(date, null, cents, "EUR", counterparty, SHOP_IBAN, "Fictional", status, reference,
+                "{\"entry_reference\":\"" + reference + "\"}");
+    }
+
+    private List<String> rows() {
+        return stored().stream().map(t -> t.bookingDate() + " " + t.shownCounterparty() + (t.pending() ? " pending" : "")).sorted().toList();
+    }
+
+    @Test
+    void aPaymentThatSharesAReferenceIsFoundAgainWhenItsHolderIsBookedUnderAnotherOne() {
+        DeliveredTransaction energy = shared(DAY, -10000, "Example Energy", TransactionStatus.BOOKED, "R1");
+        bankDelivers(shared(DAY, -1234, "Corner Grocery", TransactionStatus.PENDING, "R1"), energy);
+        long id = stored().stream().filter(t -> t.amount().cents() == -10000).findFirst().orElseThrow().id();
+        transactions.setNote(id, "About energy");
+
+        bankDelivers(shared(DAY.plusDays(1), -1234, "Corner Grocery", TransactionStatus.BOOKED, "R2"));
+        bankDelivers(energy);
+        bankDelivers(energy);
+
+        assertThat(rows()).containsExactly(DAY + " Example Energy", DAY.plusDays(1) + " Corner Grocery");
+        assertThat(transactions.get(id).note()).isEqualTo("About energy");
+    }
+
+    @Test
+    void aPaymentThatSharesAReferenceIsFoundAgainWhenItsPendingHolderIsNoLongerReported() {
+        DeliveredTransaction energy = shared(DAY, -10000, "Example Energy", TransactionStatus.BOOKED, "R1");
+        bankDelivers(shared(DAY, -1234, "Corner Grocery", TransactionStatus.PENDING, "R1"), energy);
+
+        bankDelivers();
+        assertThat(rows()).as("the pending one is gone").containsExactly(DAY + " Example Energy");
+        bankDelivers(energy);
+        bankDelivers(energy);
+
+        assertThat(rows()).containsExactly(DAY + " Example Energy");
+    }
+
+    @Test
+    void twoPendingPaymentsUnderOneReferenceBookedTogetherAreTwoOnEverySyncInEitherOrder() {
+        for (boolean turned : new boolean[] {false, true}) {
+            String reference = turned ? "T1" : "R1";
+            LocalDate day = turned ? DAY.plusDays(30) : DAY;
+            bankDelivers(shared(day, -1234, "Corner Grocery", TransactionStatus.PENDING, reference), shared(day, -10000, "Example Energy", TransactionStatus.PENDING, reference));
+            DeliveredTransaction grocery = shared(day.plusDays(1), -1234, "Corner Grocery", TransactionStatus.BOOKED, reference);
+            DeliveredTransaction energy = shared(day.plusDays(1), -10000, "Example Energy", TransactionStatus.BOOKED, reference);
+            List<DeliveredTransaction> both = turned ? List.of(energy, grocery) : List.of(grocery, energy);
+            transactions.deliverFromBank(everyday.id(), both, day);
+            assertThat(jdbc.sql("select count(*) from transactions where reference = ?").param(reference).query(Integer.class).single())
+                    .as("the one that held the reference keeps it").isEqualTo(1);
+            transactions.deliverFromBank(everyday.id(), both, day);
+            transactions.deliverFromBank(everyday.id(), List.of(grocery), day);
+            transactions.deliverFromBank(everyday.id(), List.of(energy), day);
+        }
+
+        assertThat(rows()).containsExactly(DAY.plusDays(1) + " Corner Grocery", DAY.plusDays(1) + " Example Energy",
+                DAY.plusDays(31) + " Corner Grocery", DAY.plusDays(31) + " Example Energy");
+    }
+
+    @Test
+    void aCorrectionThatEqualsARowWithoutAReferenceNeverBreaksTheUniqueIndex() {
+        bankDelivers(fromTheBank(DAY, TransactionStatus.BOOKED, "Groceries"), fromTheBank(DAY.plusDays(5), TransactionStatus.BOOKED, "Groceries"));
+        deliver(new DeliveredTransaction(DAY.plusDays(5), null, -1234, "EUR", "Corner Grocery", SHOP_IBAN, "Groceries and bags", TransactionStatus.BOOKED, null, "csv"));
+
+        transactions.deliverFromBank(everyday.id(), List.of(fromTheBank(DAY.plusDays(5), TransactionStatus.BOOKED, "Groceries and bags")), DAY.minusDays(3));
+
+        assertThat(stored()).hasSize(3);
+    }
+
+    @Test
+    void twoEqualPaymentsOfOneDayUnderTwoReferencesThatOthersHoldAreTwo() {
+        bankDelivers(shared(DAY, -1234, "Corner Grocery", TransactionStatus.BOOKED, "R1"), shared(DAY, -5000, "Example Telecom", TransactionStatus.BOOKED, "R2"));
+        DeliveredTransaction one = shared(DAY.plusDays(20), -10000, "Example Energy", TransactionStatus.BOOKED, "R1");
+        DeliveredTransaction two = shared(DAY.plusDays(20), -10000, "Example Energy", TransactionStatus.BOOKED, "R2");
+
+        bankDelivers(one, two);
+        bankDelivers(two, one);
+        bankDelivers(two);
+
+        assertThat(rows()).containsExactly(DAY + " Corner Grocery", DAY + " Example Telecom", DAY.plusDays(20) + " Example Energy", DAY.plusDays(20) + " Example Energy");
+    }
+
+    /** As {@link #fromTheBank} but with its own amount and reference, for payments that share one. */
+    private static DeliveredTransaction underReference(String reference, LocalDate date, TransactionStatus status, long cents, String description) {
+        return new DeliveredTransaction(date, null, cents, "EUR", cents == -10000 ? "Example Energy" : "Corner Grocery", SHOP_IBAN, description, status, reference,
+                "{\"entry_reference\":\"" + reference + "\",\"status\":\"" + status + "\"}");
+    }
+
+    @Test
+    void aPaymentKeptWithoutItsReferenceIsNotStoredAgainWhenTheHolderBecameBookedUnderAnotherReference() {
+        DeliveredTransaction energy = underReference("R1", DAY, TransactionStatus.BOOKED, -10000, "Energy bill");
+        bankDelivers(underReference("R1", DAY, TransactionStatus.PENDING, -1234, "Groceries"), energy);
+        long energyId = stored().stream().filter(t -> t.amount().cents() == -10000).findFirst().orElseThrow().id();
+        transactions.setNote(energyId, "About energy");
+
+        bankDelivers(underReference("R2", DAY.plusDays(1), TransactionStatus.BOOKED, -1234, "Groceries"));
+        bankDelivers(energy);
+        bankDelivers(energy);
+
+        assertThat(stored()).hasSize(2);
+        assertThat(transactions.get(energyId).note()).isEqualTo("About energy");
+    }
+
+    @Test
+    void aPaymentKeptWithoutItsReferenceIsNotStoredAgainWhenTheHolderWasRemovedAsNoLongerReported() {
+        DeliveredTransaction energy = underReference("R1", DAY, TransactionStatus.BOOKED, -10000, "Energy bill");
+        bankDelivers(underReference("R1", DAY, TransactionStatus.PENDING, -1234, "Groceries"), energy);
+        long energyId = stored().stream().filter(t -> t.amount().cents() == -10000).findFirst().orElseThrow().id();
+        transactions.setNote(energyId, "About energy");
+
+        transactions.deliverFromBank(everyday.id(), List.of(energy), DAY.minusDays(1));
+        assertThat(stored()).hasSize(1);
+        transactions.deliverFromBank(everyday.id(), List.of(energy), DAY.minusDays(1));
+
+        assertThat(stored()).singleElement().satisfies(t -> assertThat(t.note()).isEqualTo("About energy"));
+    }
+
+    @Test
+    void theHolderOfAReferenceKeepsItWhenItIsBookedAfterTheOtherOneInEitherOrder() {
+        DeliveredTransaction lunch = underReference("R1", DAY, TransactionStatus.PENDING, -1234, "Lunch");
+        DeliveredTransaction coffee = underReference("R1", DAY, TransactionStatus.PENDING, -1234, "Coffee");
+        bankDelivers(lunch, coffee);
+        DeliveredTransaction bookedLunch = underReference("R1", DAY.plusDays(1), TransactionStatus.BOOKED, -1234, "Lunch");
+        DeliveredTransaction bookedCoffee = underReference("R1", DAY.plusDays(1), TransactionStatus.BOOKED, -1234, "Coffee");
+
+        bankDelivers(bookedCoffee, bookedLunch);
+        bankDelivers(bookedLunch);
+        bankDelivers(bookedCoffee);
+        bankDelivers(bookedLunch, bookedCoffee);
+
+        assertThat(stored()).extracting(t -> t.bookingDate() + " " + t.description() + (t.pending() ? " pending" : ""))
+                .containsExactlyInAnyOrder(DAY.plusDays(1) + " Lunch", DAY.plusDays(1) + " Coffee");
+    }
+
+    @Test
+    void aSharedPaymentThatChangesItsDateNextToAnEqualPaymentWithoutAReferenceKeepsBothSyncsWorking() {
+        bankDelivers(underReference("R1", DAY, TransactionStatus.BOOKED, -1234, "Groceries"), underReference("R1", DAY, TransactionStatus.BOOKED, -10000, "Energy bill"));
+        transactions.deliver(everyday.id(), Source.CSV, java.util.stream.Stream.of(new DeliveredTransaction(DAY.plusDays(1), null, -10000, "EUR",
+                "Example Energy", SHOP_IBAN, "Energy bill", TransactionStatus.BOOKED, null, "")));
+
+        DeliveredTransaction corrected = underReference("R1", DAY.plusDays(1), TransactionStatus.BOOKED, -10000, "Energy bill");
+        transactions.deliverFromBank(everyday.id(), List.of(corrected), DAY.minusDays(1));
+        transactions.deliverFromBank(everyday.id(), List.of(corrected), DAY.minusDays(1));
+
+        assertThat(stored()).hasSize(3);
+    }
+
+    @Test
+    void aKeptPaymentTheBankCorrectsAfterTheHolderIsGoneStaysOneWithItsNote() {
+        bankDelivers(underReference("R1", DAY, TransactionStatus.PENDING, -1234, "Groceries"), underReference("R1", DAY, TransactionStatus.BOOKED, -10000, "Energy bill"));
+        long energy = stored().stream().filter(t -> t.amount().cents() == -10000).findFirst().orElseThrow().id();
+        transactions.setNote(energy, "About energy");
+        transactions.deliverFromBank(everyday.id(), List.of(), DAY.minusDays(1));
+        assertThat(stored()).as("the pending one is gone").hasSize(1);
+
+        transactions.deliverFromBank(everyday.id(), List.of(underReference("R1", DAY, TransactionStatus.BOOKED, -10000, "Energy bill June")), DAY.minusDays(1));
+
+        assertThat(stored()).singleElement().satisfies(t -> {
+            assertThat(t.id()).isEqualTo(energy);
+            assertThat(t.description()).isEqualTo("Energy bill June");
+            assertThat(t.note()).isEqualTo("About energy");
+        });
+    }
+
+    @Test
+    void aPendingPaymentWithAReferenceThatIsBookedUnderASharedOneTakesAFreePlace() {
+        bankDelivers(underReference("R1", DAY.minusDays(20), TransactionStatus.BOOKED, -1234, "Groceries"));
+        bankDelivers(underReference("P9", DAY, TransactionStatus.PENDING, -10000, "Energy bill"));
+        deliver(new DeliveredTransaction(DAY, null, -10000, "EUR", "Example Energy", SHOP_IBAN, "Energy bill", TransactionStatus.BOOKED, null, "{\"entry_reference\":\"OTHER\"}"));
+
+        bankDelivers(underReference("R1", DAY, TransactionStatus.BOOKED, -10000, "Energy bill"));
+
+        assertThat(stored()).hasSize(3).noneMatch(Transaction::pending);
+    }
 }

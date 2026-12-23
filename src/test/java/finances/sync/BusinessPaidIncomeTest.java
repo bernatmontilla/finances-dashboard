@@ -198,6 +198,28 @@ class BusinessPaidIncomeTest {
     }
 
     @Test
+    void aPaymentToTheBusinessMarkedNotATransferIsSpendingOnceAndDoesNotLowerTheIncomeAsWell() {
+        h.ownIbans.add("NL94XMPL0000000003", "Business current", Scope.BUSINESS);
+        Account everyday = h.accounts.list(false).stream().map(s -> s.account()).filter(a -> a.name().equals("Everyday")).findFirst().orElseThrow();
+        expenses(expense("exp-1", "2026-11-15", 10_000, null));
+        var before = monthly.review(NOVEMBER, Map.of()).result();
+        bank(everyday, "2026-11-20", -10_000, "Example Client BV", "NL94XMPL0000000003");
+        h.transfers.recognise();
+        long id = h.jdbc.sql("select id from transactions where booking_date = '2026-11-20' and amount_cents = -10000").query(Long.class).single();
+
+        h.transfers.markNotTransfer(id);
+        var marked = monthly.review(NOVEMBER, Map.of()).result();
+
+        assertThat(marked.totalSpentCents()).as("it is spending").isEqualTo(before.totalSpentCents() + 10_000);
+        assertThat(marked.incomeCents()).as("and the income stays").isEqualTo(before.incomeCents());
+        assertThat(paid(NOVEMBER).received().cents()).isEqualTo(10_000);
+
+        h.transfers.undoChoice(id);
+        assertThat(paid(NOVEMBER).received().cents()).as("a transfer again: paid back, no spending").isZero();
+        assertThat(monthly.review(NOVEMBER, Map.of()).result().totalSpentCents()).isEqualTo(before.totalSpentCents());
+    }
+
+    @Test
     void moneyPaidToAPrivateAccountOrOutsideTheBusinessIsNotPaidBack() {
         h.ownIbans.add("NL24XMPL0000000002", "Rainy day", Scope.PRIVATE);
         Account everyday = h.accounts.list(false).stream().map(s -> s.account()).filter(a -> a.name().equals("Everyday")).findFirst().orElseThrow();

@@ -1418,4 +1418,19 @@ class CsvImportServiceTest {
 
         assertThat(importDetected(bytes).added()).isEqualTo(1);
     }
+
+    @Test
+    void aFileWithAQuoteThatIsNeverClosedIsRefusedWithItsRowAndStoresNothing() {
+        String broken = "Date;Amount;Description\n01-06-2026;-5,00;Groceries\n02-06-2026;-7,50;\"Broken\n03-06-2026;-100,00;Rent\n04-06-2026;-20,00;Gym\n";
+        CsvMapping mapping = new CsvMapping(';', CsvMapping.UTF_8, true, "dd-MM-yyyy", ',', 0, 1, -1, -1, -1, 2, -1, -1, -1);
+
+        assertThatThrownBy(() -> importing.importFile(csv.id(), text(broken), mapping)).isInstanceOfSatisfying(CsvImportException.class, e -> {
+            assertThat(e.reason()).isEqualTo(CsvImportException.Reason.UNCLOSED_QUOTE);
+            assertThat(e.row()).as("the header is row 1").isEqualTo(3);
+        });
+        assertThat(transactions.forAccount(csv.id(), 0).items()).isEmpty();
+
+        ImportReport report = importing.importFile(csv.id(), text(broken.replace("\"Broken\n", "\"Not\nbroken\"\n")), mapping);
+        assertThat(report.added()).as("a quoted line break is fine").isEqualTo(4);
+    }
 }

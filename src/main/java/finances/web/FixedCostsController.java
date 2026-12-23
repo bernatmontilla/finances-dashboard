@@ -120,6 +120,8 @@ class FixedCostsController {
         FixedCostViews.Row row = java.util.stream.Stream.of(group.running(), group.paused(), group.ended()).flatMap(List::stream)
                 .filter(candidate -> candidate.id() == cost.id()).findFirst().orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
         model.addAttribute("row", row);
+        // Last month's charge that can still arrive: it has its own buttons, because those of the page are about this month.
+        model.addAttribute("lastMonth", group.carried().stream().filter(candidate -> candidate.id() == cost.id()).findFirst().orElse(null));
         model.addAttribute("fromPage", FROM_PAGE);
         model.addAttribute("scopeKey", group.labelKey());
         model.addAttribute("basis", group.basis());

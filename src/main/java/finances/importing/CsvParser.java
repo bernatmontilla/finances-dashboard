@@ -15,13 +15,19 @@ final class CsvParser {
     private CsvParser() {
     }
 
-    /** Calls {@code sink} with every record in order, blank lines included (a blank line is one empty field). */
-    static void records(String text, char delimiter, Consumer<List<String>> sink) {
+    /**
+     * Calls {@code sink} with every record in order, blank lines included (a blank line is one empty field). A text that ends inside
+     * quotes gives what was read as its last record: right for a sample that was cut off, while a whole file is read with {@link #wholeFile}.
+     *
+     * @return the row (counted from 1, as {@code sink} gets them) whose quote was never closed, or 0
+     */
+    static int records(String text, char delimiter, Consumer<List<String>> sink) {
         List<String> record = new ArrayList<>();
         StringBuilder field = new StringBuilder();
         boolean quoted = false;
         boolean wasQuoted = false;
         boolean any = false;
+        int row = 1;
         int length = text.length();
         for (int i = 0; i < length; i++) {
             char c = text.charAt(i);
@@ -53,6 +59,7 @@ final class CsvParser {
                 }
                 record.add(field.toString());
                 sink.accept(record);
+                row++;
                 record = new ArrayList<>();
                 field.setLength(0);
                 wasQuoted = false;
@@ -65,6 +72,20 @@ final class CsvParser {
         if (any || !field.isEmpty()) {
             record.add(field.toString());
             sink.accept(record);
+        }
+        return quoted ? row : 0;
+    }
+
+    /**
+     * The records of a whole file.
+     *
+     * @throws CsvImportException {@code UNCLOSED_QUOTE} with the row, when the file ends inside quotes: every row after that quote was
+     *         read as part of one field, and importing the rest would lose them without a word
+     */
+    static void wholeFile(String text, char delimiter, Consumer<List<String>> sink) {
+        int row = records(text, delimiter, sink);
+        if (row > 0) {
+            throw new CsvImportException(CsvImportException.Reason.UNCLOSED_QUOTE, row);
         }
     }
 

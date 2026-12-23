@@ -1045,9 +1045,9 @@
 
   <!--
     One fixed cost as a row of the list (issue #727): a date tile (or the sign of its state), the name with one muted line, the amount and an arrow. The row is a link to
-    the cost's own page and holds no form; every action is on that page.
+    the cost's own page and holds no form; every action is on that page. A caller that lists one cost twice gives the second one its own rowId.
   -->
-  <li th:fragment="dateRow(row)" th:id="${'fixed-cost-' + row.id}">
+  <li th:fragment="dateRow(row)" th:id="${rowId ?: 'fixed-cost-' + row.id}">
     <a class="date-row" th:href="@{/fixed-costs/{id}(id=${row.id})}">
       <span class="date-paid" th:if="${row.paid()}">
         <span aria-hidden="true" th:text="#{fixedcosts.sign.paid}"></span>

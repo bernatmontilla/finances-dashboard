@@ -5,7 +5,7 @@ import java.time.LocalDate;
 import java.util.Optional;
 
 /**
- * One fixed cost as it stands this month (issues #21 and #63). {@code expected} is this month's charge date, empty when it has none
+ * One fixed cost as it stands in a month, this one unless said otherwise (issues #21 and #63). {@code expected} is this month's charge date, empty when it has none
  * (a yearly one in another month, one that has not started, one whose end date falls before its charge, one that ended).
  * {@code nextDue} is the first charge after this month, empty when paused, ended or never charged again. {@code overdue} says that it
  * is still to come although its expected date has passed: no tick and no matching payment says it was paid, so the owner is asked to

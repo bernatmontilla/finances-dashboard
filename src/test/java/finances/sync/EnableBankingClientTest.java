@@ -87,6 +87,34 @@ class EnableBankingClientTest {
     }
 
     @Test
+    void anAnswerThatStallsHalfwayTimesOutInsteadOfHoldingTheSyncForEver() throws Exception {
+        try (FakeEnableBanking bank = new FakeEnableBanking(); ServerSocket server = new ServerSocket(0, 1, java.net.InetAddress.getLoopbackAddress())) {
+            bank.install(folder, false);
+            CountDownLatch done = new CountDownLatch(1);
+            Thread.ofVirtual().start(() -> {
+                try (java.net.Socket socket = server.accept()) {
+                    socket.getInputStream().read(new byte[4096]);
+                    socket.getOutputStream().write("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 1000\r\n\r\n{\"balances\":["
+                            .getBytes(java.nio.charset.StandardCharsets.US_ASCII));
+                    socket.getOutputStream().flush();
+                    done.await(); // the rest never comes
+                } catch (java.io.IOException | InterruptedException ignored) {
+                    // the client went away, or the test ended
+                }
+            });
+            try (DataFolder data = DataFolder.open(folder.toString())) {
+                EnableBankingClient client = client(data, "http://127.0.0.1:" + server.getLocalPort(), 1);
+
+                org.junit.jupiter.api.Assertions.assertTimeoutPreemptively(java.time.Duration.ofSeconds(10), () ->
+                        assertThatThrownBy(() -> client.balances(FakeEnableBanking.CURRENT_UID, Map.of())).isInstanceOfSatisfying(BankApiException.class,
+                                e -> assertThat(e.reason()).isEqualTo(BankApiException.Reason.TIMEOUT)));
+            } finally {
+                done.countDown();
+            }
+        }
+    }
+
+    @Test
     void errorsAreToldApartByTheirTextCodeNotTheirStatus() throws Exception {
         try (FakeEnableBanking bank = new FakeEnableBanking()) {
             bank.install(folder, false);

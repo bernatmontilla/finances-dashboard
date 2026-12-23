@@ -548,6 +548,35 @@
   </div>
 
   <!--
+    The steps of the first setup (docs/decisions/first-setup-list.md), on Today and on /setup: what each is for, its state in a word and one link. The first
+    step that asks for something has the filled button where every step is shown (beside the cards of Needs you theirs is the filled one); a step with nothing to do it with yet has no link.
+  -->
+  <section th:fragment="setupCard(setup)" class="card setup" th:classappend="${setup.start} ? 'start'" id="setup" aria-labelledby="setup-title">
+    <h2 id="setup-title" th:text="#{setup.title}"></h2>
+    <p class="muted" th:text="#{setup.intro}" th:if="${setup.start}"></p>
+    <div th:replace="~{fragments :: setupSteps(${setup})}"></div>
+  </section>
+
+  <div th:fragment="setupSteps(setup)">
+    <p class="muted" th:text="#{setup.progress(${setup.done}, ${setup.total})}"></p>
+    <ol class="list setup-steps">
+      <li th:each="row : ${setup.rows}" th:id="${'setup-' + row.code}" th:classappend="${row.stateCode}">
+        <div class="setup-body">
+          <p class="setup-head"><strong th:text="#{${'setup.step.' + row.code}}"></strong> <span class="chip" th:text="#{${'setup.state.' + row.stateCode}}"></span></p>
+          <p class="setup-text" th:text="#{${row.textKey}(${row.count})}"></p>
+        </div>
+        <a th:if="${row.open and row.hasLink()}" class="button" th:classappend="${row.first and setup.whole} ? 'filled' : 'outlined'" th:href="@{${row.href}}" th:text="#{${row.buttonKey}(${row.count})}"></a>
+        <a th:if="${!row.open and row.hasLink()}" class="setup-link" th:href="@{${row.href}}" th:text="#{${row.buttonKey}(${row.count})}"></a>
+      </li>
+    </ol>
+    <div class="actions">
+      <a th:unless="${setup.whole}" th:href="@{/setup}" th:text="#{setup.all}"></a>
+      <form th:unless="${setup.hidden}" method="post" class="inline" th:action="@{/setup/hide}"><button type="submit" class="link" th:text="#{setup.hide}"></button></form>
+      <form th:if="${setup.hidden}" method="post" class="inline" th:action="@{/setup/show}"><button type="submit" class="link" th:text="#{setup.show}"></button></form>
+    </div>
+  </div>
+
+  <!--
     A need card of Today (issue #724): a large count or short word, what it is, one button. The first card's button is filled, the others outlined. The
     item keeps the id the old Needs you card gave it. A consent has the Renew form (a POST), not a link.
   -->

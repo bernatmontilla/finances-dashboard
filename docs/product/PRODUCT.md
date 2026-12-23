@@ -97,7 +97,8 @@ parts, page patterns) is in [DESIGN.md](DESIGN.md), with pictures in `design/`.
 - Money moved from a private account back to the business account (for example repaying a
   company-card purchase) lowers the income from the business; it is not spending.
 - Like every figure from a source they show their age and go stale (see the contract).
-- The source is optional and read-only; without it nothing about it is shown.
+- The source is optional and read-only; without it nothing about it is shown, except as a step of the
+  first setup list when a business account or the after-tax source is in use.
 
 ### Categorisation
 - Transactions are categorised automatically by local rules on counterparty, description or IBAN.
@@ -246,6 +247,9 @@ parts, page patterns) is in [DESIGN.md](DESIGN.md), with pictures in `design/`.
   needs the owner and what is still to come.
 - **Usual**: the average of the twelve months before (or as many as there are). For the month that
   is still running, each of them counts up to the same day of the month.
+- **Setup list**: the few steps before the dashboard sees all spending (link the banks, own IBANs,
+  older categories, fixed costs, private purchases on the business card), on *Today* until they are
+  done or the owner hides it.
 - **Inbox start date**: the first booking date the inbox asks about.
 - **Suggestion**: the category the inbox proposes for a row, from the same counterparty's most
   recent category. A suggestion alone sets nothing.

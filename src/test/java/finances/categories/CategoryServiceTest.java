@@ -2395,6 +2395,21 @@ class CategoryServiceTest {
         assertThat(ownerEntries()).isEqualTo(entries);
     }
 
+    /** A Spanish card text got its shop only later: a rule on the words of the description is what gave such a row its category until then. */
+    @Test
+    void aRuleOnTheWordsOfASpanishTextStillMatchesOnceTheShopIsReadFromIt() {
+        categories.addRule(new CategoryService.RuleInput(null, null, "corner grocery", null, null, null, groceries));
+        deliver(everyday, booked(-1500, "", "COMPRA EN CORNER GROCERY, EXAMPLETOWN, TARJ. :*123456", "ES1"));
+        jdbc.sql("update transactions set clean_version = 1, clean_counterparty = null, clean_description = description, rules_checked = 1, rule_category_id = ? where reference = 'ES1'")
+                .param(groceries).update();
+
+        new CleaningService(jdbc, manager).rederive();
+        categories.categoriseNew();
+
+        assertThat(jdbc.sql("select clean_counterparty from transactions where reference = 'ES1'").query(String.class).single()).isEqualTo("CORNER GROCERY");
+        assertThat(jdbc.sql("select rule_category_id from transactions where reference = 'ES1'").query(Long.class).single()).isEqualTo(groceries);
+    }
+
     @Test
     void aSplitRemovedAfterItsCounterpartyChangedShowsWhatTheRulesGiveNowAndIsInTheInbox() {
         categories.addRule(byCounterparty("example gym", eatingOut));

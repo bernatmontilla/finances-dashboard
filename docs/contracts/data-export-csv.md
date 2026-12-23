@@ -540,7 +540,8 @@ database from before this file existed exports `system` with an empty `changed_a
 |---|---|
 | `theme` | `system` (follow the device), `light` or `dark` |
 | `changed_at` | when the owner last saved the theme (UTC); empty until the first save |
-| `menu_pages` | which saving and budget pages the menu shows: `used` (only the ones in use, the default) or `all`. Added as the last column, so the columns before it keep their place |
+| `menu_pages` | which saving and budget pages the menu shows: `used` (only the ones in use, the default) or `all`. Added later, after the columns before it |
+| `setup_hidden_at` | when the owner hid the first setup list on Today (UTC); empty while it may be shown. Added later, as the last column |
 
 ## inbox_start.csv
 

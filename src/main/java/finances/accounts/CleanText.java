@@ -8,14 +8,14 @@ import java.util.regex.Pattern;
 
 /**
  * Works out a clean counterparty, counterparty IBAN and description from what a source delivered, with local,
- * ordered patterns for the common Dutch and SEPA formats (docs/decisions/81-clean-counterparty.md). Pure code: no
- * database, no lookup, no logging. The first pattern whose anchor matches wins. When a pattern cannot read a
- * piece, that field keeps the delivered value; a wrong clean name is worse than the delivered one.
+ * ordered patterns for the common Dutch and SEPA formats (docs/decisions/81-clean-counterparty.md) and, in
+ * {@link SpanishText}, the Spanish ones. Pure code: no database, no lookup, no logging. The first pattern whose
+ * anchor matches wins. When a pattern cannot read a piece, that field keeps the delivered value; a wrong clean name is worse than the delivered one.
  * {@link #VERSION} goes up whenever the patterns change, which makes {@link CleaningService} derive every row again.
  */
 final class CleanText {
 
-    static final int VERSION = 1;
+    static final int VERSION = 2;
 
     private static final int MIN_NAME = 2;
 
@@ -40,6 +40,9 @@ final class CleanText {
         }
         if (read == null) {
             read = slash(text, name, iban);
+        }
+        if (read == null) {
+            read = SpanishText.read(text, name, iban);
         }
         if (read == null) {
             read = new Cleaned(name, iban, text, "none");

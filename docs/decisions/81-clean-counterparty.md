@@ -26,6 +26,8 @@ counterparty IBAN and description next to the delivered fields, which are never 
 | `sepa-slash` | starts `/TRTP/` | `/NAME/` | `/IBAN/` | `/REMI/` (empty if absent) |
 | `none` | nothing matched | delivered | delivered | delivered |
 
+The Spanish patterns (`es-card`, `es-transfer`, `es-debit`) are in `spanish-bank-texts.md`.
+
 Labels of `sepa-labelled`: `IBAN:`, `BIC:`, `Naam:`, `Omschrijving:`, `Kenmerk:`, `Machtiging:`, `Incassant:`; a value runs to the
 next label, so the order does not matter. One pattern covers transfers, iDEAL and direct debits (`SEPA Overboeking`,
 `SEPA iDEAL`, `SEPA Incasso ...`). Fictional examples, each a test in `CleanTextTest`:

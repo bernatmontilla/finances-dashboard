@@ -11,6 +11,8 @@ public class CsvImportException extends RuntimeException {
         /** The file is empty or nothing was uploaded. */
         NO_FILE,
         TOO_LARGE,
+        /** The file ends inside a quoted field: a quote was opened and never closed, so the rows after it would be read as one field. */
+        UNCLOSED_QUOTE,
         /** CSV files can only be imported into an account whose source is a CSV file. */
         NOT_CSV_ACCOUNT,
         /** The uploaded file is no longer held (the app restarted, or it waited too long): upload it again. */
@@ -20,13 +22,25 @@ public class CsvImportException extends RuntimeException {
     }
 
     private final Reason reason;
+    private final int row;
 
     public CsvImportException(Reason reason) {
+        this(reason, 0);
+    }
+
+    /** The same, about one row of the file (counted from 1, the header row and blank rows included). */
+    public CsvImportException(Reason reason, int row) {
         super("import refused: " + reason);
         this.reason = reason;
+        this.row = row;
     }
 
     public Reason reason() {
         return reason;
+    }
+
+    /** The row the reason is about, or 0. */
+    public int row() {
+        return row;
     }
 }

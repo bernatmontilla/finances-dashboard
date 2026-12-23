@@ -72,7 +72,11 @@ class ImportController {
         byte[] bytes = file.getBytes();
         String token = uploads.hold(id, bytes);
         CsvMapping mapping = importing.propose(id, bytes);
-        return previewPage(model, account, token, bytes, mapping);
+        try {
+            return previewPage(model, account, token, bytes, mapping);
+        } catch (CsvImportException e) {
+            return unreadable(response, model, e, account, token);
+        }
     }
 
     /** A reload of a result page asks the browser to post again; opening one by its address goes back to the upload page. */
@@ -93,6 +97,9 @@ class ImportController {
         try {
             return previewPage(model, account, token, bytes, ImportViews.mapping(form));
         } catch (CsvImportException e) {
+            if (e.reason() == CsvImportException.Reason.UNCLOSED_QUOTE) {
+                return unreadable(response, model, e, account, token);
+            }
             return refused(response, model, e, previewPage(model, account, token, bytes, importing.propose(id, bytes)));
         }
     }
@@ -121,6 +128,9 @@ class ImportController {
                 return refused(response, model, e, previewPage(model, account, token, bytes, mapping, parsed), "import");
             }
         } catch (CsvImportException e) {
+            if (e.reason() == CsvImportException.Reason.UNCLOSED_QUOTE) {
+                return unreadable(response, model, e, account, token);
+            }
             return refused(response, model, e, previewPage(model, account, token, bytes, previewMapping(form, id, bytes)));
         }
     }
@@ -132,6 +142,16 @@ class ImportController {
         Map<String, String> variables = (Map<String, String>) request.getAttribute(HandlerMapping.URI_TEMPLATE_VARIABLES_ATTRIBUTE);
         long id = Long.parseLong(variables.get("id"));
         return refused(response, model, new CsvImportException(CsvImportException.Reason.TOO_LARGE), uploadPage(model, importable(id)), "import-upload");
+    }
+
+    /** A file with a quote that is never closed has no preview: the upload page says in which row, and the file is not held any longer. */
+    private String unreadable(HttpServletResponse response, Model model, CsvImportException e, Account account, String token) {
+        if (e.reason() != CsvImportException.Reason.UNCLOSED_QUOTE) {
+            throw e;
+        }
+        uploads.drop(token);
+        model.addAttribute("errorRow", e.row());
+        return refused(response, model, e, uploadPage(model, account), "import-upload");
     }
 
     // ----- pages

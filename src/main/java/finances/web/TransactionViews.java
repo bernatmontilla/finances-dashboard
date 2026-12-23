@@ -348,6 +348,26 @@ final class TransactionViews {
             hint = tidy(hint);
         }
 
+        /** The same without the part that a chip of {@link TransactionViews#summary} names. */
+        FilterForm without(String chipKey) {
+            String part = chipKey.substring("transactions.filter.summary.".length());
+            return switch (part) {
+                case "q" -> new FilterForm("", account, scope, from, to, direction, min, max, category, income, hint);
+                case "account" -> new FilterForm(q, "", scope, from, to, direction, min, max, category, income, hint);
+                case "scope.private", "scope.business" -> new FilterForm(q, account, "", from, to, direction, min, max, category, income, hint);
+                case "month" -> new FilterForm(q, account, scope, "", "", direction, min, max, category, income, hint);
+                case "from" -> new FilterForm(q, account, scope, "", to, direction, min, max, category, income, hint);
+                case "to" -> new FilterForm(q, account, scope, from, "", direction, min, max, category, income, hint);
+                case "in", "out" -> new FilterForm(q, account, scope, from, to, "", min, max, category, income, hint);
+                case "min" -> new FilterForm(q, account, scope, from, to, direction, "", max, category, income, hint);
+                case "max" -> new FilterForm(q, account, scope, from, to, direction, min, "", category, income, hint);
+                case "category", "noCategory", "transfers" -> new FilterForm(q, account, scope, from, to, direction, min, max, "", income, hint);
+                case "income", "incomeOther" -> new FilterForm(q, account, scope, from, to, direction, min, max, category, "", hint);
+                case "hint" -> new FilterForm(q, account, scope, from, to, direction, min, max, category, income, "");
+                default -> throw new IllegalArgumentException("not a part of the filter: " + part);
+            };
+        }
+
         FilterForm between(LocalDate first, LocalDate last) {
             return new FilterForm(q, account, scope, first.toString(), last.toString(), direction, min, max, category, income, hint);
         }
@@ -637,6 +657,28 @@ final class TransactionViews {
         return chips;
     }
 
+    /** A filter in use, in words, with the address of the same list without it. */
+    record Applied(Chip chip, String withoutHref) {
+    }
+
+    /**
+     * The filters in use as the page lists them, each with the way to take it off (docs/decisions/spending-this-month.md). A period that is exactly one
+     * month is one filter, "November 2026", not two dates. The order of the list and the mode of choosing rows stay.
+     */
+    static List<Applied> applied(List<Chip> summary, FilterForm form, TransactionSort sort, boolean choosing) {
+        java.time.YearMonth month = wholeMonth(form);
+        List<Applied> applied = new ArrayList<>();
+        for (Chip chip : summary) {
+            if (month != null && chip.key().equals("transactions.filter.summary.to")) {
+                continue;
+            }
+            Chip shown = month != null && chip.key().equals("transactions.filter.summary.from")
+                    ? new Chip("transactions.filter.summary.month", DateText.monthAndYear(month)) : chip;
+            applied.add(new Applied(shown, href("/transactions", form.without(shown.key()), sort, 0, choosing)));
+        }
+        return List.copyOf(applied);
+    }
+
     /** The totals as a page shows them; {@code countKey} picks the singular or the plural. */
     record TotalsView(String countKey, long count, long pending, String incoming, String outgoing, long transfers) {
 
@@ -826,11 +868,12 @@ final class TransactionViews {
     }
 
     /**
-     * The filter card: the month choices, whether the account select shows one account or says several, and whether *More filters* is open.
+     * The filter card: the month choices, and whether the account select shows one account or says several. *More filters* stays folded whatever is
+     * chosen under it: the filters in use are listed above the rows ({@link #applied}).
      * {@code customDates} is true when {@code from} and {@code to} are set but are not exactly one listed whole month: the select then has one more
      * choice that says the dates are under *More filters*.
      */
-    record Card(List<MonthOption> months, boolean customDates, boolean severalAccounts, boolean open) {
+    record Card(List<MonthOption> months, boolean customDates, boolean severalAccounts) {
     }
 
     /** The card for a filter and today. The month option is chosen from {@code from} and {@code to}, never stored. */
@@ -847,9 +890,7 @@ final class TransactionViews {
             months.add(new MonthOption(month.toString(), DateText.monthAndYear(month), listed && month.equals(whole)));
         }
         boolean several = form.account().contains(",");
-        boolean open = several || custom || !(form.scope().isEmpty() && form.direction().isEmpty() && form.min().isEmpty() && form.max().isEmpty()
-                && form.category().isEmpty() && form.income().isEmpty() && form.hint().isEmpty());
-        return new Card(List.copyOf(months), custom, several, open);
+        return new Card(List.copyOf(months), custom, several);
     }
 
     /** The month that {@code from} and {@code to} are exactly the first and the last day of, or null. */

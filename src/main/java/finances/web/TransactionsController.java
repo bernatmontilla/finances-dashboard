@@ -179,9 +179,9 @@ class TransactionsController {
             // ... and whether it is out of date, with the accounts list's rule (issue #768).
             model.addAttribute("listStale", AccountViews.stale(TransactionViews.listStale(parsed.filter(),
                     activeAccounts.stream().map(AccountSummary::account).toList(), freshness.stale(activeAccounts))));
-            model.addAttribute("summary", TransactionViews.summary(parsed.filter(), accountName, categoryName,
+            model.addAttribute("applied", TransactionViews.applied(TransactionViews.summary(parsed.filter(), accountName, categoryName,
                     incomeSources.stream().filter(source -> parsed.filter().incomeRows() != null && source.id() == parsed.filter().incomeRows().sourceId())
-                            .map(IncomeSource::name).findFirst().orElse(null)));
+                            .map(IncomeSource::name).findFirst().orElse(null)), form, sorted, selecting));
         }
         model.addAttribute("privateExpenses", PrivateExpensesViews.line(privateExpenses, clock));
         model.addAttribute("groups", AccountViews.groups(activeAccounts, today, delivered, transactions.zone(), accounts.latestBankBalances()));

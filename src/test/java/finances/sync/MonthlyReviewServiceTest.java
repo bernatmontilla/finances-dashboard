@@ -356,12 +356,71 @@ class MonthlyReviewServiceTest {
         }
     }
 
+    // ----- this month so far, and one category down to its payments (docs/decisions/spending-this-month.md)
+
+    @Test
+    void theRunningMonthIsComparedWithTheSamePartOfTheMonthsBefore() {
+        // Today is the 15th of January 2027. Up to the 15th: groceries 50.00 a month, the two refunds of the 15th included (24.68 in all).
+        MonthlyReviewService.SoFar soFar = reviews.soFar();
+
+        assertThat(soFar.any()).isTrue();
+        assertThat(soFar.month()).isEqualTo(YearMonth.of(2027, 1));
+        assertThat(soFar.spending().totalCents()).isZero();
+        assertThat(soFar.spending().averageMonths()).isEqualTo(12);
+        assertThat(soFar.spending().lines()).filteredOn(line -> Objects.equals(line.categoryId(), groceries)).singleElement()
+                .satisfies(line -> assertThat(line.averageCents()).hasValue(Math.round((12 * 5000 - 2 * 1234) / 12.0)));
+        assertThat(reviews.review(YearMonth.of(2027, 1), Map.of()).result().totalAverageCents()).as("the review of the running month says the same")
+                .isEqualTo(soFar.spending().totalAverageCents());
+    }
+
+    @Test
+    void theCounterpartiesOfEveryCategoryAddUpToItsLineInTheReview() {
+        for (String text : new String[] {"2026-03", "2026-05", "2026-10"}) {
+            Review review = review(text);
+            List<MonthlyReview.Line> lines = new ArrayList<>(review.result().lines());
+            lines.add(review.result().noCategory());
+            for (MonthlyReview.Line line : lines) {
+                MonthlyReviewService.CategoryMonth category = reviews.category(YearMonth.parse(text), line.categoryId()).orElseThrow();
+
+                assertThat(category.line().spentCents()).as("%s in %s", line.name(), text).isEqualTo(line.spentCents());
+                assertThat(category.line().averageCents()).as("%s in %s", line.name(), text).isEqualTo(line.averageCents());
+                assertThat(category.payees().stream().mapToLong(payee -> payee.line().spentCents()).sum()).isEqualTo(line.spentCents());
+                assertThat(category.payees().stream().flatMap(payee -> payee.payments().stream()).mapToLong(SpendingService.Payment::cents).sum())
+                        .isEqualTo(-line.spentCents());
+                assertThat(category.leftOut()).isEqualTo(review.leftOut(line.categoryId()));
+            }
+        }
+    }
+
+    @Test
+    void aSplitPartIsAPaymentOfItsOwnCategoryAndOnlyThatPartCounts() {
+        MonthlyReviewService.CategoryMonth eating = reviews.category(YearMonth.of(2026, 3), eatingOut).orElseThrow();
+
+        assertThat(eating.payees()).extracting(payee -> payee.line().name(), payee -> payee.line().spentCents())
+                .containsExactly(org.assertj.core.api.Assertions.tuple("Corner Grocery", 3334L), org.assertj.core.api.Assertions.tuple("Example Gym", 3000L));
+        assertThat(eating.payees().getFirst().payments()).singleElement().satisfies(row -> assertThat(row.booked()).isEqualTo(LocalDate.of(2026, 3, 22)));
+        assertThat(eating.behind()).extracting(MonthlyReview.PayeeLine::name).as("the shop that was new here did most").first().isEqualTo("Corner Grocery");
+        assertThat(review("2026-03").behind(eatingOut)).as("the review names the same ones").isEqualTo(eating.behind());
+    }
+
+    @Test
+    void aCategoryThatDoesNotExistIsEmptyAndOneWithoutSpendingHasNoCounterparties() {
+        assertThat(reviews.category(YearMonth.of(2026, 3), 999_999L)).isEmpty();
+        assertThat(reviews.category(YearMonth.of(2027, 1), groceries).orElseThrow()).satisfies(category -> {
+            assertThat(category.soFar()).isTrue();
+            assertThat(category.payees()).isEmpty();
+            assertThat(category.line().spentCents()).isZero();
+        });
+    }
+
     @Test
     void readingTheReviewStoresNothing() {
         String before = snapshot();
 
         review("2026-06");
         review("2026-12");
+        reviews.soFar();
+        reviews.category(YearMonth.of(2026, 12), groceries);
 
         assertThat(snapshot()).isEqualTo(before);
     }

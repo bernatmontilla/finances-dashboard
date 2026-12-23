@@ -9,6 +9,27 @@
     <h1 th:text="#{today.title}"></h1>
     <p th:if="${syncKey != null}" class="notice" role="status" th:text="#{${syncKey}(${syncOk}, ${syncFailed})}"></p>
 
+    <!-- Where the money goes comes first (docs/decisions/spending-this-month.md): what was spent so far, against the usual, and the largest categories. -->
+    <section th:if="${spent != null}" class="card spent-card" id="spent-card" aria-labelledby="spent-title">
+      <div class="spent-total">
+        <div class="card-head">
+          <h2 id="spent-title" th:text="#{today.spent}"></h2>
+          <a th:href="${spent.href}" th:text="#{today.spent.all}"></a>
+        </div>
+        <p class="spent-number amount" th:text="${spent.total}"></p>
+        <th:block th:replace="~{fragments :: usual(${spent.usual}, ${spent.through}, ${spent.averageMonths})}"></th:block>
+        <th:block th:if="${spent.basis != null}"><div th:replace="~{fragments :: budgetBasis(${spent.basis})}"></div></th:block>
+      </div>
+      <ul class="list rows review-bars spent-rows" th:unless="${spent.lines.empty and !spent.hasNoCategory()}">
+        <li th:each="line : ${spent.lines}" th:class="${line.colourClass}"><th:block th:replace="~{fragments :: spentRow(${line})}"></th:block></li>
+        <li th:if="${spent.hasOthers()}" class="spent-others">
+          <a class="row-name" th:href="${spent.href}" th:text="#{today.spent.others(${spent.others})}"></a>
+          <span class="row-amount"><strong class="amount" th:text="${spent.othersAmount}"></strong></span>
+        </li>
+        <li th:if="${spent.hasNoCategory()}" class="no-category"><th:block th:replace="~{fragments :: spentRow(${spent.noCategory})}"></th:block></li>
+      </ul>
+    </section>
+
     <!-- Today (issue #724): one number first, then what needs you, then the rest. Nothing here adds amounts: every figure is a service's own. -->
     <div class="today-top">
     <section th:replace="~{fragments :: headlineBlock(${block})}"></section>

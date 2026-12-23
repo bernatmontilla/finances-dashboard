@@ -13,6 +13,7 @@ import java.time.YearMonth;
 import java.time.ZoneId;
 import java.util.List;
 import java.util.Map;
+import java.util.OptionalLong;
 import java.util.stream.Stream;
 
 /**
@@ -26,8 +27,8 @@ final class MonthlyReviewViews {
     private MonthlyReviewViews() {
     }
 
-    /** The month and its neighbours, for the links under the heading. {@code next} is null on the last full month. */
-    record Nav(String month, String previous, String next, String last, boolean showsLast, String year) {
+    /** The month and its neighbours, for the links under the heading. {@code next} is null on the current month; {@code last} is the last full month. */
+    record Nav(String month, String previous, String next, String last, boolean showsCurrent, String year) {
 
         public boolean hasNext() {
             return next != null;
@@ -111,6 +112,11 @@ final class MonthlyReviewViews {
     record LineView(String name, boolean archived, String spent, String average, String difference, String differenceCode, String href,
             String leftOutAmount, List<RowView> leftOut, String colourClass, int bar, int averageMark) {
 
+        /** The line of "no category": it has no name of its own, the page says it. */
+        public boolean hasName() {
+            return !name.isEmpty();
+        }
+
         public boolean hasBar() {
             return bar > 0;
         }
@@ -132,7 +138,16 @@ final class MonthlyReviewViews {
         }
     }
 
-    record SpendingView(int averageMonths, List<LineView> lines, LineView noCategory, String total) {
+    /**
+     * The spending of a month. {@code usual} says how the total compares; {@code through} is the day the months before are counted to
+     * ({@code 23 December}), null when whole months are compared.
+     */
+    record SpendingView(int averageMonths, List<LineView> lines, LineView noCategory, String total, UsualView usual, String through) {
+
+        /** The month is still running and is compared with the same part of the months before it. */
+        public boolean hasThrough() {
+            return through != null;
+        }
 
         public boolean hasAverage() {
             return averageMonths > 0;
@@ -142,17 +157,26 @@ final class MonthlyReviewViews {
             return !lines.isEmpty();
         }
 
-        public String averageOfKey() {
-            return averageMonths == 1 ? "monthlyReview.averageOf.one" : "monthlyReview.averageOf.many";
-        }
-
         /** The one-month average is worded in the singular. */
         public String averageKey() {
             return averageMonths == 1 ? "monthlyReview.average.one" : "monthlyReview.average.many";
         }
     }
 
-    record ChangeView(String key, String name, String amount) {
+    /** How an amount compares with the usual one: {@code key} is the sentence, {@code usual} the average it is compared with. */
+    record UsualView(String key, String difference, String usual) {
+    }
+
+    /** A category that changed, with the counterparties behind it, each with its own sentence. */
+    record ChangeView(String key, String name, String amount, String href, List<PayeeChangeView> behind) {
+    }
+
+    /** One counterparty behind a change; {@code name} is empty for payments without one. */
+    record PayeeChangeView(String key, String name, String amount) {
+
+        public boolean hasName() {
+            return !name.isEmpty();
+        }
     }
 
     /** The figures of the month or year; {@code negative} is true when more went out than came in (the amount keeps its minus sign too). */
@@ -179,7 +203,7 @@ final class MonthlyReviewViews {
     }
 
     record ReviewView(Nav nav, boolean incomplete, List<GapView> gaps, IncomeView income, SpendingView spending, List<BudgetViews.RowView> budgets,
-            IncomeViews.Basis basis, SavingsView savings, List<ChangeView> changes, boolean hasAverage, TodoView todo) {
+            IncomeViews.Basis basis, SavingsView savings, List<ChangeView> changes, boolean hasAverage, TodoView todo, boolean soFar) {
 
         public boolean hasBasis() {
             return basis != null;
@@ -195,9 +219,8 @@ final class MonthlyReviewViews {
     }
 
     static Nav nav(YearMonth month, YearMonth current) {
-        YearMonth last = current.minusMonths(1);
-        return new Nav(month.toString(), month.minusMonths(1).toString(), month.isBefore(last) ? month.plusMonths(1).toString() : null,
-                last.toString(), !month.equals(last), String.format("%04d", month.getYear()));
+        return new Nav(month.toString(), month.minusMonths(1).toString(), month.isBefore(current) ? month.plusMonths(1).toString() : null,
+                current.minusMonths(1).toString(), month.isBefore(current.minusMonths(1)), String.format("%04d", month.getYear()));
     }
 
     static ReviewView review(MonthlyReviewService.Review review, YearMonth current, ZoneId zone, LocalDate today,
@@ -205,11 +228,11 @@ final class MonthlyReviewViews {
         MonthlyReview.Result result = review.result();
         YearMonth month = review.month();
         return new ReviewView(nav(month, current), result.incomplete(), result.gaps().stream().map(gap -> gap(gap, zone)).toList(),
-                income(review.income(), review), spending(review, result),
+                income(review.income(), review), spending(review, result, today),
                 review.budgets().rows().stream().map(row -> BudgetViews.row(row, false, -1)).toList(),
                 IncomeViews.basis(review.basis(), zone, today, stale), savings(result),
-                result.changes().stream().map(MonthlyReviewViews::change).toList(), result.hasAverage(),
-                new TodoView(review.reviewInbox(), transactionsHref(month, "none"), review.otherIncomeCount()));
+                result.changes().stream().map(change -> change(change, review)).toList(), result.hasAverage(),
+                new TodoView(review.reviewInbox(), transactionsHref(month, "none"), review.otherIncomeCount()), review.soFar());
     }
 
     private static IncomeView income(IncomeMonth income, MonthlyReviewService.Review review) {
@@ -234,11 +257,31 @@ final class MonthlyReviewViews {
                 AmountText.signed(received.amount()), withCounted ? DateText.monthAndYear(received.counted()) : null);
     }
 
-    private static SpendingView spending(MonthlyReviewService.Review review, MonthlyReview.Result result) {
+    private static SpendingView spending(MonthlyReviewService.Review review, MonthlyReview.Result result, LocalDate today) {
         long scale = scale(result.lines(), result.noCategory());
-        List<LineView> lines = result.lines().stream().map(line -> line(line, review, review.month(), scale)).toList();
-        return new SpendingView(result.averageMonths(), lines, line(result.noCategory(), review, review.month(), scale),
-                Money.eur(result.totalSpentCents()).format());
+        List<LineView> lines = result.lines().stream().map(line -> line(line, review.leftOut(line.categoryId()), review.month(), scale)).toList();
+        return new SpendingView(result.averageMonths(), lines, line(result.noCategory(), review.leftOut(null), review.month(), scale),
+                Money.eur(result.totalSpentCents()).format(), usual(result.totalDifferenceCents(), result.totalAverageCents()),
+                through(review.month(), today));
+    }
+
+    /** {@code 23 December} when the month is still running, else null. */
+    static String through(YearMonth month, LocalDate today) {
+        return MonthlyReview.comparedThrough(month, today) == MonthlyReview.WHOLE_MONTH ? null : DateText.dayAndMonth(today);
+    }
+
+    /** The words for a difference, or null when there is nothing to compare with. */
+    static UsualView usual(OptionalLong difference, OptionalLong average) {
+        if (difference.isEmpty() || average.isEmpty()) {
+            return null;
+        }
+        long cents = difference.getAsLong();
+        return new UsualView("monthlyReview.difference." + code(cents), Money.eur(Math.abs(cents)).format(), Money.eur(average.getAsLong()).format());
+    }
+
+    /** {@code above}, {@code below} or {@code even}: the sign of a difference as the end of a message key. */
+    static String code(long difference) {
+        return difference > 0 ? "above" : difference < 0 ? "below" : "even";
     }
 
     /**
@@ -253,24 +296,33 @@ final class MonthlyReviewViews {
         return max;
     }
 
-    private static LineView line(MonthlyReview.Line line, MonthlyReviewService.Review review, YearMonth month, long scale) {
-        List<SpendingService.LeftOut> left = review.leftOut(line.categoryId());
+    static LineView line(MonthlyReview.Line line, List<SpendingService.LeftOut> left, YearMonth month, long scale) {
         long leftTotal = left.stream().mapToLong(SpendingService.LeftOut::cents).reduce(0L, Math::addExact);
         long difference = line.differenceCents().orElse(0);
         return new LineView(line.name(), line.archived(), Money.eur(line.spentCents()).format(),
                 line.averageCents().isPresent() ? Money.eur(line.averageCents().getAsLong()).format() : null,
-                line.differenceCents().isPresent() ? Money.eur(Math.abs(difference)).format() : null,
-                difference > 0 ? "above" : difference < 0 ? "below" : "even",
-                transactionsHref(month, line.categoryId() == null ? "none" : String.valueOf(line.categoryId())),
+                line.differenceCents().isPresent() ? Money.eur(Math.abs(difference)).format() : null, code(difference),
+                categoryHref(month, line.categoryId()),
                 Money.eur(leftTotal).format(), left.stream().map(row -> new RowView(row.transactionId(), DateText.longDate(row.booked()),
                         row.counterparty(), null, AmountText.signed(Money.eur(row.cents())), null)).toList(),
                 line.categoryId() == null ? null : CategoryColour.cssClass(line.categoryId()), YearlyReviewViews.bar(line.spentCents(), scale),
                 YearlyReviewViews.bar(line.averageCents().orElse(0), scale));
     }
 
-    private static ChangeView change(MonthlyReview.Change change) {
+    private static ChangeView change(MonthlyReview.Change change, MonthlyReviewService.Review review) {
         return new ChangeView(change.above() ? "monthlyReview.change.above" : "monthlyReview.change.below", change.name(),
-                Money.eur(Math.abs(change.differenceCents())).format());
+                Money.eur(Math.abs(change.differenceCents())).format(), categoryHref(review.month(), change.categoryId()),
+                behind(review.behind(change.categoryId())));
+    }
+
+    static List<PayeeChangeView> behind(List<MonthlyReview.PayeeLine> payees) {
+        return payees.stream().map(payee -> new PayeeChangeView("monthlyReview.behind." + code(payee.differenceCents().orElse(0)), payee.name(),
+                Money.eur(Math.abs(payee.differenceCents().orElse(0))).format())).toList();
+    }
+
+    /** The page of one category in one month (its counterparties, then their payments); {@code none} for no category. */
+    static String categoryHref(YearMonth month, Long categoryId) {
+        return "/spending?month=" + month + "&category=" + (categoryId == null ? "none" : categoryId);
     }
 
     private static SavingsView savings(MonthlyReview.Result result) {

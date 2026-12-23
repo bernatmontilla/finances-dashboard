@@ -157,7 +157,6 @@ class TransactionViewsTest {
                 .containsExactly("transactions.filter.error.category");
         assertThat(TransactionViews.parse(new TransactionViews.FilterForm("", "", "", "", "", "", "", "", "-5")).errors())
                 .containsExactly("transactions.filter.error.category");
-        assertThat(TransactionViews.card(byId, LocalDate.of(2026, 11, 20)).open()).isTrue();
         assertThat(TransactionViews.href("/transactions", byId, 0)).isEqualTo("/transactions?category=12");
         assertThat(TransactionViews.href("/transactions", none, 1)).isEqualTo("/transactions?category=none&page=1");
     }
@@ -301,7 +300,6 @@ class TransactionViewsTest {
         assertThat(card.months().get(1)).isEqualTo(new TransactionViews.MonthOption("2026-11", "November 2026", false));
         assertThat(card.months().get(24).value()).isEqualTo("2024-12");
         assertThat(card.customDates()).isFalse();
-        assertThat(card.open()).isFalse();
         // The option the filter has posts nothing, the others post their month: a typed date is never undone by a select showing the old month.
         assertThat(card.months().get(0).posted()).isEmpty();
         assertThat(card.months().get(1).posted()).isEqualTo("2026-11");
@@ -311,44 +309,62 @@ class TransactionViewsTest {
     }
 
     @Test
-    void aWholeListedMonthIsSelectedAndKeepsMoreFiltersClosed() {
+    void aWholeListedMonthIsSelected() {
         TransactionViews.Card card = TransactionViews.card(dates("2026-10-01", "2026-10-31"), TODAY);
 
         assertThat(card.months()).filteredOn(TransactionViews.MonthOption::selected).extracting(TransactionViews.MonthOption::value).containsExactly("2026-10");
         assertThat(card.customDates()).isFalse();
-        assertThat(card.open()).isFalse();
     }
 
     @Test
-    void otherDatesSelectNoMonthAndOpenMoreFilters() {
+    void otherDatesSelectNoMonth() {
         for (TransactionViews.FilterForm form : List.of(dates("2026-11-03", "2026-11-20"), dates("2026-11-01", ""), dates("", "2026-11-30"),
                 dates("2020-01-01", "2020-01-31"), dates("2026-12-01", "2026-12-31"))) {
             TransactionViews.Card card = TransactionViews.card(form, TODAY);
             assertThat(card.customDates()).as(form.toString()).isTrue();
-            assertThat(card.open()).as(form.toString()).isTrue();
             assertThat(card.months()).as(form.toString()).noneMatch(TransactionViews.MonthOption::selected);
         }
     }
 
     @Test
-    void oneAccountStaysInTheSelectAndSeveralOpenMoreFilters() {
+    void oneAccountStaysInTheSelectAndSeveralAreSaid() {
         assertThat(TransactionViews.card(new TransactionViews.FilterForm("", "1", "", "", "", "", "", ""), TODAY).severalAccounts()).isFalse();
-        assertThat(TransactionViews.card(new TransactionViews.FilterForm("", "1", "", "", "", "", "", ""), TODAY).open()).isFalse();
         TransactionViews.Card several = TransactionViews.card(new TransactionViews.FilterForm("", "1,2", "", "", "", "", "", ""), TODAY);
         assertThat(several.severalAccounts()).isTrue();
-        assertThat(several.open()).isTrue();
+    }
+
+    private static List<String> without(TransactionViews.FilterForm form, TransactionSort sort, boolean choosing) {
+        List<TransactionViews.Chip> summary = TransactionViews.summary(TransactionViews.parse(form).filter(), "Everyday", "Groceries", "Pay");
+        return TransactionViews.applied(summary, form, sort, choosing).stream().map(TransactionViews.Applied::withoutHref).toList();
     }
 
     @Test
-    void everyOtherFieldOpensMoreFiltersAndTheSearchPhraseDoesNot() {
-        assertThat(TransactionViews.card(new TransactionViews.FilterForm("corner", "", "", "", "", "", "", ""), TODAY).open()).isFalse();
-        for (TransactionViews.FilterForm form : List.of(new TransactionViews.FilterForm("", "", "private", "", "", "", "", ""),
-                new TransactionViews.FilterForm("", "", "", "", "", "in", "", ""), new TransactionViews.FilterForm("", "", "", "", "", "", "5", ""),
-                new TransactionViews.FilterForm("", "", "", "", "", "", "", "50"), new TransactionViews.FilterForm("", "", "", "", "", "", "", "", "none"),
-                new TransactionViews.FilterForm("", "", "", "", "", "", "", "", "", "other"),
-                new TransactionViews.FilterForm("", "", "", "", "", "", "", "", "", "", "hint"))) {
-            assertThat(TransactionViews.card(form, TODAY).open()).as(form.toString()).isTrue();
+    void everyFilterInUseCanBeTakenOffAloneAndTheOthersStay() {
+        // Each form has the search and one more part: taking that part off leaves the search, whatever the part is.
+        for (TransactionViews.FilterForm form : List.of(new TransactionViews.FilterForm("corner", "1,2", "", "", "", "", "", ""),
+                new TransactionViews.FilterForm("corner", "", "private", "", "", "", "", ""), new TransactionViews.FilterForm("corner", "", "", "2026-11-03", "", "", "", ""),
+                new TransactionViews.FilterForm("corner", "", "", "", "2026-11-20", "", "", ""), new TransactionViews.FilterForm("corner", "", "", "", "", "in", "", ""),
+                new TransactionViews.FilterForm("corner", "", "", "", "", "out", "", ""), new TransactionViews.FilterForm("corner", "", "", "", "", "", "5", ""),
+                new TransactionViews.FilterForm("corner", "", "", "", "", "", "", "50"), new TransactionViews.FilterForm("corner", "", "", "", "", "", "", "", "12"),
+                new TransactionViews.FilterForm("corner", "", "", "", "", "", "", "", "none"), new TransactionViews.FilterForm("corner", "", "", "", "", "", "", "", "transfers"),
+                new TransactionViews.FilterForm("corner", "", "", "", "", "", "", "", "", "", "hint"))) {
+            assertThat(without(form, TransactionSort.DEFAULT, false)).as(form.toString()).hasSize(2).contains("/transactions?q=corner");
         }
+        assertThat(without(TransactionViews.FilterForm.EMPTY, TransactionSort.DEFAULT, false)).isEmpty();
+    }
+
+    @Test
+    void aWholeMonthIsOneFilterAndTheOrderAndTheModeStay() {
+        TransactionViews.FilterForm form = new TransactionViews.FilterForm("", "", "private", "2026-11-01", "2026-11-30", "", "", "", "12");
+        List<TransactionViews.Chip> summary = TransactionViews.summary(TransactionViews.parse(form).filter(), null, "Groceries");
+
+        assertThat(TransactionViews.applied(summary, form, TransactionSort.parse("amount", "asc"), true)).containsExactly(
+                new TransactionViews.Applied(new TransactionViews.Chip("transactions.filter.summary.scope.private", ""),
+                        "/transactions?from=2026-11-01&to=2026-11-30&category=12&sort=amount&order=asc&select=1"),
+                new TransactionViews.Applied(new TransactionViews.Chip("transactions.filter.summary.month", "November 2026"),
+                        "/transactions?scope=private&category=12&sort=amount&order=asc&select=1"),
+                new TransactionViews.Applied(new TransactionViews.Chip("transactions.filter.summary.category", "Groceries"),
+                        "/transactions?scope=private&from=2026-11-01&to=2026-11-30&sort=amount&order=asc&select=1"));
     }
 
     @Test

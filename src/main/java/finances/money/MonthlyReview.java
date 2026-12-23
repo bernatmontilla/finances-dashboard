@@ -6,6 +6,7 @@ import java.time.YearMonth;
 import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -55,6 +56,37 @@ public final class MonthlyReview {
     public record Line(Long categoryId, String name, boolean archived, long spentCents, OptionalLong averageCents, OptionalLong differenceCents) {
     }
 
+    /**
+     * The spending of one month, category by category: {@code lines} are the categories with spending or an average, largest first, then
+     * {@code noCategory}. {@code totalAverageCents} is the average of the months' totals, not the sum of the rounded lines; it and the
+     * difference are empty when there are no months to compare with.
+     */
+    public record Spending(int averageMonths, List<Line> lines, Line noCategory, long totalCents, OptionalLong totalAverageCents,
+            OptionalLong totalDifferenceCents) {
+
+        public boolean hasAverage() {
+            return averageMonths > 0;
+        }
+    }
+
+    /** The largest categories of a month and what the other ones add up to: {@code lines} and the rest, with "no category" apart from both. */
+    public record Largest(List<Line> lines, int otherCount, long otherCents) {
+    }
+
+    /** What one counterparty was paid: {@code name} is empty for the payments without one. */
+    public record PayeeFacts(String name, Map<YearMonth, Long> spentByMonth) {
+    }
+
+    /** One counterparty in one month, compared like a {@link Line}. */
+    public record PayeeLine(String name, long spentCents, OptionalLong averageCents, OptionalLong differenceCents) {
+    }
+
+    /** The most counterparties named behind one change. */
+    public static final int MAX_BEHIND = 3;
+
+    /** The day that takes in every day of any month. */
+    public static final int WHOLE_MONTH = 31;
+
     /** A category that changed against its average; the sign of {@code differenceCents} says above (positive) or below. */
     public record Change(long categoryId, String name, long differenceCents) {
 
@@ -83,7 +115,8 @@ public final class MonthlyReview {
      * an average, then {@code noCategory}; {@code totalSpentCents} is the sum of all lines. {@code savingsPercent} is empty without income.
      */
     public record Result(YearMonth month, int averageMonths, List<Line> lines, Line noCategory, long totalSpentCents, List<Change> changes,
-            long incomeCents, long savingsCents, OptionalLong savingsPercent, List<Gap> gaps) {
+            long incomeCents, long savingsCents, OptionalLong savingsPercent, List<Gap> gaps, OptionalLong totalAverageCents,
+            OptionalLong totalDifferenceCents) {
 
         public boolean hasAverage() {
             return averageMonths > 0;
@@ -100,20 +133,19 @@ public final class MonthlyReview {
     }
 
     public static Result review(Facts facts) {
+        return review(facts, false);
+    }
+
+    /**
+     * The review of a month; {@code soFar} for the month that is still running. Its data cannot reach the end of the month yet, so a latest
+     * delivery before that end is no reason to call it incomplete; the other two reasons are.
+     */
+    public static Result review(Facts facts, boolean soFar) {
         YearMonth month = facts.month();
-        int n = averageMonths(month, facts.historyStart());
-        List<Line> lines = new ArrayList<>();
+        Spending spending = spending(month, facts.historyStart(), facts.categories(), facts.noCategory());
         List<Change> candidates = new ArrayList<>();
-        for (CategoryFacts category : facts.categories()) {
-            Line line = line(category, month, n);
-            if (line.spentCents() != 0 || line.averageCents().orElse(0) != 0) {
-                lines.add(line);
-            }
-        }
-        lines.sort(Comparator.comparingLong(Line::spentCents).reversed().thenComparing(line -> line.name().toLowerCase(Locale.ROOT))
-                .thenComparing(Line::name).thenComparingLong(Line::categoryId));
-        for (Line line : lines) {
-            if (n >= 1 && line.differenceCents().orElse(0) != 0) {
+        for (Line line : spending.lines()) {
+            if (spending.hasAverage() && line.differenceCents().orElse(0) != 0) {
                 candidates.add(new Change(line.categoryId(), line.name(), line.differenceCents().getAsLong()));
             }
         }
@@ -121,16 +153,77 @@ public final class MonthlyReview {
                 .thenComparing(change -> change.name().toLowerCase(Locale.ROOT)).thenComparing(Change::name)
                 .thenComparingLong(Change::categoryId));
         List<Change> changes = List.copyOf(candidates.subList(0, Math.min(MAX_CHANGES, candidates.size())));
-        Line noCategory = line(facts.noCategory(), month, n);
-        long total = noCategory.spentCents();
-        for (Line line : lines) {
-            total = Math.addExact(total, line.spentCents());
-        }
+        long total = spending.totalCents();
         long savings = Math.subtractExact(facts.incomeCents(), total);
         OptionalLong percent = facts.incomeCents() > 0 ? OptionalLong.of(Math.multiplyExact(savings, 100L) / facts.incomeCents())
                 : OptionalLong.empty();
-        return new Result(month, n, List.copyOf(lines), noCategory, total, changes, facts.incomeCents(), savings, percent,
-                gaps(month, month, facts.accounts(), facts.zone()));
+        List<Gap> gaps = gaps(month, month, facts.accounts(), facts.zone()).stream()
+                .filter(gap -> !soFar || gap.why() != Why.DELIVERED_BEFORE_END).toList();
+        return new Result(month, spending.averageMonths(), spending.lines(), spending.noCategory(), total, changes, facts.incomeCents(), savings,
+                percent, gaps, spending.totalAverageCents(), spending.totalDifferenceCents());
+    }
+
+    /** The spending of {@code month} per category against the months before it, largest first. */
+    public static Spending spending(YearMonth month, Optional<YearMonth> historyStart, List<CategoryFacts> categories, CategoryFacts none) {
+        int n = averageMonths(month, historyStart);
+        List<Line> lines = new ArrayList<>();
+        Map<YearMonth, Long> totals = new HashMap<>();
+        none.spentByMonth().forEach((of, cents) -> totals.merge(of, cents, Math::addExact));
+        for (CategoryFacts category : categories) {
+            category.spentByMonth().forEach((of, cents) -> totals.merge(of, cents, Math::addExact));
+            Line line = line(category, month, n);
+            if (line.spentCents() != 0 || line.averageCents().orElse(0) != 0) {
+                lines.add(line);
+            }
+        }
+        lines.sort(Comparator.comparingLong(Line::spentCents).reversed().thenComparing(line -> line.name().toLowerCase(Locale.ROOT))
+                .thenComparing(Line::name).thenComparingLong(Line::categoryId));
+        Line total = line(new CategoryFacts(null, "", false, totals), month, n);
+        return new Spending(n, List.copyOf(lines), line(none, month, n), total.spentCents(), total.averageCents(), total.differenceCents());
+    }
+
+    /** The {@code most} largest categories with money spent in them (one more when it is the only other one), and how many others there are with what they add up to. */
+    public static Largest largest(Spending spending, int most) {
+        List<Line> spent = spending.lines().stream().filter(line -> line.spentCents() != 0).toList();
+        // A single other category is named: "1 other category" would take the same line and say less.
+        int count = spent.size() == most + 1 ? most + 1 : most;
+        List<Line> shown = spent.stream().filter(line -> line.spentCents() > 0).limit(count).toList();
+        List<Line> others = spending.lines().stream().filter(line -> line.spentCents() != 0 && !shown.contains(line)).toList();
+        return new Largest(shown, others.size(), others.stream().mapToLong(Line::spentCents).reduce(0L, Math::addExact));
+    }
+
+    /**
+     * The last day of the month that counts in the months {@code month} is compared with: the day of today for the running month, so that a
+     * month that is not over is compared with the same part of the others, and {@link #WHOLE_MONTH} for a finished one. The last day of a
+     * month is a whole month, whatever its number.
+     */
+    public static int comparedThrough(YearMonth month, LocalDate today) {
+        boolean running = YearMonth.from(today).equals(month) && today.getDayOfMonth() < month.lengthOfMonth();
+        return running ? today.getDayOfMonth() : WHOLE_MONTH;
+    }
+
+    /** The counterparties of a month against their own average of the {@code n} months before, the largest amount first. */
+    public static List<PayeeLine> payees(List<PayeeFacts> payees, YearMonth month, int n) {
+        List<PayeeLine> lines = new ArrayList<>();
+        for (PayeeFacts payee : payees) {
+            Line line = line(new CategoryFacts(null, payee.name(), false, payee.spentByMonth()), month, n);
+            lines.add(new PayeeLine(payee.name(), line.spentCents(), line.averageCents(), line.differenceCents()));
+        }
+        lines.sort(Comparator.comparingLong(PayeeLine::spentCents).reversed().thenComparing(line -> line.name().toLowerCase(Locale.ROOT))
+                .thenComparing(PayeeLine::name));
+        return List.copyOf(lines);
+    }
+
+    /**
+     * The counterparties behind a change, the one that did most first: those that moved the same way as the change, each by at least a tenth
+     * of it, {@value #MAX_BEHIND} at most. Empty when many small ones did it together.
+     */
+    public static List<PayeeLine> behind(long changeCents, List<PayeeLine> payees) {
+        return payees.stream().filter(payee -> Long.signum(payee.differenceCents().orElse(0)) == Long.signum(changeCents) && changeCents != 0)
+                .filter(payee -> Math.multiplyExact(Math.abs(payee.differenceCents().getAsLong()), 10L) >= Math.abs(changeCents))
+                .sorted(Comparator.comparingLong((PayeeLine payee) -> Math.abs(payee.differenceCents().getAsLong())).reversed()
+                        .thenComparing(PayeeLine::name))
+                .limit(MAX_BEHIND).toList();
     }
 
     /**

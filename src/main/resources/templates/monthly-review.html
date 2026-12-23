@@ -18,39 +18,25 @@
     <th:block th:if="${view != null}">
       <p class="month-nav actions">
         <a th:href="@{/monthly-review(month=${view.nav.previous})}" rel="prev" th:text="#{monthlyReview.previous(${view.nav.previousText})}"></a>
-        <strong th:text="#{monthlyReview.month(${view.nav.monthText})}"></strong>
+        <strong th:text="${view.soFar} ? #{monthlyReview.monthSoFar(${view.nav.monthText})} : #{monthlyReview.month(${view.nav.monthText})}"></strong>
         <a th:if="${view.nav.hasNext()}" th:href="@{/monthly-review(month=${view.nav.next})}" rel="next" th:text="#{monthlyReview.next(${view.nav.nextText})}"></a>
-        <a th:if="${view.nav.showsLast}" th:href="@{/monthly-review}" th:text="#{monthlyReview.last}"></a>
+        <a th:if="${view.nav.showsCurrent}" th:href="@{/monthly-review}" th:text="#{monthlyReview.current}"></a>
         <a th:href="@{/yearly-review(year=${view.nav.year})}" th:text="#{monthlyReview.yearLink(${view.nav.year})}"></a>
       </p>
 
-      <section id="summary" class="review-figures">
+      <!-- Three answers first (docs/decisions/spending-this-month.md): how much, where it went, what changed and at which shop. The rest is one fold. -->
+      <section id="summary" class="card review-figure">
         <h2 class="visually-hidden" th:text="#{monthlyReview.summary}"></h2>
-        <div class="card review-figure">
-          <strong class="review-number amount incoming" th:text="#{monthlyReview.savings.income(${view.savings.income})}"></strong>
-          <span class="pending" th:if="${view.incomplete}" th:text="#{monthlyReview.incomplete.mark}"></span>
-        </div>
-        <div class="card review-figure">
-          <strong class="review-number amount" th:text="#{monthlyReview.savings.spending(${view.savings.spending})}"></strong>
-          <span class="pending" th:if="${view.incomplete}" th:text="#{monthlyReview.incomplete.mark}"></span>
-        </div>
-        <div id="savings" class="card review-figure" th:classappend="${view.savings.negative} ? 'negative'">
-          <strong class="review-number amount" th:text="#{monthlyReview.savings.amount(${view.savings.amount})}"></strong>
-          <span class="pending" th:if="${view.incomplete}" th:text="#{monthlyReview.incomplete.mark}"></span>
-          <span class="review-detail amount" th:if="${view.savings.hasPercent()}" th:text="#{monthlyReview.savings.rate(${view.savings.percent})}"></span>
-          <span class="review-detail" th:unless="${view.savings.hasPercent()}" th:text="#{monthlyReview.savings.rate.label}"></span>
-          <span class="review-detail" th:if="${view.savings.hasPercent()}" th:text="#{monthlyReview.savings.percent(${view.savings.percent})}"></span>
-          <span class="review-detail" th:unless="${view.savings.hasPercent()}" th:text="#{monthlyReview.savings.noIncome}"></span>
-        </div>
+        <strong class="review-number amount" th:text="${view.soFar} ? #{monthlyReview.spendingSoFar(${view.savings.spending})} : #{monthlyReview.savings.spending(${view.savings.spending})}"></strong>
+        <th:block th:replace="~{fragments :: usual(${view.spending.usual}, ${view.spending.through}, ${view.spending.averageMonths})}"></th:block>
       </section>
 
       <th:block th:if="${view.hasBasis()}"><div th:replace="~{fragments :: budgetBasis(${view.basis})}"></div></th:block>
 
       <section id="incomplete" th:if="${view.incomplete}" class="notice warning">
-        <h2 th:text="#{monthlyReview.incomplete.title}"></h2>
-        <p th:text="#{monthlyReview.incomplete.intro}"></p>
         <details class="details">
-          <summary th:text="#{gaps.which}"></summary>
+          <summary th:text="#{monthlyReview.incomplete.title}"></summary>
+          <p th:text="#{monthlyReview.incomplete.intro}"></p>
           <ul>
             <li th:each="gap : ${view.gaps}">
               <span th:if="${gap.hasDate()}" th:text="#{${gap.key}(${gap.account}, ${gap.date})}"></span>
@@ -61,25 +47,23 @@
         </details>
       </section>
 
-      <div class="cards review-cards">
+      <div class="cards review-answers">
       <section id="spending" class="card">
         <h2 th:text="#{monthlyReview.spending}"></h2>
-        <span class="pending" th:if="${view.incomplete}" th:text="#{monthlyReview.incomplete.mark}"></span>
-        <p class="muted" th:if="${view.spending.hasAverage()}" th:text="#{${view.spending.averageOfKey()}(${view.spending.averageMonths})}"></p>
-        <p class="muted" th:unless="${view.spending.hasAverage()}" th:text="#{monthlyReview.average.none}"></p>
         <ul class="list rows spending-lines review-bars">
-          <li th:each="line : ${view.spending.lines}" th:class="${line.colourClass}">
+          <li th:each="line : ${view.spending.lines}" th:class="${line.colourClass}"
+              th:with="averageText=${!line.hasAverage() ? '' : (view.spending.hasThrough() ? #messages.msg('monthlyReview.average.through', view.spending.through, line.average) : #messages.msg(view.spending.averageKey(), view.spending.averageMonths, line.average))}">
             <a class="row-name" th:href="${line.href}" th:text="${line.name}"></a>
             <span class="row-amount"><strong class="amount" th:text="#{monthlyReview.spending.spent(${line.spent})}"></strong></span>
             <span class="row-detail">
               <span th:if="${line.archived}" class="pending" th:text="#{monthlyReview.archived}"></span>
               <th:block th:if="${line.hasAverage()}">
-                <span th:text="#{${view.spending.averageKey()}(${view.spending.averageMonths}, ${line.average})}"></span>
+                <span th:text="${averageText}"></span>
                 <span th:text="#{${line.differenceKey()}(${line.difference})}"></span>
               </th:block>
             </span>
             <svg class="review-bar" viewBox="0 0 100 4" preserveAspectRatio="none" aria-hidden="true" focusable="false">
-              <title th:if="${line.hasAverage()}" th:text="#{monthlyReview.bar.title(#{monthlyReview.spending.spent(${line.spent})}, #{${view.spending.averageKey()}(${view.spending.averageMonths}, ${line.average})})}"></title>
+              <title th:if="${line.hasAverage()}" th:text="#{monthlyReview.bar.title(#{monthlyReview.spending.spent(${line.spent})}, ${averageText})}"></title>
               <title th:unless="${line.hasAverage()}" th:text="#{monthlyReview.spending.spent(${line.spent})}"></title>
               <rect class="track" x="0" y="0" width="100%" height="4"></rect>
               <rect class="fill" th:if="${line.hasBar()}" x="0" y="0" height="4" th:attr="width=|${line.bar}%|"></rect>
@@ -101,17 +85,18 @@
               </ul>
             </details>
           </li>
-          <li id="spending-no-category" class="no-category">
+          <li id="spending-no-category" class="no-category"
+              th:with="averageText=${!view.spending.noCategory.hasAverage() ? '' : (view.spending.hasThrough() ? #messages.msg('monthlyReview.average.through', view.spending.through, view.spending.noCategory.average) : #messages.msg(view.spending.averageKey(), view.spending.averageMonths, view.spending.noCategory.average))}">
             <a class="row-name" th:href="${view.spending.noCategory.href}" th:text="#{monthlyReview.noCategory}"></a>
             <span class="row-amount"><strong class="amount" th:text="#{monthlyReview.spending.spent(${view.spending.noCategory.spent})}"></strong></span>
             <span class="row-detail">
               <th:block th:if="${view.spending.noCategory.hasAverage()}">
-                <span th:text="#{${view.spending.averageKey()}(${view.spending.averageMonths}, ${view.spending.noCategory.average})}"></span>
+                <span th:text="${averageText}"></span>
                 <span th:text="#{${view.spending.noCategory.differenceKey()}(${view.spending.noCategory.difference})}"></span>
               </th:block>
             </span>
             <svg class="review-bar" viewBox="0 0 100 4" preserveAspectRatio="none" aria-hidden="true" focusable="false">
-              <title th:if="${view.spending.noCategory.hasAverage()}" th:text="#{monthlyReview.bar.title(#{monthlyReview.spending.spent(${view.spending.noCategory.spent})}, #{${view.spending.averageKey()}(${view.spending.averageMonths}, ${view.spending.noCategory.average})})}"></title>
+              <title th:if="${view.spending.noCategory.hasAverage()}" th:text="#{monthlyReview.bar.title(#{monthlyReview.spending.spent(${view.spending.noCategory.spent})}, ${averageText})}"></title>
               <title th:unless="${view.spending.noCategory.hasAverage()}" th:text="#{monthlyReview.spending.spent(${view.spending.noCategory.spent})}"></title>
               <rect class="track" x="0" y="0" width="100%" height="4"></rect>
               <rect class="fill" th:if="${view.spending.noCategory.hasBar()}" x="0" y="0" height="4" th:attr="width=|${view.spending.noCategory.bar}%|"></rect>
@@ -136,7 +121,6 @@
           <li id="spending-total">
             <strong class="row-name" th:text="#{monthlyReview.spending.total}"></strong>
             <span class="row-amount"><strong class="amount" th:text="${view.spending.total}"></strong></span>
-            <span class="row-detail"><span class="pending" th:if="${view.incomplete}" th:text="#{monthlyReview.incomplete.mark}"></span></span>
           </li>
         </ul>
         <details class="details">
@@ -150,11 +134,34 @@
           <h2 th:text="#{monthlyReview.changes}"></h2>
           <p th:unless="${view.hasAverage}" th:text="#{monthlyReview.changes.noAverage}"></p>
           <p th:if="${view.hasAverage and !view.hasChanges()}" th:text="#{monthlyReview.changes.none}"></p>
-          <ul th:if="${view.hasChanges()}">
-            <li th:each="change : ${view.changes}" th:text="#{${change.key}(${change.name}, ${change.amount})}"></li>
+          <ul class="list changes" th:if="${view.hasChanges()}">
+            <li th:each="change : ${view.changes}">
+              <a th:href="${change.href}" th:text="#{${change.key}(${change.name}, ${change.amount})}"></a>
+              <th:block th:if="${!change.behind.empty}"><ul th:replace="~{fragments :: behind(${change.behind})}"></ul></th:block>
+            </li>
           </ul>
       </section>
 
+      </div>
+
+      <details class="details review-more">
+        <summary th:text="${view.soFar} ? #{monthlyReview.more.soFar} : #{monthlyReview.more}"></summary>
+        <!-- What was saved can only be told when the month is over: the pay may still be to come. -->
+        <th:block th:unless="${view.soFar}">
+            <div class="review-figures">
+              <div class="card review-figure">
+                <strong class="review-number amount incoming" th:text="#{monthlyReview.savings.income(${view.savings.income})}"></strong>
+              </div>
+              <div id="savings" class="card review-figure" th:classappend="${view.savings.negative} ? 'negative'">
+                <strong class="review-number amount" th:text="#{monthlyReview.savings.amount(${view.savings.amount})}"></strong>
+                <span class="review-detail amount" th:if="${view.savings.hasPercent()}" th:text="#{monthlyReview.savings.rate(${view.savings.percent})}"></span>
+                <span class="review-detail" th:unless="${view.savings.hasPercent()}" th:text="#{monthlyReview.savings.rate.label}"></span>
+                <span class="review-detail" th:if="${view.savings.hasPercent()}" th:text="#{monthlyReview.savings.percent(${view.savings.percent})}"></span>
+                <span class="review-detail" th:unless="${view.savings.hasPercent()}" th:text="#{monthlyReview.savings.noIncome}"></span>
+              </div>
+            </div>
+        </th:block>
+        <div class="cards review-cards">
         <section id="todo" class="card">
           <h2 th:text="#{monthlyReview.todo}"></h2>
           <p th:if="${view.todo.inbox == 0 and view.todo.otherIncome == 0 and fixedCosts.unmatched() == 0}" th:text="#{monthlyReview.todo.nothing}"></p>
@@ -177,7 +184,6 @@
 
       <section id="income" class="card">
         <h2 th:text="#{monthlyReview.income}"></h2>
-        <span class="pending" th:if="${view.incomplete}" th:text="#{monthlyReview.incomplete.mark}"></span>
         <p th:unless="${view.income.hasSources()}" th:text="#{monthlyReview.income.none}"></p>
         <dl class="fields">
           <dt th:text="#{monthlyReview.income.totalExpected}"></dt>
@@ -188,7 +194,7 @@
           <dd><span class="amount" th:text="${view.income.other}"></span>
             <a th:if="${view.income.hasOtherHref()}" th:href="${view.income.otherHref}" th:text="#{yearlyReview.income.payments}"></a></dd>
           <dt th:text="#{monthlyReview.income.total}"></dt>
-          <dd class="amount"><strong th:text="${view.income.all}"></strong> <span class="pending" th:if="${view.incomplete}" th:text="#{monthlyReview.incomplete.mark}"></span></dd>
+          <dd class="amount"><strong th:text="${view.income.all}"></strong></dd>
         </dl>
         <p><a th:href="${view.income.href}" th:text="#{monthlyReview.income.transactions}"></a></p>
         <div th:replace="~{fragments :: fold(null, ~{::#income-details})}"></div>
@@ -276,7 +282,7 @@
         </ul>
       </section>
 
-      <section id="fixed-costs" class="card">
+      <section id="fixed-costs" class="card" th:unless="${view.soFar}">
         <h2 th:text="#{monthlyReview.fixed}"></h2>
         <p th:unless="${fixedCosts.covered}" class="muted" th:text="#{monthlyReview.fixed.notCovered}"></p>
         <p th:if="${fixedCosts.covered and !fixedCosts.hasAny()}" th:text="#{monthlyReview.fixed.none}"></p>
@@ -352,7 +358,7 @@
         <p><a th:href="@{/fixed-costs}" th:text="#{monthlyReview.fixed.manage}"></a></p>
       </section>
 
-      <section id="reservations" class="card">
+      <section id="reservations" class="card" th:unless="${view.soFar}">
         <h2 th:text="#{monthlyReview.reservations}"></h2>
         <p th:unless="${reservations.hasAny()}" th:text="#{monthlyReview.reservations.none}"></p>
         <th:block th:if="${reservations.hasOpen()}">
@@ -420,7 +426,8 @@
         </details>
         <p><a th:href="@{/goals}" th:text="#{wealth.goals.manage}"></a></p>
       </section>
-      </div>
+        </div>
+      </details>
     </th:block>
 
     <details class="details review-intro">

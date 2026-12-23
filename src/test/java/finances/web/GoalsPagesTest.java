@@ -298,6 +298,8 @@ class GoalsPagesTest {
         post("/goals", goal(savings, "New bike", "1000.00", today().plusMonths(7).toString(), "500.00"));
         post("/goals", goal(savings, "Holiday", "1200.00", "", "600.00"));
         accounts.addBalance(savings.id(), Money.parse("100.00"), today()); // the goals are under water as well
+        // The menu does change with the first goal (issue #846); with every page in it, what is left to compare is the figures.
+        jdbc.sql("update appearance set menu_pages = 'all'").update();
         String withGoals = get("/").body();
         String forecastWithGoals = get("/forecast").body();
         assertThat(get("/goals").body()).contains("Under water");
@@ -306,6 +308,7 @@ class GoalsPagesTest {
 
         assertThat(get("/").body()).isEqualTo(withGoals);
         assertThat(get("/forecast").body()).isEqualTo(forecastWithGoals);
+        jdbc.sql("update appearance set menu_pages = 'used'").update();
     }
 
     @Test

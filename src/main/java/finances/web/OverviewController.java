@@ -203,6 +203,10 @@ class OverviewController {
         if (stalePrivateExpenses != null) {
             entries.add(TodayViews.privateExpensesStale(stalePrivateExpenses));
         }
+        AccountViews.StaleView staleBusinessFixedCosts = BusinessFixedCostsViews.stale(businessFixedCosts);
+        if (staleBusinessFixedCosts != null) {
+            entries.add(TodayViews.businessFixedCostsStale(staleBusinessFixedCosts));
+        }
         // The lowest expected balance of the forecast (issue #122), only when it is below zero or the threshold: an estimate with its age.
         ForecastService.Estimate estimate = forecast.estimate(both);
         if (forecast.warns(estimate)) {

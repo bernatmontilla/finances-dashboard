@@ -405,7 +405,8 @@ class BudgetPagesTest {
     }
 
     @Test
-    void theNavigationLinksToTheBudgetsPageOnEveryPage() throws Exception {
+    void theNavigationLinksToTheBudgetsPageOnEveryPageOnceThereIsABudget() throws Exception {
+        post("/budgets", Map.of("category", Long.toString(category("Groceries")), "amount", "400.00"));
         for (String path : new String[] {"/", "/accounts", "/categories", "/income", "/budgets"}) {
             assertThat(get(path).body()).as(path).contains("href=\"/budgets\"");
         }

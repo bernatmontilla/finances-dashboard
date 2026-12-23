@@ -21,7 +21,8 @@ final class TodayViews {
     static final int FEW_ACCOUNTS = 3;
 
     /** The kinds that make figures out of date: the banner says each one once, with its fix; they are no card and no link. */
-    private static final Set<Kind> CAUSES = EnumSet.of(Kind.CONSENT_EXPIRED, Kind.ACCOUNTS_STALE, Kind.AFTER_TAX_STALE, Kind.PRIVATE_EXPENSES_STALE);
+    private static final Set<Kind> CAUSES = EnumSet.of(Kind.CONSENT_EXPIRED, Kind.ACCOUNTS_STALE, Kind.AFTER_TAX_STALE, Kind.PRIVATE_EXPENSES_STALE,
+            Kind.BUSINESS_FIXED_COSTS_STALE);
 
     private TodayViews() {
     }
@@ -156,6 +157,12 @@ final class TodayViews {
     static Entry privateExpensesStale(AccountViews.StaleView stale) {
         return new Entry(new Need(Kind.PRIVATE_EXPENSES_STALE, 0, null), new Item("stale-private-expenses", Kind.PRIVATE_EXPENSES_STALE, true,
                 "overview.staleSource.privateExpenses", null, null, null, null, null, null, null, 0, "/settings/sources#private-expenses",
+                "overview.staleSource.link", null, null, null, stale, null));
+    }
+
+    static Entry businessFixedCostsStale(AccountViews.StaleView stale) {
+        return new Entry(new Need(Kind.BUSINESS_FIXED_COSTS_STALE, 0, null), new Item("stale-business-fixed-costs", Kind.BUSINESS_FIXED_COSTS_STALE, true,
+                "overview.staleSource.businessFixedCosts", null, null, null, null, null, null, null, 0, "/settings/sources#business-fixed-costs",
                 "overview.staleSource.link", null, null, null, stale, null));
     }
 

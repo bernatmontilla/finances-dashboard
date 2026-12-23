@@ -199,6 +199,8 @@ class BusinessFixedCostsPagesTest {
             assertThat(page).as(path).contains(StaleSign.SIGN).contains("the source could not be used: the source answered with a status other than 200")
                     .contains("Office rent");
         }
+        assertThat(get("/").body()).as("Today names the cause once, with where to fix it").containsOnlyOnce("id=\"stale-business-fixed-costs\"")
+                .containsOnlyOnce("The business fixed-costs source is out of date.").contains("href=\"/settings/sources#business-fixed-costs\"");
     }
 
     @Test

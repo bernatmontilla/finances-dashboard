@@ -33,6 +33,7 @@ public final class Needs {
         ACCOUNTS_STALE(true),
         AFTER_TAX_STALE(false),
         PRIVATE_EXPENSES_STALE(false),
+        BUSINESS_FIXED_COSTS_STALE(false),
         FORECAST_BELOW_ZERO(false),
         FORECAST_BELOW_THRESHOLD(false),
         CONSENT_ENDS(false),

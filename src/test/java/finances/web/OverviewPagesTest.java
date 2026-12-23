@@ -112,6 +112,7 @@ class OverviewPagesTest {
 
     @BeforeEach
     void emptyDatabase() {
+        jdbc.sql("update appearance set menu_pages = 'all'").update(); // every page has its link and its line on Today (issue #846)
         jdbc.sql("update review_inbox_start set start_date = '2000-01-01' where id = 1").update(); // fixed past booking dates (issue #309)
         for (String table : new String[] {"after_tax_reserved", "after_tax_value", "after_tax_fetch", "transfer_choice", "fixed_cost_proposal", "fixed_cost_rejection", "savings_goal", "fixed_cost_paid",
                 "fixed_cost_unpaid", "fixed_cost_skipped", "fixed_cost_match", "fixed_cost_price_kept", "fixed_cost", "reservation", "budget",
@@ -198,7 +199,7 @@ class OverviewPagesTest {
                 .contains(">Budgets</h2>").contains(">Accounts</h2>").doesNotContain("id=\"reserved-card\"").doesNotContain("id=\"wealth-card\"");
         assertThat(count(page, "<h1")).isEqualTo(1);
         assertThat(headlineMain(page)).contains("Not shown: there is no private current account yet.").doesNotContain("headline-number");
-        assertThat(card(page, "needs-you")).contains("Nothing needs you").doesNotContain("id=\"review-inbox\"").doesNotContain("id=\"attention\"")
+        assertThat(card(page, "needs-you")).contains("Nothing needs you").doesNotContain("id=\"review-inbox\"")
                 .doesNotContain("id=\"forecast-warning\"").doesNotContain("id=\"transfer-proposals\"").doesNotContain("id=\"fixed-cost-flags\"")
                 .doesNotContain("need-card");
         assertThat(card(page, "still-to-come")).contains("No fixed costs are left for this month.").contains("href=\"/fixed-costs\"");
@@ -626,7 +627,7 @@ class OverviewPagesTest {
 
         String page = overview();
 
-        assertThat(card(page, "needs-you")).as("the archived account is not a need: accounts in use only").doesNotContain("id=\"attention\"");
+        assertThat(page).as("the archived account is no cause: accounts in use only").doesNotContain("id=\"attention\"");
         String group = card(page, "still-to-come");
         assertThat(group.substring(group.indexOf("id=\"fixed-costs-private\""))).contains("class=\"stale\"").contains("<summary>" + StaleSign.SIGN + ": ")
                 .containsPattern("title=\"[^\"]*\\d+ days");

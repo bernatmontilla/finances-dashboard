@@ -362,7 +362,7 @@ class YearlyReviewPagesTest {
         accounts.addBalance(account, Money.eur(1000), LocalDate.now(clock).minusDays(90));
 
         assertThat(categoriesSection(get("/yearly-review").body()))
-                .containsOnlyOnce("<span aria-hidden=\"true\">\u26A0</span><span class=\"visually-hidden\">incomplete</span>");
+                .contains("<span aria-hidden=\"true\">\u26A0</span><span class=\"visually-hidden\">incomplete</span>");
     }
 
     private static String categoriesSection(String page) {

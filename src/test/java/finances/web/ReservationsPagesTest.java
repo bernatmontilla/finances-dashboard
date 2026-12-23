@@ -103,6 +103,7 @@ class ReservationsPagesTest {
 
     @BeforeEach
     void emptyDatabase() {
+        jdbc.sql("update appearance set menu_pages = 'all'").update(); // every page has its link and its line on Today (issue #846)
         for (String table : new String[] {"reservation", "after_tax_reserved", "after_tax_value", "after_tax_fetch", "sync_run",
                 "bank_account", "bank_consent", "transactions", "balance", "account"}) {
             jdbc.sql("delete from " + table).update();

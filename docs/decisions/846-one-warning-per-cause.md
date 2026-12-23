@@ -4,12 +4,12 @@
 is read nowhere.
 
 **On the figure: the sign only.** `fragments :: sign(wordsKey)` shows ⚠ and keeps the words for a screen reader. Every mark uses it: the `stale` fragment, the
-marks of the headline block and the figures beside it, runway, forecast and wealth, and the yearly review with the word "incomplete". The mark still opens
-its reason, so hard rule 9 holds: a figure that is out of date is still marked where it stands, with its age beside it, and never by colour alone.
+marks of the headline block and the figures beside it, runway, forecast and wealth, and the yearly review with the word "incomplete". A mark that opened
+its reason still does; the plain ones (the headline block and the yearly review) have their cause in the box on the same page. Hard rule 9 holds: a figure that is out of date is still marked where it stands, with its age beside it, and never by colour alone.
 
-**On Today: each cause once, with its fix.** The section `#out-of-date` stands under the number, before what else waits. It holds four kinds of
-`Needs.Kind`: an ended consent (*Renew*), accounts that were not updated, the after-tax source and the private-expenses source. They were need cards; now they
-are no card and no link, and they are not in the count of "things need you". The order is still the one of `Needs`.
+**On Today: each cause once, with its fix.** The section `#out-of-date` stands under the number, before what else waits. It holds five kinds of
+`Needs.Kind`: an ended consent (*Renew*), accounts that were not updated, and the after-tax, private-expenses and business fixed-costs sources. The first four
+were need cards and the last was named nowhere on *Today*; now they are no card and no link, and they are not in the count of "things need you". The order is still the one of `Needs`.
 
 - An account that is out of date because its consent ended is listed under that consent only. Before, it was in the list of accounts too, which made one
   cause look like two.

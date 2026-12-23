@@ -65,7 +65,7 @@ final class SetupViews {
             }
             case BUSINESS_CARD -> new Row("business-card", state, item.count(), "setup.businessCard." + state, "/settings/sources#private-expenses",
                     "setup.businessCard.button", first);
-            case OWN_IBANS -> new Row("own-ibans", state, item.count(), item.state() == State.DONE ? "setup.ownIbans.done" : "setup.ownIbans.text",
+            case OWN_IBANS -> new Row("own-ibans", state, item.count(), item.state() == State.OPTIONAL ? "setup.ownIbans.text" : "setup.ownIbans." + state,
                     item.state() == State.LATER ? null : "/transfers/own-ibans", "setup.ownIbans.button", first);
             case CATEGORIES -> new Row("categories", state, item.count(), "setup.categories." + state,
                     item.state() == State.LATER ? null : "/history-cleanup?sort=amount", "setup.categories.button", first);

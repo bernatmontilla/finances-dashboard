@@ -31,7 +31,7 @@ class SetupController {
     @PostMapping("/setup/hide")
     String hide() {
         list.hide();
-        return "redirect:/";
+        return "redirect:/?setupList=hidden";
     }
 
     @PostMapping("/setup/show")

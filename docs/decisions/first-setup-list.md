@@ -8,7 +8,7 @@ business card that never arrive, are spending the owner does not see and is not 
   IBANs that are no account here, the categories of older payments (largest shops first), the fixed costs. Nothing has to be ticked.
 - **Where.** On *Today* under the headline while a step asks for something, and always on `/setup` (linked from *Bank and sources*). Without
   any account Today shows every step, in place of *Needs you*, whose empty sentence would contradict it; once there is an account it shows only the
-  steps that are left, so it stays short on a phone.
+  steps that are left, after what needs the owner, so it stays short on a phone and out of the way of what is urgent.
 - **It ends by itself.** The categories count as checked when four in five older transactions have been handled (the
   last ones are one-off payees), and one confirmed fixed cost is enough: a later proposal is a card of *Needs you*. Own IBANs are
   *If you have any*: only the owner knows, so that step never keeps the list open.

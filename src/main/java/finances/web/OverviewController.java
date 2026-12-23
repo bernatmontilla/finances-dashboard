@@ -116,7 +116,8 @@ class OverviewController {
 
     @GetMapping("/")
     String overview(@RequestParam(required = false) String sync, @RequestParam(defaultValue = "0") int ok,
-            @RequestParam(defaultValue = "0") int failed, @RequestParam(required = false) String scope, Model model) {
+            @RequestParam(defaultValue = "0") int failed, @RequestParam(required = false) String scope,
+            @RequestParam(required = false) String setupList, Model model) {
         // "Sync now" is offered when a bank is linked and the application is set up.
         model.addAttribute("canSync", bank.applicationConfigured() && !bank.consents().isEmpty());
         String key = sync == null ? null : switch (sync) {
@@ -149,7 +150,8 @@ class OverviewController {
         model.addAttribute("spent", SpendingViews.card(reviews.soFar(staleOfSpending), accounts.zone(), accounts.today(), staleOfSpending));
         model.addAttribute("today", needs(active, stale, both, banks));
         // The first setup list: the steps that are left, until all are done or the owner hides it. A hidden list is not worked out.
-        boolean setupHidden = setupList.hiddenAt().isPresent();
+        boolean setupHidden = this.setupList.hiddenAt().isPresent();
+        model.addAttribute("setupHiddenNow", setupHidden && "hidden".equals(setupList));
         model.addAttribute("setup", setupHidden ? null : SetupViews.today(setup.steps(), false, SetupController.bankReady(bank)));
         model.addAttribute("reservationGroups", reservationGroups());
         model.addAttribute("fixedCostsComing", fixedCostsComing);

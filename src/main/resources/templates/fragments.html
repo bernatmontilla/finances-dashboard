@@ -511,8 +511,13 @@
     The steps of the first setup (docs/decisions/first-setup-list.md), on Today and on /setup: what each is for, its state in a word and one link. The first
     step that asks for something has the filled button where every step is shown (beside the cards of Needs you theirs is the filled one); a step with nothing to do it with yet has no link.
   -->
-  <div th:fragment="setupSteps(setup)">
+  <section th:fragment="setupCard(setup)" class="card setup" th:classappend="${setup.start} ? 'start'" id="setup" aria-labelledby="setup-title">
+    <h2 id="setup-title" th:text="#{setup.title}"></h2>
     <p class="muted" th:text="#{setup.intro}" th:if="${setup.start}"></p>
+    <div th:replace="~{fragments :: setupSteps(${setup})}"></div>
+  </section>
+
+  <div th:fragment="setupSteps(setup)">
     <p class="muted" th:text="#{setup.progress(${setup.done}, ${setup.total})}"></p>
     <ol class="list setup-steps">
       <li th:each="row : ${setup.rows}" th:id="${'setup-' + row.code}" th:classappend="${row.stateCode}">

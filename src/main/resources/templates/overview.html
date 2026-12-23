@@ -8,6 +8,7 @@
   <main id="content">
     <h1 th:text="#{today.title}"></h1>
     <p th:if="${syncKey != null}" class="notice" role="status" th:text="#{${syncKey}(${syncOk}, ${syncFailed})}"></p>
+    <p th:if="${setupHiddenNow}" class="notice" role="status"><span th:text="#{setup.hidden}"></span> <a th:href="@{/setup}" th:text="#{setup.hidden.link}"></a></p>
 
     <!-- Where the money goes comes first (docs/decisions/spending-this-month.md): what was spent so far, against the usual, and the largest categories. -->
     <section th:if="${spent != null}" class="card spent-card" id="spent-card" aria-labelledby="spent-title">
@@ -35,13 +36,11 @@
     <div class="today-top">
     <section th:replace="~{fragments :: headlineBlock(${block})}"></section>
 
-    <section th:if="${setup != null}" class="card setup" id="setup" aria-labelledby="setup-title">
-      <h2 id="setup-title" th:text="#{setup.title}"></h2>
-      <div th:replace="~{fragments :: setupSteps(${setup})}"></div>
-    </section>
+    <!-- With nothing in the dashboard yet the setup list comes first and says what to do; later what needs you is more urgent and the list comes after it. -->
+    <th:block th:if="${setup != null and setup.start}"><section th:replace="~{fragments :: setupCard(${setup})}"></section></th:block>
 
-    <!-- With nothing in the dashboard yet the setup list says what to do, so this section is left out: its empty sentence would contradict the list. -->
-    <section th:unless="${setup != null and setup.start and today.empty}" class="needs" id="needs-you" aria-labelledby="needs-you-title">
+    <!-- Without an account "none" would be no answer, so the section is left out while it has nothing to say. -->
+    <section th:unless="${groups.empty and today.empty}" class="needs" id="needs-you" aria-labelledby="needs-you-title">
       <h2 id="needs-you-title" th:if="${today.empty}" th:text="#{overview.needsYou}"></h2>
       <h2 id="needs-you-title" th:unless="${today.empty}" th:text="#{today.needs(${today.total})}"></h2>
       <p th:if="${today.empty}" class="needs-none" th:text="#{overview.needsYou.none}"></p>
@@ -61,6 +60,8 @@
         </ul>
       </th:block>
     </section>
+
+    <th:block th:if="${setup != null and !setup.start}"><section th:replace="~{fragments :: setupCard(${setup})}"></section></th:block>
 
     <div th:replace="~{fragments :: headlineSide(${block})}"></div>
     </div>

@@ -102,7 +102,8 @@ class SetupPagesTest {
 
         String today = get("/");
         assertThat(step(today, "categories")).contains("1 older payment has no category").contains("href=\"/history-cleanup?sort=amount\"");
-        assertThat(today).doesNotContain("id=\"setup-banks\"").contains("1 of 4 done").contains("href=\"/setup\"").contains("id=\"needs-you\"");
+        assertThat(today).doesNotContain("id=\"setup-banks\"").contains("1 of 4 done").contains("href=\"/setup\"");
+        assertThat(today.indexOf("id=\"needs-you\"")).as("what needs the owner comes first").isPositive().isLessThan(today.indexOf("id=\"setup\""));
         String all = get("/setup");
         assertThat(step(all, "banks")).contains("1 account is in use").contains(">Done<");
         assertThat(step(all, "own-ibans")).contains("If you have any").contains("href=\"/transfers/own-ibans\"");
@@ -128,8 +129,10 @@ class SetupPagesTest {
 
     @Test
     void theListIsHiddenOnTodayOnlyAndCanBeShownAgain() throws Exception {
-        assertThat(post("/setup/hide")).endsWith("/");
-        assertThat(get("/")).doesNotContain("id=\"setup\"").contains("Nothing needs you");
+        String back = post("/setup/hide");
+        assertThat(back).endsWith("/?setupList=hidden");
+        assertThat(get("/?setupList=hidden")).contains("The setup list is hidden here.").contains("href=\"/setup\"").doesNotContain("id=\"setup\"");
+        assertThat(get("/")).doesNotContain("id=\"setup\"").doesNotContain("The setup list is hidden").as("no account, so this would be no answer").doesNotContain("Nothing needs you");
         assertThat(get("/setup")).contains("Link your banks").contains("Show this list on Today again").doesNotContain("action=\"/setup/hide\"");
 
         assertThat(post("/setup/show")).endsWith("/setup");

@@ -1,6 +1,5 @@
 package finances.outbound;
 
-import java.io.IOException;
 import java.net.URI;
 import java.net.URLEncoder;
 import java.net.http.HttpClient;
@@ -19,6 +18,10 @@ import java.util.Base64;
 import java.util.LinkedHashMap;
 import java.util.Locale;
 import java.util.Map;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 import tools.jackson.databind.JsonNode;
@@ -38,6 +41,8 @@ public class EnableBankingClient {
 
     private static final JsonMapper JSON = JsonMapper.builder().build();
     private static final DateTimeFormatter RFC3339 = DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ss.SSSSSSxxx");
+    /** Far above one page of transactions or the list of banks; what stops an endless answer on a small machine. */
+    static final long MAX_BODY_BYTES = 32L * 1024 * 1024;
     private static final Duration TOKEN_LIFETIME = Duration.ofHours(1);
 
     private final ApplicationCredentials credentials;
@@ -188,22 +193,34 @@ public class EnableBankingClient {
         } else {
             request.method(method, HttpRequest.BodyPublishers.noBody());
         }
-        HttpResponse<String> response;
-        try {
-            response = http.send(request.build(), HttpResponse.BodyHandlers.ofString());
-        } catch (HttpTimeoutException e) {
-            throw new BankApiException(BankApiException.Reason.TIMEOUT, e);
-        } catch (IOException e) {
-            throw new BankApiException(BankApiException.Reason.UNREACHABLE, e);
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-            throw new BankApiException(BankApiException.Reason.UNREACHABLE, e);
-        }
+        HttpResponse<String> response = exchange(request.build());
         int status = response.statusCode();
         if (status >= 200 && status < 300) {
             return parse(response.body());
         }
         throw failure(status, response.body());
+    }
+
+    /**
+     * The whole exchange, cut off in time. {@code HttpRequest.timeout} stops at the headers, so an answer that stalls halfway would keep a sync,
+     * and the lock it holds, until a restart: the body gets as long again, and then the connection is closed.
+     */
+    private HttpResponse<String> exchange(HttpRequest request) {
+        CompletableFuture<HttpResponse<String>> pending = http.sendAsync(request,
+                HttpResponse.BodyHandlers.limiting(HttpResponse.BodyHandlers.ofString(), MAX_BODY_BYTES));
+        try {
+            return pending.get(timeout.multipliedBy(2).toMillis(), TimeUnit.MILLISECONDS);
+        } catch (TimeoutException e) {
+            pending.cancel(true);
+            throw new BankApiException(BankApiException.Reason.TIMEOUT, e);
+        } catch (ExecutionException e) {
+            throw new BankApiException(e.getCause() instanceof HttpTimeoutException
+                    ? BankApiException.Reason.TIMEOUT : BankApiException.Reason.UNREACHABLE, e.getCause());
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            pending.cancel(true);
+            throw new BankApiException(BankApiException.Reason.UNREACHABLE, e);
+        }
     }
 
     private static JsonNode parse(String body) {

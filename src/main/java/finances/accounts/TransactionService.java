@@ -569,6 +569,15 @@ public class TransactionService {
             + " and t.is_transfer = 0 and t.booking_date < (select start_date from review_inbox_start where id = 1)";
 
     /**
+     * The rows filed automatically because their payee is familiar (docs/decisions/file-familiar-payments.md), on the alias {@code t}: a category
+     * in the rule columns without a rule, and nothing the owner set on top of it.
+     */
+    private static final String FILED_WHERE = """
+            t.rule_category_id is not null and t.rule_id is null and t.is_transfer = 0 and t.no_longer_reported_at is null
+              and not exists (select 1 from transaction_category h where h.transaction_id = t.id)
+              and not exists (select 1 from transaction_split sp where sp.transaction_id = t.id)""";
+
+    /**
      * Which rows the category rules may look at again when a field they read changes (issue #143, widened by #271), on the alias {@code t}:
      * every row except one with a "no category" mark (issue #144), which keeps its rule columns empty and its check flag. A row with a rule
      * category, with no category at all, with a category chosen by hand or with a split qualifies: the rule columns are derived data, also
@@ -647,6 +656,19 @@ public class TransactionService {
     /** How many transactions wait in the review inbox: the same {@code where} as the page, worked out by the database. */
     public long reviewInboxCount() {
         return jdbc.sql("select count(*) from transactions t where " + INBOX_LISTED_WHERE).query(Long.class).single();
+    }
+
+    /** The newest {@code limit} transactions that were filed automatically, newest booking date first. */
+    public List<Transaction> filed(int limit) {
+        return jdbc.sql(SELECT + " where " + FILED_WHERE + " order by t.booking_date desc, t.id desc limit ?")
+                .param(limit)
+                .query((rs, row) -> transaction(rs))
+                .list();
+    }
+
+    /** How many transactions were filed automatically: what the transactions page lists with that filter. */
+    public long filedCount() {
+        return jdbc.sql("select count(*) from transactions t where " + FILED_WHERE).query(Long.class).single();
     }
 
     /**
@@ -857,6 +879,8 @@ public class TransactionService {
         }
         if (filter.categoryId() != null && filter.categoryId() == TransactionFilter.TRANSFERS) {
             conditions.add("t.is_transfer = 1");
+        } else if (filter.categoryId() != null && filter.categoryId() == TransactionFilter.FILED) {
+            conditions.add(FILED_WHERE);
         } else if (filter.categoryId() != null) {
             // A transfer has no category (issue #96): a category filter never lists one.
             conditions.add("t.is_transfer = 0");

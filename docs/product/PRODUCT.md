@@ -106,7 +106,12 @@ parts, page patterns) is in [DESIGN.md](DESIGN.md), with pictures in `design/`.
   (default: the first day of the previous month, changeable in Settings). Older rows without a
   category are not asked about; the reviews show them as *not categorised*.
 - A row in the inbox comes with a **suggestion**: the category the same counterparty got most
-  recently, accepted in one tap. Suggestions are local; they never set a category by themselves.
+  recently, accepted in one tap. Suggestions are local.
+- **Familiar payees are filed automatically**: once the owner has chosen the same category for a payee twice
+  in a row, its later payments get that category without asking. They are marked *filed automatically*, *To
+  do* lists the newest, and one tap corrects one; after a correction the app asks about that payee again
+  until two choices agree. Only money out, and only what the inbox would ask about. A rule comes first, and
+  a choice by hand always wins.
 - A **history clean-up** view groups older rows without a category by counterparty, biggest first,
   so a few choices categorise most of the history. Using it is optional.
 - A transaction can be split over several categories.
@@ -238,7 +243,9 @@ parts, page patterns) is in [DESIGN.md](DESIGN.md), with pictures in `design/`.
   still to come.
 - **Inbox start date**: the first booking date the inbox asks about.
 - **Suggestion**: the category the inbox proposes for a row, from the same counterparty's most
-  recent category. Never set without the owner's tap.
+  recent category. A suggestion alone sets nothing.
+- **Filed automatically**: given a category without asking, because the owner's last two choices for that payee
+  were the same.
 - **Advance**: part of a payment made for someone else, owed back to the owner.
 - **Notification**: a short message pushed through ntfy when something needs the owner.
 - **Stale**: older than allowed, or from a source that last failed.

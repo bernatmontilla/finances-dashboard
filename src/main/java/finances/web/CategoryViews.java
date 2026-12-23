@@ -86,7 +86,7 @@ final class CategoryViews {
     // ----- how a transaction got its category (lists and the transaction page)
 
     /**
-     * The category of a transaction and how it was set: {@code how} is {@code hand}, {@code handNone} ("no category" by hand), {@code rule}, {@code split} or {@code none}, the end of a
+     * The category of a transaction and how it was set: {@code how} is {@code hand}, {@code handNone} ("no category" by hand), {@code rule}, {@code filed} (automatically), {@code split} or {@code none}, the end of a
      * message key. A split has no category of its own (issue #99): {@code splitReview} says its amount changed since it was made.
      */
     record Label(Long categoryId, String name, boolean archived, String how, Long ruleId, boolean splitReview) {
@@ -101,6 +101,10 @@ final class CategoryViews {
 
         public boolean byRule() {
             return "rule".equals(how);
+        }
+
+        public boolean filed() {
+            return "filed".equals(how);
         }
 
         public boolean hasRule() {
@@ -127,8 +131,12 @@ final class CategoryViews {
         if (assignment == null || !assignment.has()) {
             return new Label(null, null, false, "none", null, false);
         }
-        return new Label(assignment.categoryId(), assignment.categoryName(), assignment.archived(), assignment.how() == Assignment.How.HAND ? "hand" : "rule",
-                assignment.ruleId(), false);
+        String how = switch (assignment.how()) {
+            case HAND -> "hand";
+            case FILED -> "filed";
+            default -> "rule";
+        };
+        return new Label(assignment.categoryId(), assignment.categoryName(), assignment.archived(), how, assignment.ruleId(), false);
     }
 
     // ----- a rule, in words
@@ -422,7 +430,7 @@ final class CategoryViews {
 
     static OneView one(Transaction t, int at, long total, LocalDate today, List<Category> every, Scope accountScope, boolean transfer,
             Suggestions.Suggestion suggestion, List<Category> buttons) {
-        List<Pill> pills = transfer ? List.of() : buttons.stream().map(c -> new Pill(c.id(), c.name(), CategoryColour.cssClass(c.id()))).toList();
+        List<Pill> pills = transfer ? List.of() : pills(buttons);
         return new OneView(t.id(), at, at + 1, total, DateText.shortDate(t.bookingDate(), today), t.accountName(), t.shownCounterparty(),
                 t.shownDescription(), AmountText.signed(t.amount()), TransactionViews.isIncoming(t.amount()), transfer,
                 transfer || suggestion == null ? null : suggestionView(suggestion), pills, optionsFor(every, accountScope, null),
@@ -446,6 +454,24 @@ final class CategoryViews {
                 AmountText.signed(t.amount()), TransactionViews.isIncoming(t.amount()));
     }
 
+    /** How many payments filed automatically To do lists; the rest is one link away on the transactions page. */
+    static final int FILED_SHOWN = 5;
+    /** How many other categories such a row offers as a button; with the link to every category a row has three actions. */
+    static final int FILED_PILLS = 2;
+
+    /** A payment that was filed automatically, under which category, and the other categories one tap moves it to. */
+    record FiledRow(long id, String counterparty, String date, String amount, String category, String colour, List<Pill> pills) {
+    }
+
+    static FiledRow filed(Transaction t, Assignment assignment, List<Category> others, LocalDate today) {
+        return new FiledRow(t.id(), t.shownCounterparty(), DateText.shortDate(t.bookingDate(), today), AmountText.signed(t.amount()),
+                assignment.categoryName(), CategoryColour.cssClass(assignment.categoryId()), pills(others));
+    }
+
+    static List<Pill> pills(List<Category> categories) {
+        return categories.stream().map(c -> new Pill(c.id(), c.name(), CategoryColour.cssClass(c.id()))).toList();
+    }
+
     /** The group offered above the card: rows that look like transfers between own accounts, or several rows of one counterparty. */
     record QueueGroupView(boolean transfers, long count, String name, String href) {
     }
@@ -454,8 +480,15 @@ final class CategoryViews {
     record TabView(String id, String labelKey, String href, long count) {
     }
 
-    /** The status line after an answer: what was done to which row, and whether a rule is offered for it (issue #725); a split or a transfer mark has its own line (issue #744). */
-    record DoneLine(String counterparty, String what, boolean left, boolean offered, long id, boolean split, boolean transfer) {
+    /**
+     * The status line after an answer: what was done to which row, and whether a rule is offered for it (issue #725); a split or a transfer mark has
+     * its own line (issue #744). {@code familiar}: later payments to this payee are filed automatically from now on.
+     */
+    record DoneLine(String counterparty, String what, boolean left, boolean offered, long id, boolean split, boolean transfer, boolean familiar) {
+
+        DoneLine(String counterparty, String what, boolean left, boolean offered, long id, boolean split, boolean transfer) {
+            this(counterparty, what, left, offered, id, split, transfer, false);
+        }
 
         public boolean hasCounterparty() {
             return counterparty != null && !counterparty.isBlank();

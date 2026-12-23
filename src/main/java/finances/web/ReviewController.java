@@ -204,7 +204,8 @@ class ReviewController {
             Transaction t = transactions.get(id);
             Assignment assignment = categories.assignment(id);
             if (assignment.how() == Assignment.How.HAND && assignment.categoryName() != null) {
-                return new CategoryViews.DoneLine(t.shownCounterparty(), assignment.categoryName(), false, categories.offer(id).isPresent(), id, false, false);
+                return new CategoryViews.DoneLine(t.shownCounterparty(), assignment.categoryName(), false, categories.offer(id).isPresent(), id, false, false,
+                        categories.familiar(id));
             }
             if (assignment.how() == Assignment.How.NONE_BY_HAND) {
                 return new CategoryViews.DoneLine(t.shownCounterparty(), null, false, false, id, false, false);
@@ -539,8 +540,9 @@ class ReviewController {
         return "review";
     }
 
-    /** The day the inbox starts and how many older rows are not in it: shown under the card and under the list. */
+    /** What was filed automatically, the day the inbox starts and how many older rows are not in it: shown under the card and under the list. */
     private void addInboxFacts(Model model) {
+        addFiled(model);
         LocalDate start = inboxStart.start();
         long older = transactions.olderUncategorisedCount();
         model.addAttribute("inboxStartDate", DateText.longDate(start));
@@ -549,6 +551,28 @@ class ReviewController {
         if (older > 0) {
             model.addAttribute("olderHref", "/history-cleanup");
         }
+    }
+
+    /** The newest payments that were filed automatically, each with the most used other categories that fit it, and how many there are. */
+    private void addFiled(Model model) {
+        List<Transaction> filed = transactions.filed(CategoryViews.FILED_SHOWN);
+        List<CategoryViews.FiledRow> rows = new ArrayList<>();
+        if (!filed.isEmpty()) {
+            Map<Long, Assignment> assignments = categories.assignments(filed.stream().map(Transaction::id).toList());
+            Map<Long, Scope> scopes = new HashMap<>();
+            accounts.everyAccount().forEach(a -> scopes.put(a.id(), a.scope()));
+            List<Category> every = categories.categories();
+            Map<Long, Long> used = categories.rowsPerCategory();
+            for (Transaction t : filed) {
+                Assignment assignment = assignments.get(t.id());
+                if (assignment != null && assignment.how() == Assignment.How.FILED) {
+                    List<Category> others = MostUsed.buttons(every, used, scopes.get(t.accountId()), assignment.categoryId());
+                    rows.add(CategoryViews.filed(t, assignment, others.stream().limit(CategoryViews.FILED_PILLS).toList(), accounts.today()));
+                }
+            }
+        }
+        model.addAttribute("filedRows", rows);
+        model.addAttribute("filedCount", rows.isEmpty() ? 0 : transactions.filedCount());
     }
 
     private Transaction transaction(long id) {

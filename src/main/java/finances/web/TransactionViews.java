@@ -420,6 +420,8 @@ final class TransactionViews {
             category = TransactionFilter.NO_CATEGORY;
         } else if (form.category().equals("transfers")) {
             category = TransactionFilter.TRANSFERS;
+        } else if (form.category().equals("filed")) {
+            category = TransactionFilter.FILED;
         } else if (!form.category().isEmpty()) {
             try {
                 category = Long.parseLong(form.category());
@@ -615,6 +617,7 @@ final class TransactionViews {
         }
         if (filter.categoryId() != null) {
             chips.add(filter.categoryId() == TransactionFilter.TRANSFERS ? new Chip("transactions.filter.summary.transfers", "")
+                    : filter.categoryId() == TransactionFilter.FILED ? new Chip("transactions.filter.summary.filed", "")
                     : filter.categoryId() == TransactionFilter.NO_CATEGORY ? new Chip("transactions.filter.summary.noCategory", "")
                     : new Chip("transactions.filter.summary.category", categoryName == null ? "#" + filter.categoryId() : categoryName));
         }

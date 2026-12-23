@@ -85,6 +85,7 @@
               <option value="" th:text="#{transactions.filter.any}"></option>
               <option th:value="'none'" th:selected="${form.category == 'none'}" th:text="#{transactions.filter.noCategory}"></option>
               <option th:value="'transfers'" th:selected="${form.category == 'transfers'}" th:text="#{transactions.filter.transfers}"></option>
+              <option th:value="'filed'" th:selected="${form.category == 'filed'}" th:text="#{transactions.filter.filed}"></option>
               <option th:each="o : ${categoryOptions}" th:value="${o.id}" th:selected="${o.selected}"
                       th:text="${o.archived} ? #{transactions.filter.categoryArchived(${o.name})} : ${o.name}"></option>
             </select>

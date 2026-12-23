@@ -193,6 +193,7 @@ class DemoDataTest {
         assertThat(overview).contains("id=\"budget-attention\"").contains("Groceries");
         assertThat(page("/categories")).contains("Groceries");
         assertThat(page("/rules")).contains("Corner Grocery");
+        assertThat(page("/review?view=one")).contains("Filed automatically: 2").contains("Not right?");
         assertThat(page("/review?view=list")).contains("Example Insurance").contains("Accept suggestion: Insurance").contains("Accept all suggestions on this page");
         long student = jdbc.sql("select id from account where name like 'Student loan%'").query(Long.class).single();
         assertThat(page("/accounts/" + student)).contains("Kind of debt: Student loan").contains("Paid off in")

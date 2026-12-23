@@ -153,6 +153,34 @@
 
   <!-- The day the inbox starts and the older rows that are not in it (issues #309, #311): muted, under the card and under the list of To do (issue #725). -->
   <th:block th:fragment="inboxFacts">
+    <details th:if="${!filedRows.empty}" id="filed" class="details filed" th:attr="open=${total == 0} ? 'open'">
+      <summary th:text="#{review.filed(${filedCount})}"></summary>
+      <p class="muted" th:text="#{review.filed.intro}"></p>
+      <ul class="filed-rows">
+        <li th:each="f : ${filedRows}">
+          <p class="filed-what">
+            <a class="row-name" th:href="@{/transactions/{id}(id=${f.id})}" th:text="${f.counterparty}"></a>
+            <span class="amount" th:text="${f.amount}"></span>
+          </p>
+          <p class="filed-where">
+            <span class="tag cat-name"><span class="dot" th:classappend="${f.colour}" aria-hidden="true"></span> <span th:text="${f.category}"></span></span>
+            <span class="muted" th:text="${f.date}"></span>
+          </p>
+          <form method="post" th:action="@{/review/{id}/category(id=${f.id})}" class="pills" role="group" th:attr="aria-label=#{review.filed.wrong.label(${f.counterparty})}">
+            <input th:if="${viewValue != null}" type="hidden" name="view" th:value="${viewValue}">
+            <input th:if="${viewValue != null}" type="hidden" name="at" th:value="${at}">
+            <input th:if="${viewValue == null}" type="hidden" name="page" th:value="${page}">
+            <span class="muted" th:text="#{review.filed.wrong}"></span>
+            <button th:each="p : ${f.pills}" type="submit" name="category" th:value="${p.id}" class="pill">
+              <span class="dot" th:classappend="${p.colour}" aria-hidden="true"></span>
+              <span th:text="${p.name}"></span>
+            </button>
+            <a class="button" th:href="@{/transactions/{id}(id=${f.id})} + ${'#category'}" th:text="#{review.filed.another}"></a>
+          </form>
+        </li>
+      </ul>
+      <p th:if="${filedCount gt filedRows.size()}"><a th:href="@{/transactions(category='filed')}" th:text="#{review.filed.all(${filedCount})}"></a></p>
+    </details>
     <p class="muted"><span th:text="#{review.start(${inboxStartDate})}"></span> <a th:href="@{/categories#inbox-start}" th:text="#{review.start.change}"></a></p>
     <p th:if="${olderCount gt 0}" id="older" class="notice"><a th:href="${olderHref}" th:text="#{review.older(${olderCount})}"></a></p>
     <p th:if="${splitReviewCount gt 0}" id="split-review" class="notice"><a th:href="@{/splits/review}" th:text="#{overview.splitReview(${splitReviewCount})}"></a></p>

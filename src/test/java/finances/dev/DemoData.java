@@ -231,6 +231,7 @@ public final class DemoData {
 
         categories.apply(categories.preview().fingerprint());
         suggestionHistory();
+        familiarPayee();
         refundCategory();
         budget();
         // Issue #407: one sent message, through the service, so Settings shows the channel, its age and the list of what was sent. The test
@@ -306,6 +307,17 @@ public final class DemoData {
                 .query(Long.class)
                 .single();
         categories.setHand(oldest, categoryId("Insurance"));
+    }
+
+    /**
+     * Eating out was chosen twice for lunches paid back to Robin Example, so the two newer ones are filed automatically: To do lists them, with other
+     * categories to correct them (docs/decisions/file-familiar-payments.md).
+     */
+    private void familiarPayee() {
+        for (int ago : new int[] {40, 26}) {
+            categories.setHand(jdbc.sql("select id from transactions where description = 'Lunch' and booking_date = ?").param(today.minusDays(ago).toString())
+                    .query(Long.class).single(), categoryId("Eating out"));
+        }
     }
 
     /**
@@ -475,6 +487,10 @@ public final class DemoData {
         // Issue #156: a dinner for three, partly advanced for two people, and 20.00 of it paid back by one of them.
         everyday.add(row(today.minusDays(9), -9_000, "Corner Grocery", null, "Dinner for three"));
         everyday.add(row(today.minusDays(4), 2_000, "Robin Example", null, "Dinner, my part"));
+        // Lunches paid back to a friend, on no rhythm: the two oldest get their category by hand, the newer ones are filed automatically (familiarPayee()).
+        for (int ago : new int[] {40, 26, 12, 5}) {
+            everyday.add(row(today.minusDays(ago), -850 - ago * 10L, "Robin Example", null, "Lunch"));
+        }
         // Issue #530: a payer that paid in the last three months, on no rhythm and in different amounts, so the income page proposes an irregular
         // source with the typical month (350.00) as its expected amount.
         everyday.add(row(today.minusMonths(2), 20_000, "Alex Sample", null, "Odd job"));

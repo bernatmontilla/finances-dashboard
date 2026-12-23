@@ -9,6 +9,22 @@
     <p><a class="back-link" th:href="@{/fixed-costs}" th:text="#{fixedcost.page.back}"></a></p>
     <h1 th:text="${row.name}"></h1>
     <p th:replace="~{fragments :: error}"></p>
+    <section th:if="${lastMonth != null}" id="last-month" class="card">
+      <h2 th:text="#{fixedcost.page.lastMonth(${lastMonth.expectedMonthName()})}"></h2>
+      <p th:text="#{fixedcost.page.lastMonth.text(${lastMonth.expectedText()})}"></p>
+      <div class="actions">
+        <form method="post" th:action="@{/fixed-costs/{id}/mark-paid(id=${row.id})}" class="inline">
+          <input type="hidden" name="month" th:value="${lastMonth.expectedMonth()}">
+          <input type="hidden" name="from" th:value="${fromPage}">
+          <button type="submit" th:text="#{fixedcost.page.lastMonth.markPaid(${lastMonth.expectedMonthName()})}"></button>
+        </form>
+        <form method="post" th:action="@{/fixed-costs/{id}/skip(id=${row.id})}" class="inline">
+          <input type="hidden" name="month" th:value="${lastMonth.expectedMonth()}">
+          <input type="hidden" name="from" th:value="${fromPage}">
+          <button type="submit" th:text="#{fixedcosts.flag.skip(${lastMonth.expectedMonthName()})}"></button>
+        </form>
+      </div>
+    </section>
     <section id="this-month" class="card fixed-cost-month">
       <h2 th:text="#{fixedcost.page.thisMonth(${monthName})}"></h2>
       <p th:if="${!row.hasFlags()}">

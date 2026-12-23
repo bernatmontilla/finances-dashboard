@@ -364,10 +364,13 @@ public class TransactionService {
         boolean shared = false; // the reference belongs to another stored transaction, so this one is kept without it
         if (fields.reference() != null) {
             stored = byReference(accountId, fields.reference());
-            if (source == Source.BANK && stored != null && isAnotherTransaction(stored.fields(), fields, repeated.contains(fields.reference()))) {
-                shared = true;
-                fields = fields.withReference(null);
-                stored = withoutReference(accountId, fingerprint);
+            if (source == Source.BANK && stored != null && !fingerprint(stored.fields()).equals(fingerprint)) {
+                Stored sharing = sharingReference(accountId, fields, fingerprint, tally.touched);
+                if (sharing != null || isAnotherTransaction(stored.fields(), fields, repeated.contains(fields.reference()))) {
+                    shared = true;
+                    fields = fields.withReference(null);
+                    stored = sharing != null ? sharing : withoutReference(accountId, fingerprint);
+                }
             }
             if (stored == null && t.status() == TransactionStatus.BOOKED) {
                 if (!takeOverPass) {
@@ -456,6 +459,29 @@ public class TransactionService {
                 .query(TransactionService::stored)
                 .optional()
                 .orElse(null);
+    }
+
+    /**
+     * The row that was stored without the reference of {@code delivered} because another transaction holds it (its {@code raw} still names it): the
+     * same fingerprint, or the pending one that is booked now by the rule of {@link #pendingToTakeOver}. It goes before every guess about the row
+     * that holds the reference, also when the bank does not list that one any more.
+     */
+    private Stored sharingReference(long accountId, Fields delivered, String fingerprint, Set<Long> touched) {
+        List<Stored> sharing = jdbc.sql(STORED + " where account_id = ? and source = 'bank' and reference is null"
+                        + " and json_extract(case when json_valid(raw) then raw end, '$.entry_reference') = ? order by booking_date, id")
+                .params(accountId, delivered.reference())
+                .query(TransactionService::stored)
+                .list();
+        for (Stored row : sharing) {
+            if (fingerprint(row.fields()).equals(fingerprint)) {
+                return row;
+            }
+        }
+        if (sharing.isEmpty() || !TransactionStatus.BOOKED.code().equals(delivered.status())) {
+            return null;
+        }
+        Stored pending = pendingToTakeOver(accountId, delivered, touched);
+        return pending != null && sharing.stream().anyMatch(row -> row.id() == pending.id()) ? pending : null;
     }
 
     /** The row kept without its reference because another transaction holds it: identical deliveries of it are one transaction. */

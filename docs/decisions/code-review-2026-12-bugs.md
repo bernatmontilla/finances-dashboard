@@ -13,12 +13,16 @@ under a known reference replaced the first, and its note with it. For source *ba
 - **Otherwise** a booked row is the same transaction, corrected, when it has the same day and the same amount or counterparty, or the same
   amount and counterparty at most 7 days apart. Anything else is another payment.
 - The second payment is stored **without its reference** (the unique index stays, so no migration) and is found again by its fingerprint.
-  The reference stays readable in `raw`. It can still take over its own pending row, with the owner's note.
+  The reference stays readable in `raw`, and that is looked at before the row that holds the reference (`sharingReference`): the second of two
+  equal payments stays itself when the bank no longer lists the first. It can still take over its own pending row, with the owner's note.
 
 CSV imports already refuse a repeated reference, and the bookkeeping source's reference is its own id: both are unchanged.
 
 Limits: two payments equal in all four fields *and* the reference count as one (it cannot be told from one listed twice). While a reference
-is held by a booked payment, a pending one under it shows only once it is booked. What an earlier sync overwrote does not come back.
+is held by a booked payment, a new pending one under it shows only once it is booked. What an earlier sync overwrote does not come back. A
+correction that changes too much at once counts as another payment, and the old row stays next to it: the date with the amount or the
+counterparty of a booked one, the amount with the counterparty of a pending one, or anything of one whose reference repeats in the batch. A row
+too many can be seen on the page; a row overwritten could not.
 
 ## 2. A stalled answer no longer holds the sync
 
@@ -42,14 +46,16 @@ rows of a preview) may be cut off inside quotes and stay lenient.
 
 `FixedCostService.carriedOver`: last month's charge that is not paid counts as still to come, and as overdue, until its 7-day window closes;
 then the missing flag is about it, as before. It is in the summary (Today, the fixed costs page), the forecast and what a budget counts as
-committed, because it will be booked in this month. Only for a fixed cost with a counterparty: a tick is for this month, so nothing would
-ever mark another one paid. "x of y paid" on the page still counts this month's charges only.
+committed, because it will be booked in this month. Only for a fixed cost with a counterparty: another one is ticked by hand in its own
+month. The fixed cost's page has a card for that charge with "Mark July as paid" and "Skip July" (the existing `mark-paid` and `skip`, which now
+accept this month too), because the other buttons there are about the new month. "x of y paid" on the page still counts this month's charges only.
 
 ## 6. One unlinked payment pays one fixed cost
 
 This replaces the known limit in `384-arrived-charge-counts-as-paid.md`. `FixedCostService.settling` is the one rule: the newest charge in
 the window, at any amount, unless another fixed cost of the same counterparty waits for one of the same charges. Then they are divided,
-closest amount first, then closest date, as in `matchPayments`. The status, the history, both flags and the forecast use it, so the one that got
+closest amount first, then closest date, as in `matchPayments`. Fixed costs that are linked through
+each other's charges are divided together, so each comes to the same answer. The status, the history, both flags and the forecast use it, so the one that got
 nothing stays to come and is reported missing later. Extra reads happen only when two fixed costs can share a counterparty.
 
 ## 7. A bill paid from a reservation is not averaged
@@ -63,6 +69,11 @@ reservation, so it already leaves as an event of its own; a one-off that was res
 spending as well. `IncomeService.paidByTheBusiness` now reads transfers only (`is_transfer = 1`), so a marked one is spending and the income
 stays. No test held the old rule. This was proposed to the owner and can be turned around in that one condition.
 
+## The date of an ending consent on Today
+
+With the forecast corrected, the demo has no forecast warning any more and shows this card instead, with its date as `2027-01-02`. It is written in
+words now, as #736 and #826 ask of every page. `StalePagesTest` held the old form; it is the one assertion changed.
+
 ## Compatibility
 
-No migration, no new dependency, no changed assertion, no change to a contract, the backup or the configuration names.
+No migration, no new dependency, no change to a contract, the backup or the configuration names.

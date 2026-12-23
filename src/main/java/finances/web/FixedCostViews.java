@@ -11,6 +11,7 @@ import finances.accounts.Transaction;
 import finances.money.Freshness;
 import finances.sync.FreshnessService;
 import java.time.LocalDate;
+import java.time.YearMonth;
 import java.time.ZoneId;
 import java.util.List;
 import java.util.Locale;
@@ -87,6 +88,11 @@ final class FixedCostViews {
         /** The month of this month's charge, as the skip forms post it. */
         public String expectedMonth() {
             return expected == null ? null : expected.substring(0, 7);
+        }
+
+        /** That month as a name, for {@code Skip July}. */
+        public String expectedMonthName() {
+            return expected == null ? null : DateText.monthName(YearMonth.parse(expectedMonth()));
         }
 
         /** A charge did not arrive: the flag has its own mark paid, skip and end, so the row does not offer a second skip. */

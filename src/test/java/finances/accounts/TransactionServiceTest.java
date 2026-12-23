@@ -1073,4 +1073,47 @@ class TransactionServiceTest {
             assertThat(t.note()).isEqualTo("About energy");
         });
     }
+
+    /** As the bank client stores it: {@code raw} is the bank's own item, which names the reference. */
+    private static DeliveredTransaction fromTheBank(LocalDate date, TransactionStatus status, String description) {
+        return new DeliveredTransaction(date, null, -1234, "EUR", "Corner Grocery", SHOP_IBAN, description, status, "0001",
+                "{\"entry_reference\":\"0001\",\"status\":\"" + status + "\"}");
+    }
+
+    @Test
+    void theSecondOfTwoEqualPaymentsUnderOneReferenceIsStillItselfWhenTheBankNoLongerListsTheFirst() {
+        DeliveredTransaction first = fromTheBank(DAY, TransactionStatus.BOOKED, "Groceries");
+        DeliveredTransaction second = fromTheBank(DAY.plusDays(5), TransactionStatus.BOOKED, "Groceries");
+        bankDelivers(first, second);
+        long id = stored().stream().filter(t -> t.bookingDate().equals(DAY)).findFirst().orElseThrow().id();
+        transactions.setNote(id, "About the first");
+
+        bankDelivers(second);
+        bankDelivers(second);
+
+        assertThat(stored()).extracting(Transaction::bookingDate).containsExactlyInAnyOrder(DAY, DAY.plusDays(5));
+        assertThat(transactions.get(id)).satisfies(t -> {
+            assertThat(t.bookingDate()).isEqualTo(DAY);
+            assertThat(t.note()).isEqualTo("About the first");
+        });
+    }
+
+    @Test
+    void aPendingPaymentUnderAReferenceAnotherOneIsBookedWithStaysAndIsBookedInItsPlace() {
+        DeliveredTransaction lunch = fromTheBank(DAY, TransactionStatus.PENDING, "Lunch");
+        bankDelivers(fromTheBank(DAY, TransactionStatus.PENDING, "Groceries"), lunch);
+        long pending = stored().stream().filter(t -> t.description().equals("Lunch")).findFirst().orElseThrow().id();
+        transactions.setNote(pending, "About lunch");
+
+        bankDelivers(fromTheBank(DAY.plusDays(1), TransactionStatus.BOOKED, "Groceries"), lunch);
+        bankDelivers(lunch);
+        assertThat(stored()).extracting(t -> t.description() + (t.pending() ? " pending" : "")).containsExactlyInAnyOrder("Groceries", "Lunch pending");
+
+        bankDelivers(fromTheBank(DAY.plusDays(2), TransactionStatus.BOOKED, "Lunch"));
+        assertThat(stored()).extracting(t -> t.bookingDate() + " " + t.description()).containsExactlyInAnyOrder(DAY.plusDays(1) + " Groceries", DAY.plusDays(2) + " Lunch");
+        assertThat(transactions.get(pending)).satisfies(t -> {
+            assertThat(t.pending()).isFalse();
+            assertThat(t.note()).isEqualTo("About lunch");
+        });
+    }
 }

@@ -2493,4 +2493,20 @@ class FixedCostServiceTest {
         assertThat(fixedCosts.history(Scope.PRIVATE).get(car.id()).getFirst().kind()).isEqualTo(FixedCostHistoryEntry.Kind.PAID_BY_MATCH);
         assertThat(fixedCosts.history(Scope.PRIVATE).get(home.id()).getFirst().kind()).isEqualTo(FixedCostHistoryEntry.Kind.MISSING);
     }
+
+    @Test
+    void threeFixedCostsOfOneCounterpartyInARowOfOverlappingWindowsNeverShareAPayment() {
+        clock.set(date("2026-07-20"));
+        Account everyday = accounts.addManual("Everyday", Scope.PRIVATE, Kind.CURRENT, "NL51XMPL0000000001");
+        FixedCost car = fixedCosts.create("Car insurance", Scope.PRIVATE, eur("14.00"), Rhythm.MONTHLY, date("2026-07-05"), "Example Insurance", "NL53SHOP0000000103", null);
+        fixedCosts.create("Home insurance", Scope.PRIVATE, eur("40.00"), Rhythm.MONTHLY, date("2026-07-12"), "Example Insurance", "NL53SHOP0000000103", null);
+        fixedCosts.create("Travel insurance", Scope.PRIVATE, eur("53.00"), Rhythm.MONTHLY, date("2026-07-19"), "Example Insurance", "NL53SHOP0000000103", null);
+
+        insurance(everyday, "2026-07-08", -2_800, "r1");
+        insurance(everyday, "2026-07-15", -4_700, "r2");
+
+        List<Long> payments = fixedCosts.months(Scope.PRIVATE).stream().flatMap(m -> m.payment().stream()).map(Transaction::id).toList();
+        assertThat(payments).as("two payments pay two of the three").hasSize(2).doesNotHaveDuplicates();
+        assertThat(fixedCosts.month(car.id()).status()).as("the furthest amount waits").isEqualTo(FixedCostMonth.Status.STILL_TO_COME);
+    }
 }

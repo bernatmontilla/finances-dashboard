@@ -255,7 +255,7 @@ class StalePagesTest {
 
         String page = get("/");
 
-        String endsOn = now.plus(10, ChronoUnit.DAYS).atZone(clock.getZone()).toLocalDate().toString();
+        String endsOn = DateText.longDate(now.plus(10, ChronoUnit.DAYS).atZone(clock.getZone()).toLocalDate());
         assertThat(page).contains("The consent for Example Bank ends on " + endsOn).contains("in 10 days")
                 .contains("/settings/bank/consents/" + soon + "/renew").doesNotContain("Sample Savings Bank ends")
                 .doesNotContain("/settings/bank/consents/" + later + "/renew").doesNotContain("id=\"attention\"");

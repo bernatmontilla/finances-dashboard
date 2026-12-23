@@ -55,7 +55,7 @@ FakeEnableBanking.java`). Trying it with a real account is the owner's acceptanc
 - **Balances**: by `balance_type`, preferring CLBD, ITBD, OPBD, then the rest in a fixed order, euro only. Stored in `balance` with
   `balance_type`, `as_of`, `as_of_basis` (`bank_time` timestamp, `bank_date` reference date only, `fetched` the bank gave no age: shown as
   "fetched", never "correct as of"). A balance equal to the newest bank one (type, amount, bank time) is not stored again. A debt is
-  stored as the amount owed, whatever sign the bank gave it. Manual balances are untouched. The stale marking is the next issue.
+  stored as the amount owed, whatever sign the bank gave it. Manual balances are untouched; one typed earlier for a later day does not stand in front of the bank's (`code-review-2026-12-smaller-risks.md`). The stale marking is the next issue.
 - **Accounts**: created only after confirmation (name, scope, kind) or attached to an existing account that is not archived and has no
   bank link (same IBAN proposed). Attaching sets the source to `bank`, keeping history and notes. Unlinking sets it back to
   `manual`. Only euro accounts (`XXX` and others are listed as not supported). A business account can be linked if the owner wants

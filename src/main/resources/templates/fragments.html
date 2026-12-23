@@ -19,6 +19,7 @@
     groupTabs fragment). Today, To do and Transactions carry aria-current="page" when it is that page (or a form or detail page of it); a group entry carries
     aria-current="true" on every page of its group (More too, when the page is in the sheet), and so does Settings (every page of it passes `settings`, issue #730). The tab of the current page carries
     "page", so a page has one mark of "page" at most; every mark also changes shape, never colour alone.
+    Budgets, Reserved, Advances, Savings goals and Runway have a link only when they are in use or switched on in Settings (issue #846); Plan then opens Fixed costs.
     `current` is overview, inbox, transactions, budgets, reservations, fixedCosts, income, advances, forecast, monthlyReview, yearlyReview, wealth, accounts, goals,
     runway, settings or null. The inbox count comes from the menu bean, so it is read only when a page with the menu is rendered.
   -->
@@ -26,7 +27,7 @@
           th:with="plan=${current == 'budgets' or current == 'reservations' or current == 'fixedCosts' or current == 'income' or current == 'advances' or current == 'forecast'},
                    reports=${current == 'monthlyReview' or current == 'yearlyReview'},
                    wealthGroup=${current == 'wealth' or current == 'accounts' or current == 'goals' or current == 'runway'},
-                   inbox=${@menu.inboxCount()}">
+                   inbox=${@menu.inboxCount()}, pages=${@menu.pages()}">
   <nav id="menu" class="menu" th:aria-label="#{nav.label}">
     <a class="skip-link" href="#content" th:text="#{nav.skip}"></a>
     <a class="menu-close" href="#content" th:text="#{nav.close}"></a>
@@ -35,14 +36,14 @@
       <li class="menu-bar"><a th:href="@{/review}" th:attr="aria-current=${current == 'inbox'} ? 'page'"><span th:text="#{nav.inbox}"></span>
         <span th:if="${inbox != null and inbox gt 0}" class="menu-count"><span th:text="${inbox}"></span><span class="visually-hidden" th:text="#{nav.inbox.waiting(${inbox})}"></span></span></a></li>
       <li class="menu-bar"><a th:href="@{/transactions}" th:attr="aria-current=${current == 'transactions'} ? 'page'" th:text="#{nav.transactions}"></a></li>
-      <li class="menu-bar"><a th:href="@{/budgets}" th:attr="aria-current=${plan} ? 'true'" th:text="#{nav.plan}"></a></li>
+      <li class="menu-bar"><a th:href="${pages.budgets} ? @{/budgets} : @{/fixed-costs}" th:attr="aria-current=${plan} ? 'true'" th:text="#{nav.plan}"></a></li>
       <li class="menu-sheet menu-group">
         <a th:href="@{/wealth}" th:attr="aria-current=${wealthGroup} ? 'true'" th:text="#{nav.wealth}"></a>
         <ul>
           <li><a th:href="@{/wealth}" th:text="#{nav.netWorth}"></a></li>
           <li><a th:href="@{/accounts}" th:text="#{nav.accounts}"></a></li>
-          <li><a th:href="@{/goals}" th:text="#{nav.goals}"></a></li>
-          <li><a th:href="@{/runway}" th:text="#{nav.runway}"></a></li>
+          <li th:if="${pages.goals}"><a th:href="@{/goals}" th:text="#{nav.goals}"></a></li>
+          <li th:if="${pages.runway}"><a th:href="@{/runway}" th:text="#{nav.runway}"></a></li>
         </ul>
       </li>
       <li class="menu-sheet menu-group">
@@ -70,20 +71,20 @@
 
   <!--
     The tabs of a group (issue #723): the pages of Plan, Wealth or Reports as one row of links at the top of each of its list pages, right after the h1.
-    The group follows from `current`; the tab of the current page carries aria-current="page". It is the second navigation landmark, a div with
+    A page that is not in use has no tab, except on the page itself. The group follows from `current`; the tab of the current page carries aria-current="page". It is the second navigation landmark, a div with
     role="navigation" and its own name, because a page has exactly one nav element (AccessibilityGuardTest, PageStructure, GuardTest). Only the list pages include it
     (NavigationGuardTest); a form or a detail page only marks its group in the menu.
   -->
   <div th:fragment="groupTabs(current)" class="tabs" role="navigation"
        th:with="plan=${current == 'budgets' or current == 'reservations' or current == 'fixedCosts' or current == 'income' or current == 'advances' or current == 'forecast'},
-                reports=${current == 'monthlyReview' or current == 'yearlyReview'}"
+                reports=${current == 'monthlyReview' or current == 'yearlyReview'}, pages=${@menu.pages()}"
        th:aria-label="${plan} ? #{nav.tabs.plan} : (${reports} ? #{nav.tabs.reports} : #{nav.tabs.wealth})">
     <th:block th:if="${plan}">
-      <a th:href="@{/budgets}" th:attr="aria-current=${current == 'budgets'} ? 'page'" th:text="#{nav.budgets}"></a>
+      <a th:if="${pages.budgets or current == 'budgets'}" th:href="@{/budgets}" th:attr="aria-current=${current == 'budgets'} ? 'page'" th:text="#{nav.budgets}"></a>
       <a th:href="@{/fixed-costs}" th:attr="aria-current=${current == 'fixedCosts'} ? 'page'" th:text="#{nav.fixedCosts}"></a>
-      <a th:href="@{/reservations}" th:attr="aria-current=${current == 'reservations'} ? 'page'" th:text="#{nav.reservations}"></a>
+      <a th:if="${pages.reservations or current == 'reservations'}" th:href="@{/reservations}" th:attr="aria-current=${current == 'reservations'} ? 'page'" th:text="#{nav.reservations}"></a>
       <a th:href="@{/income}" th:attr="aria-current=${current == 'income'} ? 'page'" th:text="#{nav.income}"></a>
-      <a th:href="@{/advances}" th:attr="aria-current=${current == 'advances'} ? 'page'" th:text="#{nav.advances}"></a>
+      <a th:if="${pages.advances or current == 'advances'}" th:href="@{/advances}" th:attr="aria-current=${current == 'advances'} ? 'page'" th:text="#{nav.advances}"></a>
       <a th:href="@{/forecast}" th:attr="aria-current=${current == 'forecast'} ? 'page'" th:text="#{nav.forecast}"></a>
     </th:block>
     <th:block th:if="${reports}">
@@ -93,8 +94,8 @@
     <th:block th:unless="${plan or reports}">
       <a th:href="@{/wealth}" th:attr="aria-current=${current == 'wealth'} ? 'page'" th:text="#{nav.netWorth}"></a>
       <a th:href="@{/accounts}" th:attr="aria-current=${current == 'accounts'} ? 'page'" th:text="#{nav.accounts}"></a>
-      <a th:href="@{/goals}" th:attr="aria-current=${current == 'goals'} ? 'page'" th:text="#{nav.goals}"></a>
-      <a th:href="@{/runway}" th:attr="aria-current=${current == 'runway'} ? 'page'" th:text="#{nav.runway}"></a>
+      <a th:if="${pages.goals or current == 'goals'}" th:href="@{/goals}" th:attr="aria-current=${current == 'goals'} ? 'page'" th:text="#{nav.goals}"></a>
+      <a th:if="${pages.runway or current == 'runway'}" th:href="@{/runway}" th:attr="aria-current=${current == 'runway'} ? 'page'" th:text="#{nav.runway}"></a>
     </th:block>
   </div>
 
@@ -320,12 +321,12 @@
     The age line of a figure (issues #304 and #722, hard rule 9): quiet text, "today", "3 days ago", "2 weeks ago". The date, the long phrase ("3 days ago", "today 07:10"),
     an optional sentence saying what the age is of and the note about where it comes from (the bank gave none) open on tap and show on hover.
     `view` is a BalanceView, a DeliveryView or an AgeView; `dateKey` takes the date; `explainKey` and `extraClass` may be null. A stale figure
-    has its own amber mark beside this one (fragment `stale`, "out of date"), so a stale figure shows both its age and the words.
+    has its own amber sign beside this one (fragment `stale`), so a stale figure shows both its age and the sign.
   -->
   <details th:fragment="ageBadge(view, dateKey, explainKey, extraClass)" data-badge="age"
            th:class="'age muted' + (${extraClass} != null ? ' ' + ${extraClass} : '') + (${view.hasAgeNote()} ? ' fetched' : '')"
            th:title="${view.hasAgeNote()} ? #{${dateKey}(${view.date})} + ', ' + #{${view.noteKey}(${view.noteArg})} : #{${dateKey}(${view.date})}">
-    <summary th:text="#{${view.shortAge().key}(${view.shortAge().arg})}"></summary>
+    <summary><th:block th:text="#{${view.shortAge().key}(${view.shortAge().arg})}"></th:block><span class="visually-hidden" th:if="${ageOf != null}" th:text="#{age.of(${ageOf})}"></span></summary>
     <span th:text="#{${view.ageKey}(${view.ageArg})}"></span>
     <span th:if="${explainKey != null}" th:text="#{${explainKey}}"></span>
     <span th:text="#{${dateKey}(${view.date})}"></span>
@@ -374,10 +375,16 @@
     <p th:replace="~{fragments :: fieldError(${name})}"></p>
   </div>
 
-  <!-- A stale figure is marked by words and a sign ("out of date"), never by colour alone; the reason opens on tap or hover. -->
+  <!--
+    The small sign on a figure (issue #846): the sign for the eye and `wordsKey` for a screen reader, so ten figures with one cause are not ten sentences.
+    With `ageOf` set around it (`th:with`, the name of the figure), the words name the figure: "out of date: Net worth". `ageBadge` reads `ageOf` too.
+  -->
+  <th:block th:fragment="sign(wordsKey)"><span aria-hidden="true" th:text="#{stale.sign}"></span><span class="visually-hidden" th:text="#{${wordsKey}} + (${ageOf != null} ? #{age.of(${ageOf})} : '')"></span></th:block>
+
+  <!-- A stale figure carries the sign, never a colour alone; the reason opens on tap or hover, and Today says each cause and its fix once. -->
   <details th:fragment="stale(view)" th:if="${view != null}" class="stale"
            th:title="${view.hasDetail()} ? #{${view.key}(#{${view.detailKey}})} : #{${view.key}(${view.arg})}">
-    <summary th:text="#{stale.mark}"></summary>
+    <summary><th:block th:replace="~{fragments :: sign('stale.mark')}"></th:block></summary>
     <span th:if="${!view.hasDetail()}" th:text="#{${view.key}(${view.arg})}"></span>
     <span th:if="${view.hasDetail()}" th:text="#{${view.key}(#{${view.detailKey}})}"></span>
   </details>
@@ -402,7 +409,7 @@
         <th:block th:replace="~{fragments :: ageBadge(${headline.oldest}, 'balance.asOf', null, 'headline-age')}"></th:block>
       </div>
       <details th:if="${headline.hasStale()}" class="stale headline-stale">
-        <summary th:text="#{stale.mark}"></summary>
+        <summary><th:block th:replace="~{fragments :: sign('stale.mark')}"></th:block></summary>
         <div>
           <p th:text="#{headline.stale.intro}"></p>
           <ul class="stale-parts">
@@ -432,7 +439,7 @@
     and the words only: its cause is a need of its own, said once.
   -->
   <section th:fragment="headlineBlock(block)" class="headline-block today-block" id="headlines" aria-labelledby="headline-title">
-    <div class="headline-main" th:id="${block.isTotal()} ? 'yours-in-total'">
+    <div class="headline-main" th:id="${block.isTotal()} ? 'yours-in-total'" th:with="ageOf=#{${block.titleKey}}">
       <div class="scope-switch" role="group" th:aria-label="#{today.scope.label}">
         <a th:href="@{/}" th:attr="aria-current=${block.isPrivate()} ? 'true' : null" th:text="#{today.scope.private}"></a>
         <a th:href="@{/(scope='business')}" th:attr="aria-current=${block.isBusiness()} ? 'true' : null" th:text="#{today.scope.business}"></a>
@@ -446,7 +453,7 @@
         <div class="age-line headline-meta">
           <span th:if="${block.severalParts}" th:text="#{headline.oldest}"></span>
           <th:block th:replace="~{fragments :: ageBadge(${block.oldest}, 'balance.asOf', null, 'headline-age')}"></th:block>
-          <span th:if="${block.stale}" class="out-of-date" th:text="#{stale.mark}"></span>
+          <span th:if="${block.stale}" class="out-of-date" th:title="#{stale.mark}"><th:block th:replace="~{fragments :: sign('stale.mark')}"></th:block></span>
           <th:block th:each="link : ${block.buildUps}">
             <a class="headline-buildup" th:href="@{/build-up/{slug}(slug=${link.slug})}" th:text="#{today.buildUp(#{${link.titleKey}})}"></a>
             <details th:replace="~{fragments :: help(${link.titleKey}, 'today.buildUp.what')}"></details>
@@ -480,14 +487,14 @@
     the page, so on a phone the number and what needs you come first; from 64rem they sit on the headline block, beside the number.
   -->
   <div th:fragment="headlineSide(block)" th:if="${block.hasSide()}" class="headline-side" role="group" th:aria-label="#{today.side.label}">
-      <div th:if="${block.hasStillToCome()}" class="mini" id="headline-still-to-come">
+      <div th:if="${block.hasStillToCome()}" class="mini" id="headline-still-to-come" th:with="ageOf=#{overview.stillToCome}">
         <div class="mini-head">
           <span class="mini-label" th:text="#{overview.stillToCome}"></span>
           <strong class="amount mini-amount" th:text="${block.stillToCome.total}"></strong>
         </div>
         <th:block th:if="${block.stillToCome.hasBasis()}"><div th:replace="~{fragments :: fixedBasis(${block.stillToCome.basis})}"></div></th:block>
       </div>
-      <div th:if="${block.wealth.hasAccounts}" class="mini" id="headline-wealth">
+      <div th:if="${block.wealth.hasAccounts}" class="mini" id="headline-wealth" th:with="ageOf=#{wealth.netWorth}">
         <div class="mini-head">
           <span class="mini-label" th:text="#{wealth.netWorth}"></span>
           <a th:if="${block.wealth.total.shown()}" th:href="@{/wealth}" class="amount mini-amount" th:classappend="${block.wealth.total.negative} ? 'negative'" th:text="${block.wealth.total.amount}"></a>
@@ -498,17 +505,17 @@
         <div th:if="${block.wealth.hasOldest()}" class="age-line">
           <span th:text="#{overview.wealth.age}"></span>
           <th:block th:replace="~{fragments :: ageBadge(${block.wealth.oldest}, 'balance.asOf', 'wealth.age.balances', null)}"></th:block>
-          <span th:if="${block.wealth.stale}" class="out-of-date" th:text="#{stale.mark}"></span>
+          <span th:if="${block.wealth.stale}" class="out-of-date" th:title="#{stale.mark}"><th:block th:replace="~{fragments :: sign('stale.mark')}"></th:block></span>
         </div>
       </div>
-      <div th:if="${block.hasRunway()}" class="mini" id="runway-line">
+      <div th:if="${block.hasRunway() and @menu.pages().runway}" class="mini" id="runway-line" th:with="ageOf=#{runway.title}">
         <div class="mini-head">
           <a th:href="@{/runway}" th:if="${block.runway.savings.shown()}" th:text="#{overview.runway(${block.runway.savings.months})}"></a>
           <a th:href="@{/runway}" th:unless="${block.runway.savings.shown()}" th:text="#{overview.runway.hidden(#{${block.runway.savings.shortKey}})}"></a>
           <details th:replace="~{fragments :: help('runway.title', 'runway.what')}"></details>
         </div>
         <div th:replace="~{fragments :: runwayAgeLine(${block.runway})}"></div>
-        <span th:if="${block.runway.savings.shown() and block.runway.savings.stale}" class="out-of-date" th:text="#{stale.mark}"></span>
+        <span th:if="${block.runway.savings.shown() and block.runway.savings.stale}" class="out-of-date" th:title="#{stale.mark}"><th:block th:replace="~{fragments :: sign('stale.mark')}"></th:block></span>
       </div>
   </div>
 
@@ -516,7 +523,7 @@
     A need card of Today (issue #724): a large count or short word, what it is, one button. The first card's button is filled, the others outlined. The
     item keeps the id the old Needs you card gave it. A consent has the Renew form (a POST), not a link.
   -->
-  <article th:fragment="needCard(item, first)" class="need-card" th:classappend="${item.warning} ? 'warn'" th:id="${item.id}" th:attr="data-need=${item.code()}">
+  <article th:fragment="needCard(item, first)" class="need-card" th:with="ageOf=${item.hasForecast()} ? #{forecast.title}" th:classappend="${item.warning} ? 'warn'" th:id="${item.id}" th:attr="data-need=${item.code()}">
     <div class="need-body">
       <p class="need-count">
         <span th:if="${item.warning}" class="need-sign" aria-hidden="true" th:text="#{overview.needsYou.sign}"></span>
@@ -525,10 +532,6 @@
       </p>
       <p th:unless="${item.hasNested()}" class="need-what" th:text="#{${item.textKey}(${item.arg0}, ${item.arg1}, ${item.arg2})}"></p>
       <p th:if="${item.hasNested()}" class="need-what" th:text="#{${item.textKey}(#{${item.nestedKey}}, ${item.arg1})}"></p>
-      <ul th:if="${item.hasAccounts()}" class="attention need-accounts">
-        <li th:each="row : ${item.accounts}"><a th:href="@{/accounts/{id}(id=${row.id})}" th:text="${row.name}"></a></li>
-      </ul>
-      <th:block th:if="${item.hasStale()}"><th:block th:replace="~{fragments :: stale(${item.stale})}"></th:block></th:block>
       <th:block th:if="${item.hasForecast()}">
         <p class="need-what pending" th:text="${item.forecastNegative()} ? #{overview.forecast.negative} : #{overview.forecast.threshold(${item.forecast.threshold})}"></p>
         <div th:replace="~{fragments :: forecastAge(${item.forecast.headline}, ${item.forecast.basis})}"></div>
@@ -539,6 +542,12 @@
     </form>
     <a th:unless="${item.renews()}" class="button need-action" th:classappend="${first} ? 'filled' : 'outlined'" th:href="@{${item.href}}" th:text="#{${item.buttonKey}}"></a>
   </article>
+
+  <!-- The accounts a cause of Today leaves out of date (issue #846), each with its own reason when the cause itself is not the reason. -->
+  <ul th:fragment="causeAccounts(accounts)" class="cause-accounts">
+    <li th:each="row : ${accounts}"><a th:href="@{/accounts/{id}(id=${row.id})}" th:text="${row.name}"></a>
+      <span th:if="${row.stale != null}" class="muted" th:text="${row.stale.hasDetail()} ? #{${row.stale.key}(#{${row.stale.detailKey}})} : #{${row.stale.key}(${row.stale.arg})}"></span></li>
+  </ul>
 
   <!-- When transactions were last delivered (issue #110): a short phrase that names what it dates; the date opens on tap or hover. -->
   <span th:fragment="delivered(view)" class="muted delivered">
@@ -681,7 +690,7 @@
       <th:block th:replace="~{fragments :: ageBadge(${headline.oldest}, 'balance.asOf', 'forecast.age.balances', 'headline-age')}"></th:block>
     </div>
     <details th:if="${headline.shown() and headline.hasStale()}" class="stale headline-stale">
-      <summary th:text="#{stale.mark}"></summary>
+      <summary><th:block th:replace="~{fragments :: sign('stale.mark')}"></th:block></summary>
       <div>
         <p th:text="#{forecast.stale.intro}"></p>
         <ul class="stale-parts">
@@ -702,7 +711,7 @@
     <p>
       <a th:href="@{/runway}" th:if="${runway.savings.shown()}" th:text="#{overview.runway(${runway.savings.months})}"></a>
       <a th:href="@{/runway}" th:unless="${runway.savings.shown()}" th:text="#{overview.runway.hidden(#{${runway.savings.shortKey}})}"></a>
-      <details th:if="${runway.savings.shown() and runway.savings.stale}" class="stale"><summary th:text="#{stale.mark}"></summary><span th:text="#{runway.stale}"></span></details>
+      <details th:if="${runway.savings.shown() and runway.savings.stale}" class="stale"><summary><th:block th:replace="~{fragments :: sign('stale.mark')}"></th:block></summary><span th:text="#{runway.stale}"></span></details>
     </p>
     <div th:replace="~{fragments :: runwayAge(${runway})}"></div>
   </th:block>
@@ -735,7 +744,7 @@
   </th:block>
   <th:block th:fragment="runwayStaleOnly(page)">
     <details th:if="${page.hasStale()}" class="stale runway-stale">
-      <summary th:text="#{stale.mark}"></summary>
+      <summary><th:block th:replace="~{fragments :: sign('stale.mark')}"></th:block></summary>
       <div>
         <p th:text="#{runway.stale.intro}"></p>
         <ul class="stale-parts">

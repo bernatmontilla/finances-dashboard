@@ -61,10 +61,10 @@ file only partly held is completed by a later file that holds it in full. A day 
 only, and the report names it. On an investment account fed by CSV files, a file with only a date and a value per row adds those values to the balance history in the same way.
 
 Every balance is shown with its age in words ("today 07:10", "yesterday", "12 days ago"), and a
-balance that may be out of date carries a *Stale* mark; tap it (or hover it) for the reason: *sync
+balance that may be out of date carries a ⚠; tap it (or hover it) for the reason: *sync
 failed*, *consent expired*, *no successful sync for 2 days* or *not updated for 20 days*. A bank account
 is judged by its sync, a manual or CSV account by the date of its newest balance, with the limits above.
-The overview says so in one line at the top, and announces a bank consent that ends within 14 days with a
+*Today* says each cause once, under the number, with the way to fix it, and announces a bank consent that ends within 14 days with a
 *Renew* button before it makes anything stale. Archived accounts are not counted.
 
 ### Reservations or fixed costs?

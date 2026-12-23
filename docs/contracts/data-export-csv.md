@@ -533,13 +533,14 @@ on a day are the row with the newest `applies_from` on or before it. Ordered by 
 
 ## appearance.csv
 
-The theme the owner chose in Settings (issue #305): exactly one row, always present. `theme` is `system` until the owner saves a choice, so a
+The theme and the pages in the menu the owner chose in Settings (issues #305 and #846): exactly one row, always present. `theme` is `system` until the owner saves a choice, so a
 database from before this file existed exports `system` with an empty `changed_at`.
 
 | Column | Content |
 |---|---|
 | `theme` | `system` (follow the device), `light` or `dark` |
-| `changed_at` | when the owner last saved the choice (UTC); empty until the first save |
+| `changed_at` | when the owner last saved the theme (UTC); empty until the first save |
+| `menu_pages` | which saving and budget pages the menu shows: `used` (only the ones in use, the default) or `all`. Added as the last column, so the columns before it keep their place |
 
 ## inbox_start.csv
 

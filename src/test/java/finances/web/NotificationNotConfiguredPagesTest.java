@@ -2,6 +2,7 @@ package finances.web;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import finances.testing.StaleSign;
 import java.io.IOException;
 import java.net.URI;
 import java.net.http.HttpClient;
@@ -66,7 +67,7 @@ class NotificationNotConfiguredPagesTest {
 
         assertThat(section).contains("No notification channel is configured.").contains("docs/install.md")
                 .doesNotContain("Send a test").doesNotContain("action=\"/settings/notifications").doesNotContain("Include amounts and names")
-                .doesNotContain("⚠ out of date");
+                .doesNotContain(StaleSign.SIGN);
         assertThat(page).satisfies(PageAssertions.ONLY_THE_APP_SCRIPT);
     }
 

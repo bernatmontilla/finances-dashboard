@@ -15,6 +15,7 @@ import finances.categories.CategoryService;
 import finances.money.Money;
 import finances.money.Rhythm;
 import finances.sync.FakeAfterTaxSource;
+import finances.testing.StaleSign;
 import java.io.IOException;
 import java.net.URI;
 import java.net.http.HttpClient;
@@ -271,13 +272,15 @@ class OverviewPagesTest {
         }
         incomeProposals.detect();
 
-        String needs = card(overview(), "needs-you");
+        String page = overview();
+        String needs = card(page, "needs-you");
+        String causes = card(page, "out-of-date");
 
-        assertThat(needs).doesNotContain("Nothing needs you").contains("5 things need you");
+        assertThat(needs).doesNotContain("Nothing needs you").contains("4 things need you").doesNotContain("id=\"attention\"");
         assertThat(count(needs, "<article class=\"need-card")).as("at most three cards").isEqualTo(3);
-        assertThat(needs.indexOf("id=\"attention\"")).isLessThan(needs.indexOf("id=\"forecast-warning\""));
+        assertThat(page.indexOf("id=\"out-of-date\"")).as("why figures are out of date comes before what else waits").isLessThan(page.indexOf("id=\"needs-you\""));
         assertThat(needs.indexOf("id=\"forecast-warning\"")).isLessThan(needs.indexOf("id=\"review-inbox\""));
-        assertThat(needs).containsOnlyOnce("id=\"attention\"").contains("href=\"/accounts/" + old + "\"").contains(">Old Manual Account</a>");
+        assertThat(causes).containsOnlyOnce("id=\"attention\"").contains("not updated for").contains("href=\"/accounts/" + old + "\"").contains(">Old Manual Account</a>");
         assertThat(needs).containsOnlyOnce("id=\"forecast-warning\"").contains("href=\"/forecast\"");
         String forecastCard = needs.substring(needs.indexOf("id=\"forecast-warning\""));
         forecastCard = forecastCard.substring(0, forecastCard.indexOf("</article>"));
@@ -287,14 +290,14 @@ class OverviewPagesTest {
         assertThat(forecastCard).contains("forecast-age");
         assertThat(needs).containsOnlyOnce("id=\"review-inbox\"").contains("href=\"/review\"").contains("to categorise");
         String also = needs.substring(needs.indexOf("class=\"also-list\""));
-        assertThat(needs).as("the fourth is a link in the line of links").containsOnlyOnce("id=\"transfer-proposals\"");
-        assertThat(also).contains("<a id=\"transfer-proposals\" href=\"/review/transfers\">").contains("1 possible transfer to confirm");
-        assertThat(needs).as("the fifth is a link too").containsOnlyOnce("id=\"income-proposals\"");
+        assertThat(needs.substring(0, needs.indexOf("class=\"also-list\""))).as("the third is a card").contains("id=\"transfer-proposals\"");
+        assertThat(needs).as("the fourth is a link in the line of links").containsOnlyOnce("id=\"income-proposals\"");
         assertThat(also).contains("<a id=\"income-proposals\" href=\"/review/income\">").contains("1 possible income source to look at");
         assertThat(count(needs.substring(0, needs.indexOf("class=\"also-list\"")), "<article class=\"need-card")).isEqualTo(3);
-        assertThat(count(also, "<a id=")).as("two links").isEqualTo(2);
+        assertThat(count(also, "<a id=")).as("one link").isEqualTo(1);
         assertThat(needs).as("a sign beside the cards that warn, hidden from a screen reader").contains("<span class=\"need-sign\" aria-hidden=\"true\">!</span>");
-        assertThat(needs).as("the first button is filled, the others outlined").containsPattern("class=\"button need-action filled\" href=\"/accounts/" + old + "\"")
+        assertThat(causes).as("the first fix is the filled button of the page").containsPattern("class=\"button cause-action filled\" href=\"/accounts/" + old + "\"");
+        assertThat(needs).as("so the cards have outlined ones").doesNotContain("need-action filled")
                 .containsPattern("class=\"button need-action outlined\" href=\"/forecast\"");
     }
 
@@ -474,7 +477,7 @@ class OverviewPagesTest {
     void theBarOfABudgetHasTheColourOfItsStateAndTheWordSaysTheSame() throws Exception {
         String css = Files.readString(Path.of("src/main/resources/static/app.css")).replaceAll("(?s)/\\*.*?\\*/", "");
         assertThat(css).contains(".budget-rows .progress { --state: var(--in); }")
-                .contains(".budget-rows > li.near .progress { --state: var(--attention); }")
+                .contains(".budget-rows > li.near .progress, .budget-rows > li.ahead .progress { --state: var(--attention); }")
                 .contains(".budget-rows > li.over .progress { --state: var(--over); }")
                 .contains(".budget-rows .progress progress::-webkit-progress-value { background: var(--state); }")
                 .contains(".budget-rows .progress progress::-moz-progress-bar { background: var(--state); }");
@@ -501,12 +504,12 @@ class OverviewPagesTest {
         String wealth = headlineSide(overview());
 
         assertThat(wealth).contains("-€400.00").contains("amount mini-amount negative")
-                .contains("Below zero: you owe more than you have.").contains("href=\"/wealth\"").doesNotContain("⚠ out of date");
+                .contains("Below zero: you owe more than you have.").contains("href=\"/wealth\"").doesNotContain(StaleSign.SIGN);
 
         account("Old Manual Account", Scope.PRIVATE, Kind.CURRENT, 1_000, today().minusDays(400));
 
         String stale = headlineSide(overview());
-        assertThat(stale).contains("⚠ out of date").contains("href=\"/wealth\"").doesNotContain("class=\"stale-parts\"");
+        assertThat(stale).contains(StaleSign.SIGN).contains("href=\"/wealth\"").doesNotContain("class=\"stale-parts\"");
     }
 
     @Test
@@ -540,7 +543,7 @@ class OverviewPagesTest {
 
         String budgets = card(overview(), "budgets-card");
 
-        assertThat(budgets).contains("All budgets are on track.").contains("Read from transactions").contains("href=\"/budgets\"").doesNotContain("⚠ out of date")
+        assertThat(budgets).contains("All budgets are on track.").contains("Read from transactions").contains("href=\"/budgets\"").doesNotContain(StaleSign.SIGN)
                 .doesNotContain("id=\"budget-attention\"");
     }
 
@@ -552,7 +555,7 @@ class OverviewPagesTest {
 
         String budgets = card(overview(), "budgets-card");
 
-        assertThat(budgets).contains("All budgets are on track.").contains("⚠ out of date").contains("Spending is read from transactions")
+        assertThat(budgets).contains("All budgets are on track.").contains(StaleSign.SIGN).contains("Spending is read from transactions")
                 .doesNotContain("<details class=\"details\"");
     }
 
@@ -568,7 +571,7 @@ class OverviewPagesTest {
         assertThat(line).isPositive();
         String sentence = stale.substring(line, stale.indexOf("</div>", stale.indexOf("class=\"stale\"", line)));
         assertThat(sentence).as("the mark is inside the sentence's own line").contains("All budgets are on track.").contains("class=\"stale\"")
-                .containsPattern("<summary>[^<]*out of date</summary>");
+                .contains("<summary>" + StaleSign.SIGN + ": Budgets</span></summary>");
         assertThat(stale).as("the age line and its own mark are unchanged").contains("Spending is read from transactions");
 
         deliver(current, -1_000, "B-FRESH-2", today());
@@ -610,7 +613,7 @@ class OverviewPagesTest {
 
         String group = still.substring(still.indexOf("id=\"fixed-costs-private\""));
         assertThat(group.indexOf("class=\"date-rows\"")).as("the rows come first, then what they rest on").isLessThan(group.indexOf("Matched against transactions"));
-        assertThat(group).contains("Matched against transactions").contains("⚠ out of date").contains("class=\"stale\"").doesNotContain("<details class=\"details\"");
+        assertThat(group).contains("Matched against transactions").contains(StaleSign.SIGN).contains("class=\"stale\"").doesNotContain("<details class=\"details\"");
     }
 
     @Test
@@ -625,7 +628,7 @@ class OverviewPagesTest {
 
         assertThat(card(page, "needs-you")).as("the archived account is not a need: accounts in use only").doesNotContain("id=\"attention\"");
         String group = card(page, "still-to-come");
-        assertThat(group.substring(group.indexOf("id=\"fixed-costs-private\""))).contains("class=\"stale\"").contains("<summary>⚠ out of date</summary>")
+        assertThat(group.substring(group.indexOf("id=\"fixed-costs-private\""))).contains("class=\"stale\"").contains("<summary>" + StaleSign.SIGN + ": ")
                 .containsPattern("title=\"[^\"]*\\d+ days");
     }
 
@@ -663,26 +666,29 @@ class OverviewPagesTest {
         return id;
     }
 
-    /** Hard rule 9 on Today: a source that is out of date and falls past the third need is a link, and its reason stays beside it. */
+    /** Issue #846: several causes stand in one banner, each once, with its reason and its fix, however many there are. */
     @Test
-    void aStaleSourceThatFallsPastTheThirdNeedIsALinkAndKeepsItsReason() throws Exception {
+    void everyCauseStandsInTheOneBannerWithItsReasonAndItsFix() throws Exception {
         account("Example Bank business", Scope.BUSINESS, Kind.CURRENT, 15_000, today());
-        expiredConsentWithAccount("Example Bank", 1);
-        expiredConsentWithAccount("Sample Savings Bank", 2);
+        long one = expiredConsentWithAccount("Example Bank", 1);
+        long two = expiredConsentWithAccount("Sample Savings Bank", 2);
         fetchAfterTax(Instant.now(clock).minus(java.time.Duration.ofDays(30)));
 
-        String needs = card(overview(), "needs-you");
+        String page = overview();
 
-        assertThat(needs).contains("4 things need you");
-        assertThat(count(needs.substring(0, needs.indexOf("class=\"also-list\"")), "<article class=\"need-card")).isEqualTo(3);
-        String also = needs.substring(needs.indexOf("class=\"also-list\""));
-        assertThat(also).contains("<a id=\"stale-after-tax\" href=\"/settings/sources#after-tax\">").contains("The after-tax source is out of date.")
-                .contains("<summary>⚠ out of date</summary>").contains("the figure from the source is 30 days old");
+        String causes = card(page, "out-of-date");
+        assertThat(causes).contains("Some figures are out of date").contains("/settings/bank/consents/" + one + "/renew").contains("/settings/bank/consents/" + two + "/renew")
+                .contains("id=\"stale-after-tax\"").contains("The after-tax source is out of date.").contains("the figure from the source is 30 days old")
+                .contains("href=\"/settings/sources#after-tax\"");
+        assertThat(page).as("nothing else waits, and nothing says that nothing does").doesNotContain("id=\"needs-you\"").doesNotContain("Nothing needs you");
     }
 
-    /** Hard rule 9 on Today: a forecast that falls past the third need is a link without the amount, since that line has no place for its age. */
+    /**
+     * Hard rule 9 on Today: the forecast comes before what only waits, so it is a card with its age. Only three changed sources at once (never seen) push it
+     * to the line of links, which has no place for an age: the sentence of that link therefore takes no amount.
+     */
     @Test
-    void aForecastThatFallsPastTheThirdNeedIsALinkWithoutAnAmount() throws Exception {
+    void theForecastIsACardWithItsAgeHoweverManyFiguresAreOutOfDateAndItsLinkNeverCarriesAnAmount() throws Exception {
         account("Example Bank business", Scope.BUSINESS, Kind.CURRENT, 15_000, today());
         account("Example Bank current", Scope.PRIVATE, Kind.CURRENT, 100_000, today());
         fixedCosts.create("Example Landlord", Scope.PRIVATE, Money.eur(120_000), Rhythm.MONTHLY, today().plusDays(3), null, null, null);
@@ -693,9 +699,9 @@ class OverviewPagesTest {
 
         String needs = card(overview(), "needs-you");
 
-        assertThat(count(needs.substring(0, needs.indexOf("class=\"also-list\"")), "<article class=\"need-card")).isEqualTo(3);
-        String also = needs.substring(needs.indexOf("class=\"also-list\""));
-        assertThat(also).contains("<a id=\"forecast-warning\" href=\"/forecast\">").contains("see the forecast").doesNotContain("Expected lowest balance");
+        String forecast = needs.substring(needs.indexOf("id=\"forecast-warning\""));
+        assertThat(forecast.substring(0, forecast.indexOf("</article>"))).contains("Expected lowest balance").contains("forecast-age");
+        assertThat(java.util.ResourceBundle.getBundle("messages").getString("today.also.forecast")).contains("see the forecast").doesNotContain("{");
     }
 
     private void fetchAfterTax(Instant asOf) throws Exception {
@@ -706,18 +712,17 @@ class OverviewPagesTest {
     }
 
     @Test
-    void aStaleAfterTaxSourceIsAnItemOfTheNeedsYouCardWithItsReasonAndAFreshOneIsNot() throws Exception {
+    void aStaleAfterTaxSourceIsACauseWithItsReasonAndAFreshOneIsNot() throws Exception {
         account("Example Bank business", Scope.BUSINESS, Kind.CURRENT, 15_000, today());
         fetchAfterTax(Instant.now(clock).minus(java.time.Duration.ofDays(30)));
 
-        String needs = card(overview(), "needs-you");
+        String needs = card(overview(), "out-of-date");
         assertThat(needs).contains("id=\"stale-after-tax\"").contains("The after-tax source is out of date.").contains("the figure from the source is 30 days old")
                 .contains("href=\"/settings/sources#after-tax\"").doesNotContain("Nothing needs you").doesNotContain("id=\"stale-private-expenses\"");
-        assertThat(needs).containsPattern("<summary>[^<]*out of date</summary>");
 
         fetchAfterTax(Instant.now(clock).minusSeconds(600));
 
-        assertThat(card(overview(), "needs-you")).as("a fresh answer takes the item away").doesNotContain("id=\"stale-after-tax\"").contains("Nothing needs you");
+        assertThat(overview()).as("a fresh answer takes the banner away").doesNotContain("id=\"out-of-date\"").contains("Nothing needs you");
     }
 
     /** Issue #45: values of an earlier after-tax source are an item of the Needs you card while they are set apart, and "Nothing needs you" is back once none are. */

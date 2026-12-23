@@ -13,6 +13,7 @@ import finances.accounts.TransactionStatus;
 import finances.accounts.Kind;
 import finances.accounts.Scope;
 import finances.money.Money;
+import finances.testing.StaleSign;
 import java.io.IOException;
 import java.net.URI;
 import java.net.http.HttpClient;
@@ -202,7 +203,7 @@ class RunwayPagesTest {
         assertThat(page).contains("8.1 months").contains("This figure may be out of date").contains("Rainy day").contains("400 days ago");
         assertThat(overview).contains("id=\"runway-line\"").contains("Runway: 8.1 months (estimate)").contains("400 days ago");
         String line = overview.substring(overview.indexOf("id=\"runway-line\""));
-        assertThat(line).contains("⚠ out of date");
+        assertThat(line).contains(StaleSign.SIGN);
         assertThat(line.indexOf("400 days ago")).as("the age of the oldest balance is on the figure (hard rule 9)").isPositive();
         assertThat(line.substring(0, line.indexOf("class=\"today-grid\""))).as("the cause is a need of its own, not a list here").doesNotContain("class=\"stale-parts\"");
     }
@@ -240,7 +241,7 @@ class RunwayPagesTest {
         assertThat(page).contains("8.1 months").contains("Spending is read from transactions").contains("This figure may be out of date");
         // Issue #729: what the average rests on keeps its age and mark open, not in a fold of its own (hard rule 9).
         assertThat(page).contains("id=\"runway-basis\"").doesNotContain("details runway-basis");
-        assertThat(get("/").body().substring(get("/").body().indexOf("id=\"runway-line\""))).contains("⚠ out of date");
+        assertThat(get("/").body().substring(get("/").body().indexOf("id=\"runway-line\""))).contains(StaleSign.SIGN);
     }
 
     @Test
@@ -325,7 +326,7 @@ class RunwayPagesTest {
         String wealth = get("/wealth").body();
 
         assertThat(wealth).contains("Runway: 8.1 months (estimate)");
-        assertThat(lineOf(wealth)).contains("⚠ out of date").contains("400 days ago");
+        assertThat(lineOf(wealth)).contains(StaleSign.SIGN).contains("400 days ago");
 
         emptyDatabase();
         long old = everyday(100_000, today().minusDays(400));
@@ -333,7 +334,7 @@ class RunwayPagesTest {
         spendEveryMonth(old, 123_456);
 
         String other = get("/wealth").body();
-        assertThat(lineOf(other)).contains("⚠ out of date");
+        assertThat(lineOf(other)).contains(StaleSign.SIGN);
     }
 
     @Test
@@ -424,12 +425,12 @@ class RunwayPagesTest {
 
         assertThat(wealth).contains("id=\"wealth-runway-investments\"").contains("Runway with investments: 12.1 months (estimate)");
         assertThat(wealth.indexOf("id=\"wealth-runway-investments\"")).isGreaterThan(wealth.indexOf("id=\"wealth-history\""));
-        assertThat(lineOf(wealth)).doesNotContain("⚠ out of date");
+        assertThat(lineOf(wealth)).doesNotContain(StaleSign.SIGN);
 
         accounts.addBalance(fund, Money.eur(500_000), today().minusDays(400));
         jdbc.sql("delete from balance where account_id = ? and balance_date = ?").param(fund).param(today().toString()).update();
         String stale = get("/wealth").body();
-        assertThat(lineOf(stale)).contains("Runway with investments: 12.1 months (estimate)").contains("⚠ out of date");
+        assertThat(lineOf(stale)).contains("Runway with investments: 12.1 months (estimate)").contains(StaleSign.SIGN);
     }
 
     @Test

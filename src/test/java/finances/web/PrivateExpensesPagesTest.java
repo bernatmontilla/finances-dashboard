@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import finances.accounts.AccountService;
 import finances.sync.FakePrivateExpensesSource;
+import finances.testing.StaleSign;
 import java.io.IOException;
 import java.net.URI;
 import java.net.URLEncoder;
@@ -145,7 +146,7 @@ class PrivateExpensesPagesTest {
         assertThat(empty).contains("Private-expenses source").contains("A source is configured (plain http).")
                 .contains("A token file is in the data folder.").contains("Nothing stored yet.").contains("Not fetched yet.")
                 .contains("Test the source").contains("Fetch everything").contains("cannot see a booking dated before that window")
-                .doesNotContain("Confirm removal").doesNotContain("⚠ out of date");
+                .doesNotContain("Confirm removal").doesNotContain(StaleSign.SIGN);
         assertNoSecretsIn(empty);
         assertThat(SOURCE.requests()).as("a page never calls the source").isEmpty();
         assertThat(get("/transactions").body()).doesNotContain("Private expenses from the bookkeeping tool");
@@ -163,7 +164,7 @@ class PrivateExpensesPagesTest {
 
         assertThat(settings).contains("The source answered and the list was applied.").contains("fetched")
                 .contains("3 added, 0 updated, 0 marked removed, 0 restored").containsPattern("The list is as of</span>\\s*<details[^>]*>\\s*<summary>(today|yesterday)</summary>\\s*<span>\\((today|yesterday) \\d\\d:\\d\\d\\)</span>")
-                .doesNotContain("⚠ out of date");
+                .doesNotContain(StaleSign.SIGN);
         assertNoSecretsIn(settings);
         assertThat(SOURCE.requests().getFirst().header("Authorization")).isEqualTo("Bearer " + TOKEN);
         assertThat(SOURCE.requests().getFirst().query()).isEqualTo("from=" + LocalDate.now().minusYears(1).withDayOfYear(1));
@@ -171,7 +172,7 @@ class PrivateExpensesPagesTest {
         String transactions = get("/transactions").body();
         assertThat(transactions).contains("Private expenses from the bookkeeping tool:").contains("Corner Grocery").contains("Example Gym")
                 .contains("Private expenses (bookkeeping)").contains("\u2212 \u20ac12.34").contains("€5.00").contains("Out: -€16.34").contains("In: €0.00")
-                .doesNotContain("⚠ out of date");
+                .doesNotContain(StaleSign.SIGN);
         assertThat(get("/transactions?q=gym").body()).contains("Example Gym").doesNotContain("\u2212 \u20ac12.34");
         assertThat(get("/transactions?account=" + bookkeepingAccountId()).body()).contains("Corner Grocery").contains("Example Gym");
         assertThat(get("/transactions?scope=private&direction=in").body()).as("a refund is listed but is no income").contains("€5.00");
@@ -243,9 +244,9 @@ class PrivateExpensesPagesTest {
 
         assertThat(held).contains("The answer could not be applied.").contains("held back: would remove 3 expenses")
                 .contains("The last answer would remove 3 expenses, so it was not applied").contains("Confirm removal of 3 expenses")
-                .contains("⚠ out of date").contains("the last answer would remove 3 expenses");
+                .contains(StaleSign.SIGN).contains("the last answer would remove 3 expenses");
         String transactions = get("/transactions").body();
-        assertThat(transactions).contains("⚠ out of date").contains("the last answer would remove 3 expenses").contains("Corner Grocery")
+        assertThat(transactions).contains(StaleSign.SIGN).contains("the last answer would remove 3 expenses").contains("Corner Grocery")
                 .doesNotContain("removed in the bookkeeping tool");
         assertNoSecretsIn(held);
         assertThat(held).as("the guarded fetch reads the same in Last fetch and in the list").doesNotContain("confirm it in the settings")
@@ -257,7 +258,7 @@ class PrivateExpensesPagesTest {
         String confirmed = press("confirm");
 
         assertThat(confirmed).contains("The source answered and the list was applied.").contains("0 added, 0 updated, 3 marked removed, 0 restored")
-                .doesNotContain("Confirm removal of").doesNotContain("⚠ out of date");
+                .doesNotContain("Confirm removal of").doesNotContain(StaleSign.SIGN);
         String after = get("/transactions").body();
         assertThat(after).containsPattern("<tr [^>]*class=\"[^\"]*removed\"").contains("removed in the bookkeeping tool").contains("Out: €0.00").contains("Corner Grocery");
         assertThat(get("/transactions/" + transactionId("exp-1")).body()).contains("removed in the bookkeeping tool").contains("for the party");
@@ -277,10 +278,10 @@ class PrivateExpensesPagesTest {
         String failed = press("test");
 
         assertThat(failed).contains("The answer could not be applied.").contains("failed: the source answered with a status other than 200")
-                .contains("⚠ out of date").contains("the source could not be used: the source answered with a status other than 200")
+                .contains(StaleSign.SIGN).contains("the source could not be used: the source answered with a status other than 200")
                 .doesNotContain("leaky-secret");
         assertNoSecretsIn(failed);
-        assertThat(get("/transactions").body()).contains("⚠ out of date").contains("Corner Grocery");
+        assertThat(get("/transactions").body()).contains(StaleSign.SIGN).contains("Corner Grocery");
         assertThat(get("/").body()).as("the Needs you card names the stale source and links to its settings (issue #379)")
                 .contains("id=\"stale-private-expenses\"").contains("The private-expenses source is out of date.").contains("href=\"/settings/sources#private-expenses\"")
                 .doesNotContain("leaky-secret");

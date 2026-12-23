@@ -13,6 +13,7 @@ import finances.accounts.TransactionStatus;
 import finances.categories.CategoryService;
 import finances.money.Money;
 import finances.money.Rhythm;
+import finances.testing.StaleSign;
 import java.io.IOException;
 import java.net.URI;
 import java.net.URLEncoder;
@@ -373,16 +374,16 @@ class BudgetPagesTest {
         accounts.addBalance(account, Money.eur(1000), today().minusDays(90));
 
         String page = get("/budgets").body();
-        assertThat(page).contains("Spending is read from transactions").contains("No transactions delivered yet").doesNotContain("⚠ out of date")
+        assertThat(page).contains("Spending is read from transactions").contains("No transactions delivered yet").doesNotContain(StaleSign.SIGN)
                 .doesNotContain("not updated for 90 days"); // issue #703: an account that holds no transaction does not decide the age
 
         spend(1000, "Groceries");
         String withDelivery = get("/budgets").body();
         assertThat(withDelivery).containsPattern("Read from transactions</span>\\s*<details[^>]*>\\s*<summary>today</summary>").contains("only as current as the latest delivery")
-                .contains("⚠ out of date");
+                .contains(StaleSign.SIGN);
 
         post("/budgets", Map.of("category", Long.toString(category("Groceries")), "amount", "10.00"));
-        assertThat(get("/").body()).contains("id=\"budget-attention\"").contains("Read from transactions").contains("⚠ out of date");
+        assertThat(get("/").body()).contains("id=\"budget-attention\"").contains("Read from transactions").contains(StaleSign.SIGN);
     }
 
     @Test
@@ -394,13 +395,13 @@ class BudgetPagesTest {
         String page = get("/budgets").body();
 
         assertThat(page).containsPattern("Read from transactions</span>\\s*<details[^>]*>\\s*<summary>today</summary>")
-                .doesNotContain("No transactions delivered yet").doesNotContain("⚠ out of date");
+                .doesNotContain("No transactions delivered yet").doesNotContain(StaleSign.SIGN);
     }
 
     @Test
     void aFreshAccountIsNotMarkedStale() throws Exception {
         spend(1000, "Groceries");
-        assertThat(get("/budgets").body()).containsPattern("Read from transactions</span>\\s*<details[^>]*>\\s*<summary>today</summary>").doesNotContain("⚠ out of date");
+        assertThat(get("/budgets").body()).containsPattern("Read from transactions</span>\\s*<details[^>]*>\\s*<summary>today</summary>").doesNotContain(StaleSign.SIGN);
     }
 
     @Test

@@ -11,6 +11,7 @@
     <p class="purpose" th:text="#{theme.purpose}"></p>
     <p th:replace="~{fragments :: error}"></p>
     <p th:if="${themeSaved}" class="notice" role="status" th:text="#{theme.saved}"></p>
+    <p th:if="${pagesSaved}" class="notice" role="status" th:text="#{pages.saved}"></p>
     <section>
       <form method="post" th:action="@{/settings/theme}">
         <th:block th:replace="~{fragments :: choices('theme', 'theme.legend', ${themeCodes}, ${themeChoice}, 'theme.option.', 'theme.intro')}"></th:block>
@@ -18,6 +19,27 @@
           <button type="submit" class="filled" th:text="#{theme.save}"></button>
         </p>
       </form>
+    </section>
+    <section id="pages">
+      <form method="post" th:action="@{/settings/pages}">
+        <th:block th:replace="~{fragments :: choices('pages', 'pages.legend', ${pagesCodes}, ${pagesChoice}, 'pages.option.', 'pages.intro')}"></th:block>
+        <p class="actions">
+          <button type="submit" class="filled" th:text="#{pages.save}"></button>
+        </p>
+      </form>
+      <!-- A hidden page can still be opened: using it once puts it in the menu, with no setting to change. -->
+      <th:block th:with="shown=${@menu.pages()}">
+        <th:block th:unless="${shown.everything()}">
+          <p th:text="#{pages.hidden}"></p>
+          <ul class="list">
+            <li th:unless="${shown.budgets}"><a th:href="@{/budgets}" th:text="#{nav.budgets}"></a> <span class="muted" th:text="#{pages.what.budgets}"></span></li>
+            <li th:unless="${shown.reservations}"><a th:href="@{/reservations}" th:text="#{nav.reservations}"></a> <span class="muted" th:text="#{pages.what.reservations}"></span></li>
+            <li th:unless="${shown.advances}"><a th:href="@{/advances}" th:text="#{nav.advances}"></a> <span class="muted" th:text="#{pages.what.advances}"></span></li>
+            <li th:unless="${shown.goals}"><a th:href="@{/goals}" th:text="#{nav.goals}"></a> <span class="muted" th:text="#{pages.what.goals}"></span></li>
+            <li th:unless="${shown.runway}"><a th:href="@{/runway}" th:text="#{nav.runway}"></a> <span class="muted" th:text="#{pages.what.runway}"></span></li>
+          </ul>
+        </th:block>
+      </th:block>
     </section>
   </main>
   <footer th:replace="~{fragments :: footer}"></footer>

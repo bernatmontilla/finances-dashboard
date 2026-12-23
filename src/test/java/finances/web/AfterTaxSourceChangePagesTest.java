@@ -7,6 +7,7 @@ import finances.accounts.Kind;
 import finances.accounts.Scope;
 import finances.money.Money;
 import finances.sync.FakeAfterTaxSource;
+import finances.testing.StaleSign;
 import java.io.IOException;
 import java.net.URI;
 import java.net.http.HttpClient;
@@ -156,7 +157,7 @@ class AfterTaxSourceChangePagesTest {
         }
         assertThat(settings).contains("No value received yet.").contains("Remove the old history").contains("/settings/after-tax/old-history/remove");
         assertThat(buildUp).contains("Not shown: the after-tax source has not given a valid value yet.").contains("Remove the old history in Settings")
-                .doesNotContain("/settings/after-tax/old-history/remove").doesNotContain("⚠ out of date");
+                .doesNotContain("/settings/after-tax/old-history/remove").doesNotContain(StaleSign.SIGN);
     }
 
     @Test

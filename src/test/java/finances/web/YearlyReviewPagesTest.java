@@ -356,13 +356,13 @@ class YearlyReviewPagesTest {
     void theCategoriesCarryTheIncompleteMarkWithABalanceGapAndNotWithout() throws Exception {
         notInJanuary();
         yearSoFar();
-        assertThat(categoriesSection(get("/yearly-review").body())).doesNotContain("class=\"pending\"");
+        assertThat(categoriesSection(get("/yearly-review").body())).doesNotContain(">incomplete</span>");
 
         jdbc.sql("delete from balance").update();
         accounts.addBalance(account, Money.eur(1000), LocalDate.now(clock).minusDays(90));
 
         assertThat(categoriesSection(get("/yearly-review").body()))
-                .contains("<span class=\"pending\">incomplete</span>");
+                .containsOnlyOnce("<span aria-hidden=\"true\">\u26A0</span><span class=\"visually-hidden\">incomplete</span>");
     }
 
     private static String categoriesSection(String page) {

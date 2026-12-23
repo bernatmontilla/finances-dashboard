@@ -10,6 +10,8 @@ import org.junit.jupiter.api.Test;
 /** What Today makes of the needs (issue #724), on plain values: no web layer, no database. Fictional names only. */
 class TodayViewsTest {
 
+    private static final AccountViews.StaleView OLD = new AccountViews.StaleView("stale.reason.not_updated", 40L, null);
+
     @Test
     void nothingNeedingTheOwnerIsEmptyAndHasNoCardAndNoLink() {
         TodayViews.Today today = TodayViews.of(List.of(TodayViews.toCategorise(0), TodayViews.transfers(0), TodayViews.splits(-2)));
@@ -21,14 +23,15 @@ class TodayViewsTest {
     }
 
     @Test
-    void theFirstThreeAreCardsInTheOrderOfUrgencyAndTheRestAreLinksThatKeepTheirIds() {
+    void aCauseIsApartAndTheFirstThreeOthersAreCardsInTheOrderOfUrgencyAndTheRestAreLinksThatKeepTheirIds() {
         TodayViews.Today today = TodayViews.of(List.of(TodayViews.splits(1), TodayViews.income(2), TodayViews.toCategorise(24),
-                TodayViews.consentExpired(5, "Example Bank"), TodayViews.transfers(3)));
+                TodayViews.consentExpired(5, "Example Bank", List.of()), TodayViews.transfers(3)));
 
-        assertThat(today.total()).isEqualTo(5);
-        assertThat(today.cards()).extracting(TodayViews.Item::id).containsExactly("consent-expired-5", "review-inbox", "transfer-proposals");
-        assertThat(today.also()).extracting(TodayViews.Item::id).containsExactly("income-proposals", "split-review");
-        assertThat(today.also()).extracting(TodayViews.Item::linkHref).containsExactly("/review/income", "/splits/review");
+        assertThat(today.causes()).as("why figures are out of date is said in the banner only (issue #846)").extracting(TodayViews.Item::id).containsExactly("consent-expired-5");
+        assertThat(today.total()).as("a cause is not counted a second time").isEqualTo(4);
+        assertThat(today.cards()).extracting(TodayViews.Item::id).containsExactly("review-inbox", "transfer-proposals", "income-proposals");
+        assertThat(today.also()).extracting(TodayViews.Item::id).containsExactly("split-review");
+        assertThat(today.also()).extracting(TodayViews.Item::linkHref).containsExactly("/splits/review");
     }
 
     @Test
@@ -43,14 +46,12 @@ class TodayViewsTest {
     }
 
     @Test
-    void aConsentHasTheRenewFormOnItsCardAndLeadsToItsPageInTheLineOfLinks() {
-        TodayViews.Item ended = TodayViews.consentExpired(7, "Example Bank").item();
+    void aConsentHasTheRenewFormAndOneThatEndsSoonLeadsToItsPageInTheLineOfLinks() {
+        TodayViews.Item ended = TodayViews.consentExpired(7, "Example Bank", List.of()).item();
         TodayViews.Item ends = TodayViews.consentEnds(9, "Sample Savings Bank", "2027-01-05", 10).item();
 
         assertThat(ended.renews()).isTrue();
         assertThat(ended.renewConsent()).isEqualTo(7);
-        assertThat(ended.linkHref()).isEqualTo("/settings/bank/consents/7");
-        assertThat(ended.bigKey()).isEqualTo("today.word.ended");
         assertThat(ends.renews()).isTrue();
         assertThat(ends.linkHref()).isEqualTo("/settings/bank/consents/9");
         assertThat(ends.count()).as("the days left").isEqualTo(10);
@@ -68,14 +69,15 @@ class TodayViewsTest {
 
     @Test
     void oneStaleAccountLeadsToItsPageSeveralToTheList() {
-        TodayViews.Item one = TodayViews.accountsStale(List.of(new TodayViews.AccountLink(4, "Savings"))).item();
-        TodayViews.Item two = TodayViews.accountsStale(List.of(new TodayViews.AccountLink(4, "Savings"), new TodayViews.AccountLink(5, "Loan"))).item();
+        TodayViews.Item one = TodayViews.accountsStale(List.of(new TodayViews.AccountLink(4, "Savings", OLD))).item();
+        TodayViews.Item two = TodayViews.accountsStale(List.of(new TodayViews.AccountLink(4, "Savings", OLD), new TodayViews.AccountLink(5, "Loan", OLD))).item();
 
         assertThat(one.id()).isEqualTo("attention");
         assertThat(one.href()).isEqualTo("/accounts/4");
         assertThat(two.href()).isEqualTo("/accounts");
-        assertThat(two.bigText()).isEqualTo("2");
+        assertThat(two.arg0()).isEqualTo(2);
         assertThat(two.hasAccounts()).isTrue();
+        assertThat(two.fewAccounts()).isTrue();
     }
 
     @Test
@@ -91,9 +93,9 @@ class TodayViewsTest {
     @Test
     void everyKindKeepsItsIdAndHasWhereItLeadsAsACardAndAsALink() {
         NotificationViews.FailureView failure = new NotificationViews.FailureView("5 January 2027, 07:10", "notifications.reason.status", 500);
-        List<TodayViews.Entry> all = List.of(TodayViews.consentExpired(1, "Example Bank"), TodayViews.sourceChanged(Needs.AFTER_TAX),
+        List<TodayViews.Entry> all = List.of(TodayViews.consentExpired(1, "Example Bank", List.of()), TodayViews.sourceChanged(Needs.AFTER_TAX),
                 TodayViews.sourceChanged(Needs.PRIVATE_EXPENSES), TodayViews.sourceChanged(Needs.BUSINESS_FIXED_COSTS),
-                TodayViews.accountsStale(List.of(new TodayViews.AccountLink(4, "Savings"))),
+                TodayViews.accountsStale(List.of(new TodayViews.AccountLink(4, "Savings", OLD))),
                 TodayViews.afterTaxStale(new AccountViews.StaleView("stale.reason.source_old.days", 30L, null)),
                 TodayViews.privateExpensesStale(new AccountViews.StaleView("stale.reason.source_old.days", 30L, null)),
                 TodayViews.consentEnds(2, "Sample Savings Bank", "2027-01-05", 10), TodayViews.notificationFailed(failure), TodayViews.toCategorise(2),
@@ -104,8 +106,10 @@ class TodayViewsTest {
                 "review-inbox", "fixed-cost-flags", "transfer-proposals", "income-proposals", "split-review");
         for (TodayViews.Entry entry : all) {
             TodayViews.Item item = entry.item();
-            assertThat(item.linkHref()).as(item.id()).isNotBlank();
-            assertThat(item.linkKey()).as(item.id()).isNotBlank();
+            if (TodayViews.of(List.of(entry)).causes().isEmpty()) {
+                assertThat(item.linkHref()).as(item.id()).isNotBlank();
+                assertThat(item.linkKey()).as(item.id()).isNotBlank();
+            }
             assertThat(item.renews() ? item.renewConsent().toString() : item.href()).as(item.id()).isNotBlank();
             assertThat(item.buttonKey()).as(item.id()).isNotBlank();
         }

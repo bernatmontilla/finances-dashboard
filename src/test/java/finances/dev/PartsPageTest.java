@@ -2,6 +2,7 @@ package finances.dev;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import finances.testing.StaleSign;
 import finances.testing.TemporaryDataFolder;
 import finances.web.DemoPartsViews;
 import java.io.IOException;
@@ -80,7 +81,7 @@ class PartsPageTest {
     void aStaleFigureReadsOutOfDate() {
         String page = render();
 
-        assertThat(page).contains("\u26A0 out of date").doesNotContain("Stale").doesNotContain("\u26A0 Stale");
+        assertThat(page).contains(StaleSign.SIGN).doesNotContain("Stale").doesNotContain("\u26A0 Stale");
     }
 
     @Test

@@ -30,15 +30,15 @@
         <h2 class="visually-hidden" th:text="#{yearlyReview.summary}"></h2>
         <div class="card review-figure">
           <strong class="review-number amount incoming" th:text="#{monthlyReview.savings.income(${view.savings.income})}"></strong>
-          <span class="pending" th:if="${view.incomplete}" th:text="#{yearlyReview.incomplete.mark}"></span>
+          <span class="out-of-date" th:if="${view.incomplete}" th:title="#{yearlyReview.incomplete.mark}"><th:block th:replace="~{fragments :: sign('yearlyReview.incomplete.mark')}"></th:block></span>
         </div>
         <div class="card review-figure">
           <strong class="review-number amount" th:text="#{monthlyReview.savings.spending(${view.savings.spending})}"></strong>
-          <span class="pending" th:if="${view.incomplete}" th:text="#{yearlyReview.incomplete.mark}"></span>
+          <span class="out-of-date" th:if="${view.incomplete}" th:title="#{yearlyReview.incomplete.mark}"><th:block th:replace="~{fragments :: sign('yearlyReview.incomplete.mark')}"></th:block></span>
         </div>
         <div id="savings" class="card review-figure" th:classappend="${view.savings.negative} ? 'negative'">
           <strong class="review-number amount" th:text="#{monthlyReview.savings.amount(${view.savings.amount})}"></strong>
-          <span class="pending" th:if="${view.incomplete}" th:text="#{yearlyReview.incomplete.mark}"></span>
+          <span class="out-of-date" th:if="${view.incomplete}" th:title="#{yearlyReview.incomplete.mark}"><th:block th:replace="~{fragments :: sign('yearlyReview.incomplete.mark')}"></th:block></span>
           <span class="review-detail amount" th:if="${view.savings.hasPercent()}" th:text="#{monthlyReview.savings.rate(${view.savings.percent})}"></span>
           <span class="review-detail" th:unless="${view.savings.hasPercent()}" th:text="#{monthlyReview.savings.rate.label}"></span>
           <span class="review-detail" th:if="${view.savings.hasPercent()}" th:text="#{yearlyReview.savings.percent(${view.savings.percent})}"></span>
@@ -108,7 +108,7 @@
               <tr id="months-total">
                 <th scope="row" th:text="#{yearlyReview.total}"></th>
                 <td class="amount incoming"><strong th:text="#{yearlyReview.month.income(${view.income})}"></strong></td>
-                <td class="amount wraps"><strong th:text="#{yearlyReview.month.spent(${view.spent})}"></strong> <span class="pending" th:if="${view.incomplete}" th:text="#{yearlyReview.incomplete.mark}"></span></td>
+                <td class="amount wraps"><strong th:text="#{yearlyReview.month.spent(${view.spent})}"></strong> <span class="out-of-date" th:if="${view.incomplete}" th:title="#{yearlyReview.incomplete.mark}"><th:block th:replace="~{fragments :: sign('yearlyReview.incomplete.mark')}"></th:block></span></td>
               </tr>
             </tbody>
           </table>
@@ -117,14 +117,17 @@
 
       <section id="categories" class="card">
         <h2 id="categories-heading" th:text="#{yearlyReview.categories}"></h2>
-        <span class="pending" th:if="${view.incomplete}" th:text="#{yearlyReview.incomplete.mark}"></span>
+        <span class="out-of-date" th:if="${view.incomplete}" th:title="#{yearlyReview.incomplete.mark}"><th:block th:replace="~{fragments :: sign('yearlyReview.incomplete.mark')}"></th:block></span>
         <p class="notice" th:if="${view.beforeKey != null and view.beforeFrom == null}" th:text="#{${view.beforeKey}}"></p>
         <p class="notice" th:if="${view.beforeKey != null and view.beforeFrom != null}" th:text="#{${view.beforeKey}(${view.beforeFrom})}"></p>
         <div class="notice warning" th:if="${view.hasBeforeGaps()}">
           <p th:text="#{yearlyReview.beforeGap.intro}"></p>
-          <ul>
-            <li th:each="gap : ${view.beforeGaps}" th:text="#{${gap.key}(${gap.account}, ${gap.date})}"></li>
-          </ul>
+          <details class="details">
+            <summary th:text="#{gaps.which}"></summary>
+            <ul>
+              <li th:each="gap : ${view.beforeGaps}" th:text="#{${gap.key}(${gap.account}, ${gap.date})}"></li>
+            </ul>
+          </details>
         </div>
         <table class="table year-categories" role="table" aria-labelledby="categories-heading">
           <thead role="rowgroup">
@@ -190,7 +193,7 @@
               <td role="cell" class="col-name"><strong th:text="#{monthlyReview.spending.total}"></strong></td>
               <td role="cell" class="col-amount"><strong class="amount" th:text="${view.spent}"></strong></td>
               <td role="cell" class="col-months"></td>
-              <td role="cell" class="col-before"><span class="pending" th:if="${view.incomplete}" th:text="#{yearlyReview.incomplete.mark}"></span></td>
+              <td role="cell" class="col-before"><span class="out-of-date" th:if="${view.incomplete}" th:title="#{yearlyReview.incomplete.mark}"><th:block th:replace="~{fragments :: sign('yearlyReview.incomplete.mark')}"></th:block></span></td>
             </tr>
           </tbody>
         </table>
@@ -218,7 +221,7 @@
 
       <section id="income" class="card">
         <h2 th:text="#{yearlyReview.income}"></h2>
-        <span class="pending" th:if="${view.incomplete}" th:text="#{yearlyReview.incomplete.mark}"></span>
+        <span class="out-of-date" th:if="${view.incomplete}" th:title="#{yearlyReview.incomplete.mark}"><th:block th:replace="~{fragments :: sign('yearlyReview.incomplete.mark')}"></th:block></span>
         <p th:unless="${view.hasSources()}" th:text="#{monthlyReview.income.none}"></p>
         <ul class="list rows" th:if="${view.hasSources()}">
           <li th:each="source : ${view.sources}">
@@ -236,7 +239,7 @@
           <dd><span class="amount" th:text="${view.other}"></span>
             <a th:if="${view.hasOtherHref()}" th:href="${view.otherHref}" th:text="#{yearlyReview.income.payments}"></a></dd>
           <dt th:text="#{yearlyReview.income.total}"></dt>
-          <dd class="amount wraps"><strong th:text="${view.sourcesIncome}"></strong> <span class="pending" th:if="${view.incomplete}" th:text="#{yearlyReview.incomplete.mark}"></span></dd>
+          <dd class="amount wraps"><strong th:text="${view.sourcesIncome}"></strong> <span class="out-of-date" th:if="${view.incomplete}" th:title="#{yearlyReview.incomplete.mark}"><th:block th:replace="~{fragments :: sign('yearlyReview.incomplete.mark')}"></th:block></span></dd>
         </dl>
         <details class="details">
           <summary th:text="#{details.label}"></summary>

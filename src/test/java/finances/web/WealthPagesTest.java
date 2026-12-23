@@ -11,6 +11,7 @@ import finances.accounts.Kind;
 import finances.accounts.SavingsGoalService;
 import finances.accounts.Scope;
 import finances.money.Money;
+import finances.testing.StaleSign;
 import java.io.IOException;
 import java.net.URI;
 import java.net.http.HttpClient;
@@ -473,7 +474,7 @@ class WealthPagesTest {
 
         String goalsSection = section(get("/wealth").body());
 
-        assertThat(goalsSection).contains("Progress is as of " + longDate(today().minusDays(300))).contains("⚠ out of date").contains("not updated for 300 days");
+        assertThat(goalsSection).contains("Progress is as of " + longDate(today().minusDays(300))).contains(StaleSign.SIGN).contains("not updated for 300 days");
     }
 
     @Test

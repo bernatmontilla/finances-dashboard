@@ -31,7 +31,7 @@
             <th:block th:replace="~{fragments :: ageBadge(${page.oldest}, 'balance.asOf', 'wealth.age.balances', null)}"></th:block>
           </div>
           <details th:if="${page.hasStale()}" class="stale wealth-stale">
-            <summary th:text="#{stale.mark}"></summary>
+            <summary><th:block th:replace="~{fragments :: sign('stale.mark')}"></th:block></summary>
             <div>
               <p th:text="#{wealth.stale.intro}"></p>
               <ul class="stale-parts">
@@ -143,7 +143,7 @@
               <th:block th:replace="~{fragments :: ageBadge(${page.investments.oldest}, 'balance.asOf', 'wealth.investments.age.values', null)}"></th:block>
             </div>
             <details th:if="${page.investments.hasStale()}" class="stale wealth-stale">
-              <summary th:text="#{stale.mark}"></summary>
+              <summary><th:block th:replace="~{fragments :: sign('stale.mark')}"></th:block></summary>
               <div>
                 <p th:text="#{wealth.investments.stale.intro}"></p>
                 <ul class="stale-parts">
@@ -195,7 +195,7 @@
               <th:block th:replace="~{fragments :: ageBadge(${page.debts.oldest}, 'balance.asOf', 'wealth.debts.age.balances', null)}"></th:block>
             </div>
             <details th:if="${page.debts.hasStale()}" class="stale wealth-stale">
-              <summary th:text="#{stale.mark}"></summary>
+              <summary><th:block th:replace="~{fragments :: sign('stale.mark')}"></th:block></summary>
               <div>
                 <p th:text="#{wealth.debts.stale.intro}"></p>
                 <ul class="stale-parts">
@@ -275,7 +275,7 @@
           <p th:if="${runway.hasInvestments}" id="wealth-runway-investments">
             <a th:href="@{/runway}" th:if="${runway.withInvestments.shown()}" th:text="#{wealth.runway.withInvestments(${runway.withInvestments.months})}"></a>
             <a th:href="@{/runway}" th:unless="${runway.withInvestments.shown()}" th:text="#{wealth.runway.withInvestments.hidden(#{${runway.withInvestments.shortKey}})}"></a>
-            <details th:if="${runway.withInvestments.shown() and runway.withInvestments.stale}" class="stale"><summary th:text="#{stale.mark}"></summary><span th:text="#{runway.stale}"></span></details>
+            <details th:if="${runway.withInvestments.shown() and runway.withInvestments.stale}" class="stale"><summary><th:block th:replace="~{fragments :: sign('stale.mark')}"></th:block></summary><span th:text="#{runway.stale}"></span></details>
           </p>
         </section>
 

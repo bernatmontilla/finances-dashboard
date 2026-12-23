@@ -2,6 +2,7 @@ package finances.web;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import finances.settings.OptionalPages;
 import java.io.IOException;
 import java.net.URI;
 import java.net.URLEncoder;
@@ -21,7 +22,9 @@ import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.test.context.DynamicPropertyRegistry;
@@ -57,6 +60,15 @@ class LayoutPagesTest {
 
     @LocalServerPort
     int port;
+
+    @Autowired
+    OptionalPages optionalPages;
+
+    /** These tests are about the whole menu; what is hidden until it is used is in {@link OptionalPagesPagesTest}. */
+    @BeforeEach
+    void everyPageIsInTheMenu() {
+        optionalPages.choose(OptionalPages.Choice.ALL);
+    }
 
     private HttpResponse<String> get(String path) throws Exception {
         return CLIENT.send(HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + path)).header("Accept", "text/html").build(),
@@ -144,7 +156,7 @@ class LayoutPagesTest {
 
         String page = get("/").body();
         String longToday = DateText.longDate(LocalDate.now());
-        Pattern age = Pattern.compile("<details data-badge=\"age\"\\s+class=\"age muted\"\\s+title=\"as of " + longToday + "\">\\s*<summary>today</summary>\\s*<span>\\(today\\)</span>\\s*<span>as of "
+        Pattern age = Pattern.compile("<details data-badge=\"age\"\\s+class=\"age muted\"\\s+title=\"as of " + longToday + "\">\\s*<summary>today<span class=\"visually-hidden\">: Phrase Account</span></summary>\\s*<span>\\(today\\)</span>\\s*<span>as of "
                 + longToday + "</span>");
 
         assertThat(page).as("the age as a badge with the long phrase and the date inside").containsPattern(age);

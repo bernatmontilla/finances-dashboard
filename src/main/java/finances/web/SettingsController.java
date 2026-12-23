@@ -10,6 +10,7 @@ import finances.categories.CategoryService;
 import finances.money.AmountFormatException;
 import finances.money.Money;
 import finances.outbound.BankApiException;
+import finances.settings.OptionalPages;
 import finances.settings.Theme;
 import finances.settings.ThemeService;
 import finances.sync.AfterTaxService;
@@ -64,12 +65,13 @@ class SettingsController {
     private final CategoryService categories;
     private final FixedCostCatchUp fixedCosts;
     private final ThemeService themes;
+    private final OptionalPages pages;
     private final ForecastService forecast;
     private final WeeklyDigestScheduler digestScheduler;
 
     SettingsController(BackupService backups, DataExport export, BankStatus bank, AfterTaxService afterTax, PrivateExpensesService privateExpenses,
             BusinessFixedCostsService businessFixedCosts, NotificationService notifications, WeeklyDigestScheduler digestScheduler, Clock clock, CategoryService categories, FixedCostCatchUp fixedCosts,
-            ThemeService themes, ForecastService forecast) {
+            ThemeService themes, OptionalPages pages, ForecastService forecast) {
         this.backups = backups;
         this.export = export;
         this.bank = bank;
@@ -82,6 +84,7 @@ class SettingsController {
         this.categories = categories;
         this.fixedCosts = fixedCosts;
         this.themes = themes;
+        this.pages = pages;
         this.forecast = forecast;
     }
 
@@ -128,9 +131,10 @@ class SettingsController {
         return backupPage(model, notice, error);
     }
 
-    /** Appearance: the theme. */
+    /** Appearance: the theme and which pages are in the menu. */
     @GetMapping("/settings/appearance")
-    String appearance(@RequestParam(required = false) String theme, Model model) {
+    String appearance(@RequestParam(required = false) String theme, @RequestParam(required = false) String pages, Model model) {
+        model.addAttribute("pagesSaved", "saved".equals(pages));
         model.addAttribute("themeSaved", "saved".equals(theme));
         return appearancePage(model, null);
     }
@@ -189,8 +193,22 @@ class SettingsController {
     private String appearancePage(Model model, String error) {
         model.addAttribute("themeChoice", themes.current().value());
         model.addAttribute("themeCodes", java.util.Arrays.stream(Theme.values()).map(Theme::value).toList());
+        model.addAttribute("pagesChoice", pages.choice().value());
+        model.addAttribute("pagesCodes", java.util.Arrays.stream(OptionalPages.Choice.values()).map(OptionalPages.Choice::value).toList());
         model.addAttribute("error", error);
         return "settings-appearance";
+    }
+
+    /** Stores which saving and budget pages are in the menu (issue #846). A missing or unknown value stores nothing and answers 400 with the page. */
+    @PostMapping("/settings/pages")
+    String savePages(@RequestParam(name = "pages", required = false) String choice, Model model, HttpServletResponse response) {
+        java.util.Optional<OptionalPages.Choice> chosen = OptionalPages.Choice.of(choice);
+        if (chosen.isEmpty()) {
+            response.setStatus(HttpStatus.BAD_REQUEST.value());
+            return appearancePage(model, "settings.pages.invalid");
+        }
+        pages.choose(chosen.get());
+        return "redirect:/settings/appearance?pages=saved";
     }
 
     // ----- theme (issue #305)

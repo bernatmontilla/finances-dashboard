@@ -20,7 +20,7 @@ class NeedsTest {
     @Test
     void oneNeedOfEveryKindInAnyOrderComesOutInTheOrderOfUrgency() {
         List<Need> expected = new ArrayList<>();
-        for (Kind kind : List.of(Kind.CONSENT_EXPIRED, Kind.SOURCE_CHANGED, Kind.ACCOUNTS_STALE, Kind.AFTER_TAX_STALE, Kind.PRIVATE_EXPENSES_STALE,
+        for (Kind kind : List.of(Kind.CONSENT_EXPIRED, Kind.SOURCE_CHANGED, Kind.ACCOUNTS_STALE, Kind.AFTER_TAX_STALE, Kind.PRIVATE_EXPENSES_STALE, Kind.BUSINESS_FIXED_COSTS_STALE,
                 Kind.FORECAST_BELOW_ZERO, Kind.FORECAST_BELOW_THRESHOLD, Kind.CONSENT_ENDS, Kind.NOTIFICATION_FAILED, Kind.TO_CATEGORISE,
                 Kind.FIXED_COSTS, Kind.TRANSFERS, Kind.INCOME, Kind.SPLITS)) {
             expected.add(need(kind));

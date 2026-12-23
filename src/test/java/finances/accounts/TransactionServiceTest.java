@@ -1048,7 +1048,7 @@ class TransactionServiceTest {
 
         bankDelivers(booked(DAY, -1299, "Corner Grocery", "Groceries and bags", "REF-1"));
         bankDelivers(booked(DAY, -1299, "Corner Grocery Centre", "Groceries", "REF-1"));
-        bankDelivers(booked(DAY.plusDays(1), -1299, "Corner Grocery Centre", "Groceries", "REF-1"));
+        transactions.deliverFromBank(everyday.id(), List.of(booked(DAY.plusDays(1), -1299, "Corner Grocery Centre", "Groceries", "REF-1")), DAY.minusDays(3));
 
         assertThat(stored()).singleElement().satisfies(t -> {
             assertThat(t.id()).isEqualTo(id);
@@ -1115,5 +1115,41 @@ class TransactionServiceTest {
             assertThat(t.pending()).isFalse();
             assertThat(t.note()).isEqualTo("About lunch");
         });
+    }
+
+    @Test
+    void aCorrectionOfTheSecondOfTwoEqualPaymentsUnderOneReferenceChangesTheSecond() {
+        bankDelivers(fromTheBank(DAY, TransactionStatus.BOOKED, "Groceries"), fromTheBank(DAY.plusDays(5), TransactionStatus.BOOKED, "Groceries"));
+        long first = stored().stream().filter(t -> t.bookingDate().equals(DAY)).findFirst().orElseThrow().id();
+        transactions.setNote(first, "About the first");
+
+        transactions.deliverFromBank(everyday.id(), List.of(fromTheBank(DAY.plusDays(5), TransactionStatus.BOOKED, "Groceries and bags")), DAY.minusDays(3));
+
+        assertThat(stored()).extracting(t -> t.bookingDate() + " " + t.description()).containsExactlyInAnyOrder(DAY + " Groceries", DAY.plusDays(5) + " Groceries and bags");
+        assertThat(transactions.get(first).note()).isEqualTo("About the first");
+    }
+
+    @Test
+    void anEqualPaymentUnderTheReferenceOfOneTheBankWasNotAskedForAgainIsAnotherPayment() {
+        bankDelivers(fromTheBank(DAY, TransactionStatus.BOOKED, "Groceries"));
+
+        transactions.deliverFromBank(everyday.id(), List.of(fromTheBank(DAY.plusDays(7), TransactionStatus.BOOKED, "Groceries")), DAY.plusDays(1));
+
+        assertThat(stored()).extracting(Transaction::bookingDate).containsExactlyInAnyOrder(DAY, DAY.plusDays(7));
+    }
+
+    @Test
+    void aPendingPaymentTheBankStillListsIsNotTakenOverByAThirdOneUnderTheReferenceInEitherOrder() {
+        DeliveredTransaction lunch = fromTheBank(DAY, TransactionStatus.PENDING, "Lunch");
+        DeliveredTransaction coffee = fromTheBank(DAY.plusDays(1), TransactionStatus.PENDING, "Coffee");
+        bankDelivers(lunch, coffee);
+        bankDelivers(fromTheBank(DAY, TransactionStatus.BOOKED, "Lunch"), coffee);
+
+        DeliveredTransaction third = fromTheBank(DAY.plusDays(2), TransactionStatus.BOOKED, "Coffee");
+        transactions.deliverFromBank(everyday.id(), List.of(third, coffee), DAY.plusDays(1));
+        transactions.deliverFromBank(everyday.id(), List.of(coffee, third), DAY.plusDays(1));
+
+        assertThat(stored()).extracting(t -> t.bookingDate() + " " + t.description() + (t.pending() ? " pending" : ""))
+                .containsExactlyInAnyOrder(DAY + " Lunch", DAY.plusDays(1) + " Coffee pending", DAY.plusDays(2) + " Coffee");
     }
 }

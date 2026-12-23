@@ -11,17 +11,18 @@ under a known reference replaced the first, and its note with it. For source *ba
 - **A batch that gives one reference to transactions that differ** (`repeatedReferences`): each is told apart by its fingerprint (date,
   amount, counterparty, description).
 - **Otherwise** a booked row is the same transaction, corrected, when it has the same day and the same amount or counterparty, or the same
-  amount and counterparty at most 7 days apart. Anything else is another payment.
+  amount and counterparty at most 7 days apart and on a day this fetch asked for (one that was not asked for is not missing). Anything else is
+  another payment.
 - The second payment is stored **without its reference** (the unique index stays, so no migration) and is found again by its fingerprint.
   The reference stays readable in `raw`, and that is looked at before the row that holds the reference (`sharingReference`): the second of two
-  equal payments stays itself when the bank no longer lists the first. It can still take over its own pending row, with the owner's note.
+  equal payments stays itself, also when it is corrected, when the bank no longer lists the first. It can still take over its own pending row, with the owner's note.
 
 CSV imports already refuse a repeated reference, and the bookkeeping source's reference is its own id: both are unchanged.
 
 Limits: two payments equal in all four fields *and* the reference count as one (it cannot be told from one listed twice). While a reference
-is held by a booked payment, a new pending one under it shows only once it is booked. What an earlier sync overwrote does not come back. A
+is held by a booked payment, a new or changed pending one under it shows only once it is booked. What an earlier sync overwrote does not come back. A
 correction that changes too much at once counts as another payment, and the old row stays next to it: the date with the amount or the
-counterparty of a booked one, the amount with the counterparty of a pending one, or anything of one whose reference repeats in the batch. A row
+counterparty of a booked one, the date of one from before the period that was fetched, the amount with the counterparty of a pending one, or anything of one whose reference repeats in the batch. A row
 too many can be seen on the page; a row overwritten could not.
 
 ## 2. A stalled answer no longer holds the sync

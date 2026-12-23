@@ -8,6 +8,7 @@
   <main id="content">
     <h1 id="transactions-heading" th:text="#{transactions.all.title}"></h1>
     <p th:each="key : ${errors}" class="error" role="alert" th:text="#{${key}}"></p>
+    <p class="muted filter-live" hidden th:text="#{transactions.filter.live}"></p>
     <form method="get" th:action="@{/transactions}" class="filter-form card" role="search">
       <div class="filter-main">
         <div class="field filter-q">
@@ -85,6 +86,7 @@
               <option value="" th:text="#{transactions.filter.any}"></option>
               <option th:value="'none'" th:selected="${form.category == 'none'}" th:text="#{transactions.filter.noCategory}"></option>
               <option th:value="'transfers'" th:selected="${form.category == 'transfers'}" th:text="#{transactions.filter.transfers}"></option>
+              <option th:value="'filed'" th:selected="${form.category == 'filed'}" th:text="#{transactions.filter.filed}"></option>
               <option th:each="o : ${categoryOptions}" th:value="${o.id}" th:selected="${o.selected}"
                       th:text="${o.archived} ? #{transactions.filter.categoryArchived(${o.name})} : ${o.name}"></option>
             </select>

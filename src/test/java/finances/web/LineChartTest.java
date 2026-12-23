@@ -33,6 +33,25 @@ class LineChartTest {
         return LineChart.of(BalanceSeries.of(values, START.plusDays(cents.length * 10L), 14), false).orElseThrow();
     }
 
+    @Test
+    void theScaleNamesTheTopAndTheBottomOfThePictureAlsoWhenTheSecondLineSetsThem() {
+        LineChart one = chart(10_000, 30_000, 20_000);
+        assertThat(one.hasScale()).isTrue();
+        assertThat(one.scaleTop()).isEqualTo("€300.00");
+        assertThat(one.scaleBottom()).isEqualTo("€100.00");
+        List<Segment> line = List.of(new Segment(List.of(new Step(START, START.plusDays(9), 20_000))));
+        List<Segment> putIn = List.of(new Segment(List.of(new Step(START, START.plusDays(9), 5_000))));
+        LineChart two = LineChart.of(line, putIn, false).orElseThrow();
+        assertThat(two.scaleTop()).isEqualTo("€200.00");
+        assertThat(two.scaleBottom()).as("the dashed line is the lowest drawn").isEqualTo("€50.00");
+        assertThat(two.lowest()).as("the caption still speaks of the solid line only (issue #707)").isEqualTo("€200.00");
+    }
+
+    @Test
+    void aLineThatNeverChangesHasNoScale() {
+        assertThat(chart(10_000, 10_000).hasScale()).isFalse();
+    }
+
     private static List<Integer> ys(LineChart chart) {
         List<Integer> ys = new ArrayList<>();
         Matcher m = Pattern.compile("[M ]\\d+ (\\d+)|V(\\d+)").matcher(String.join("", chart.paths()));

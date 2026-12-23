@@ -27,8 +27,8 @@ parts, page patterns) is in [DESIGN.md](DESIGN.md), with pictures in `design/`.
   wanted next. What needs a decision comes first, as a question with its two or three answers; the
   rest of a row's actions are on that row's own page. No row shows more than three actions.
 - **Said once, in plain words.** A figure's age is quiet text next to it (*yesterday*, *5 days ago*).
-  When it is stale the figure says *out of date* with a sign, and the cause and the way to fix it
-  are said once, on *Today* and on the page of the source. Dates read *22 Dec*, never `2026-12-22`.
+  When it is stale the figure carries a small ⚠ (read aloud as *out of date*), and the cause and the
+  way to fix it are said once, on *Today* and on the page of the source. Dates read *22 Dec*, never `2026-12-22`.
   A sentence a first-time reader cannot follow is a bug.
 - **Layout.** On a phone, one column and a bottom bar (Today, To do, Transactions, Plan, More). From
   about 1024 px wide, a bar at the top and the page centred below it at a comfortable width: *Today*
@@ -37,12 +37,13 @@ parts, page patterns) is in [DESIGN.md](DESIGN.md), with pictures in `design/`.
   Income, Advances, Forecast) · Wealth (Net worth, Accounts, Savings goals, Runway) · Reports
   (Monthly review, Yearly review) · Settings (Categories and rules, Bank and sources, Transfers and
   own IBANs, Notifications, Backup and export, Appearance). A group's pages are tabs at the top of
-  each of its pages. No page is reachable only from inside another page, forms and detail pages
-  excepted.
+  each of its pages. Budgets, Reserved, Advances, Savings goals and Runway are in the menu once they
+  are used, or always when switched on in Settings. No page is reachable only from inside another
+  page, forms and detail pages excepted.
 - **Colour with one meaning.** A calm neutral background with cards and one accent (indigo) for
   actions and the current menu item. Green is money in or on track, red is over or below zero,
   amber needs attention or is out of date, slate is reserved or planned. Eight category colours are
-  used the same way in every chart. Colour never carries meaning alone: there is always a word or a
+  used the same way in every chart; a ninth category and on repeats a colour in another shape. Colour never carries meaning alone: there is always a word or a
   sign. Light and dark follow the system, with a switch in Settings.
 - **Accessible, and checked.** WCAG 2.2 AA: contrast in light and dark, every control reachable and
   visible by keyboard, labels on every field, tap targets of at least 44 px, landmarks and headings
@@ -106,7 +107,12 @@ parts, page patterns) is in [DESIGN.md](DESIGN.md), with pictures in `design/`.
   (default: the first day of the previous month, changeable in Settings). Older rows without a
   category are not asked about; the reviews show them as *not categorised*.
 - A row in the inbox comes with a **suggestion**: the category the same counterparty got most
-  recently, accepted in one tap. Suggestions are local; they never set a category by themselves.
+  recently, accepted in one tap. Suggestions are local.
+- **Familiar payees are filed automatically**: once the owner has chosen the same category for a payee twice
+  in a row, its later payments get that category without asking. They are marked *filed automatically*, *To
+  do* lists the newest, and one tap corrects one; after a correction the app asks about that payee again
+  until two choices agree. Only money out, and only what the inbox would ask about. A rule comes first, and
+  a choice by hand always wins.
 - A **history clean-up** view groups older rows without a category by counterparty, biggest first,
   so a few choices categorise most of the history. Using it is optional.
 - A transaction can be split over several categories.
@@ -242,7 +248,9 @@ parts, page patterns) is in [DESIGN.md](DESIGN.md), with pictures in `design/`.
   is still running, each of them counts up to the same day of the month.
 - **Inbox start date**: the first booking date the inbox asks about.
 - **Suggestion**: the category the inbox proposes for a row, from the same counterparty's most
-  recent category. Never set without the owner's tap.
+  recent category. A suggestion alone sets nothing.
+- **Filed automatically**: given a category without asking, because the owner's last two choices for that payee
+  were the same.
 - **Advance**: part of a payment made for someone else, owed back to the owner.
 - **Notification**: a short message pushed through ntfy when something needs the owner.
 - **Stale**: older than allowed, or from a source that last failed.

@@ -8,6 +8,7 @@ import finances.accounts.Kind;
 import finances.accounts.Scope;
 import finances.money.Money;
 import finances.sync.FakeAfterTaxSource;
+import finances.testing.StaleSign;
 import java.io.IOException;
 import java.net.URI;
 import java.net.http.HttpClient;
@@ -225,10 +226,10 @@ class HeadlinePagesTest {
 
         String priv = headline(page, PRIVATE);
         assertThat(amountOf(priv)).isEqualTo("€1,334.56");
-        assertThat(priv).contains("as of ").contains("(today)").doesNotContain("⚠ out of date").contains("href=\"/build-up/private\"");
+        assertThat(priv).contains("as of ").contains("(today)").doesNotContain(StaleSign.SIGN).contains("href=\"/build-up/private\"");
         String business = headline(page, BUSINESS);
         assertThat(amountOf(business)).isEqualTo("€12,345.00");
-        assertThat(business).containsPattern("\\((today|yesterday) \\d\\d:\\d\\d\\)").doesNotContain("⚠ out of date")
+        assertThat(business).containsPattern("\\((today|yesterday) \\d\\d:\\d\\d\\)").doesNotContain(StaleSign.SIGN)
                 .contains("href=\"/build-up/business\"");
         assertThat(page.indexOf(PRIVATE)).as("the numbers come first").isLessThan(page.indexOf("Everyday"));
         assertThat(yoursInTotal(page)).contains(">" + "€" + SUM_OF_BOTH + "<");
@@ -257,12 +258,12 @@ class HeadlinePagesTest {
 
         String priv = headline(page, PRIVATE);
         assertThat(amountOf(priv)).as("a stale account is still counted").isEqualTo("€1,334.56");
-        assertThat(priv).as("only the mark, the cause is a need of its own").contains("⚠ out of date").contains("Oldest part:").doesNotContain("Bank Everyday");
+        assertThat(priv).as("only the mark, the cause is a need of its own").contains(StaleSign.SIGN).contains("Oldest part:").doesNotContain("Bank Everyday");
         String attention = page.substring(page.indexOf("id=\"attention\""));
         assertThat(attention).contains("Bank Everyday").contains("href=\"/accounts/" + jdbc.sql("select id from account where name = 'Bank Everyday'").query(Long.class).single() + "\"");
         assertThat(page).as("the reason is on the account's own row").contains("sync failed: the bank limits fetches, wait about six hours");
-        assertThat(headline(page, BUSINESS)).doesNotContain("⚠ out of date");
-        assertThat(get("/build-up/private")).contains("Bank Everyday").contains("⚠ out of date");
+        assertThat(headline(page, BUSINESS)).doesNotContain(StaleSign.SIGN);
+        assertThat(get("/build-up/private")).contains("Bank Everyday").contains(StaleSign.SIGN);
     }
 
     @Test
@@ -276,10 +277,10 @@ class HeadlinePagesTest {
 
         String business = headline(page, BUSINESS);
         assertThat(amountOf(business)).isEqualTo("€12,345.00");
-        assertThat(business).as("only the mark: the cause is the need below").contains("⚠ out of date").doesNotContain("After-tax available");
+        assertThat(business).as("only the mark: the cause is the need below").contains(StaleSign.SIGN).doesNotContain("After-tax available");
         String needs = get("/?scope=business");
         assertThat(needs.substring(needs.indexOf("id=\"stale-after-tax\""))).contains("the source could not be used: the source answered with a status other than 200");
-        assertThat(headline(page, PRIVATE)).doesNotContain("⚠ out of date");
+        assertThat(headline(page, PRIVATE)).doesNotContain(StaleSign.SIGN);
     }
 
     @Test
@@ -450,7 +451,7 @@ class HeadlinePagesTest {
 
         String today = DateText.longDate(LocalDate.now(clock));
         assertThat(fresh).contains("to " + today + ":");
-        assertThat(failed).contains("⚠ out of date").doesNotContain("to " + today + ":").contains("A break in the line");
+        assertThat(failed).contains(StaleSign.SIGN).doesNotContain("to " + today + ":").contains("A break in the line");
     }
 
     @Test
@@ -554,9 +555,9 @@ class HeadlinePagesTest {
 
         String buildUp = get("/build-up/business");
 
-        assertThat(headline(get("/"), BUSINESS)).doesNotContain("⚠ out of date");
-        assertThat(buildUp.substring(buildUp.indexOf("Not counted"))).contains("⚠ out of date").contains("not updated for 60 days");
-        assertThat(headline(buildUp, BUSINESS)).doesNotContain("⚠ out of date");
+        assertThat(headline(get("/"), BUSINESS)).doesNotContain(StaleSign.SIGN);
+        assertThat(buildUp.substring(buildUp.indexOf("Not counted"))).contains(StaleSign.SIGN).contains("not updated for 60 days");
+        assertThat(headline(buildUp, BUSINESS)).doesNotContain(StaleSign.SIGN);
     }
 
     @Test
@@ -589,7 +590,7 @@ class HeadlinePagesTest {
         String fold = yoursInTotal(page);
         assertThat(page).as("the private state does not show the sum").doesNotContain("€13,679.56");
         assertThat(page).containsOnlyOnce("aria-current=\"true\"").containsPattern("aria-current=\"true\"[^>]*>Private</a>");
-        assertThat(fold).contains("Yours in total").contains("€13,679.56").contains("Oldest part:").doesNotContain("⚠ out of date")
+        assertThat(fold).contains("Yours in total").contains("€13,679.56").contains("Oldest part:").doesNotContain(StaleSign.SIGN)
                 .doesNotContain("Not shown");
         assertThat(fold).contains("href=\"/build-up/private\"").contains("href=\"/build-up/business\"");
         assertThat(fold).contains("as of ");
@@ -626,7 +627,7 @@ class HeadlinePagesTest {
 
         String fold = yoursInTotal(get("/"));
 
-        assertThat(fold).contains("€13,679.56").contains("⚠ out of date").doesNotContain("This total rests on a figure that may be out of date");
+        assertThat(fold).contains("€13,679.56").contains(StaleSign.SIGN).doesNotContain("This total rests on a figure that may be out of date");
         assertThat(fold).as("no list of parts: the cause is the need of its own").doesNotContain("Everyday").doesNotContain("After-tax available");
         assertThat(get("/?scope=total")).containsOnlyOnce("id=\"stale-after-tax\"");
     }
@@ -790,7 +791,9 @@ class HeadlinePagesTest {
     private String availableHistory(String buildUp) {
         int at = buildUp.indexOf("id=\"buildup-available-history\"");
         assertThat(at).as("the section").isGreaterThanOrEqualTo(0);
-        return buildUp.substring(at, buildUp.indexOf("</div>", at));
+        int end = buildUp.indexOf("</div>", at);
+        // The picture with its scale is a box of its own inside the section.
+        return buildUp.substring(at, buildUp.substring(at, end).contains("class=\"chart-plot\"") ? buildUp.indexOf("</div>", end + 1) : end);
     }
 
     private int storedDays() {

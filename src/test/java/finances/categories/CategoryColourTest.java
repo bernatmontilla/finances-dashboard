@@ -36,6 +36,8 @@ class CategoryColourTest {
     @Test
     void theCssClassNamesTheSlot() {
         assertThat(CategoryColour.cssClass(3)).isEqualTo("cat-3");
-        assertThat(CategoryColour.cssClass(10)).isEqualTo("cat-2");
+        assertThat(CategoryColour.cssClass(8)).isEqualTo("cat-8");
+        assertThat(CategoryColour.cssClass(9)).as("shares the colour of 1, in another shape").isEqualTo("cat-1 cat-alt");
+        assertThat(CategoryColour.cssClass(10)).isEqualTo("cat-2 cat-alt");
     }
 }

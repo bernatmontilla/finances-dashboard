@@ -67,6 +67,7 @@ final class PageStructure {
             }
         }
         found.addAll(unnamedControls(name, html));
+        found.addAll(namesWithoutTheVisibleWords(name, html));
         found.addAll(cardsWithSeveralFilledButtons(name, html));
         return found;
     }
@@ -95,6 +96,30 @@ final class PageStructure {
             }
         }
         return found;
+    }
+
+    /**
+     * The links, buttons and summaries whose {@code aria-label} does not have the words that are on the screen (WCAG 2.5.3, issue #846): who speaks to
+     * the browser says what is written there. Case and white space do not count, and a sign without a letter or digit is no word.
+     */
+    static List<String> namesWithoutTheVisibleWords(String name, String html) {
+        List<String> found = new ArrayList<>();
+        Matcher control = CONTROL.matcher(html);
+        while (control.find()) {
+            Matcher label = Pattern.compile("(?is)\\saria-label=\"([^\"]+)\"").matcher(" " + control.group(2));
+            if (!label.find()) {
+                continue;
+            }
+            String visible = words(control.group(3).replaceAll("(?is)<([a-z][a-z0-9]*)\\b[^>]*aria-hidden=\"true\"[^>]*>.*?</\\1>", " ").replaceAll("(?s)<[^>]*>", " "));
+            if (Pattern.compile("[\\p{L}\\p{N}]").matcher(visible).find() && !words(label.group(1)).contains(visible)) {
+                found.add(name + ": the name \"" + label.group(1) + "\" does not have its visible words \"" + visible + "\"");
+            }
+        }
+        return found;
+    }
+
+    private static String words(String text) {
+        return text.replaceAll("&[a-zA-Z#0-9]+;", " ").replaceAll("[^\\p{L}\\p{N}]+", " ").strip().toLowerCase(java.util.Locale.ROOT);
     }
 
     /** The cards that hold more than one element with the class {@code filled}, not counting a card inside them (issue #731). */

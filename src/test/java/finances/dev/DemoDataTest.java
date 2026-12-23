@@ -13,6 +13,7 @@ import finances.sync.FakeAfterTaxSource;
 import finances.sync.FakeNtfy;
 import finances.sync.FakePrivateExpensesSource;
 import finances.sync.PrivateExpensesService;
+import finances.testing.StaleSign;
 import finances.testing.TemporaryDataFolder;
 import java.io.IOException;
 import java.net.URI;
@@ -163,7 +164,7 @@ class DemoDataTest {
         long transaction = jdbc.sql("select min(id) from transactions").query(Long.class).single();
 
         String overview = page("/");
-        assertThat(overview).contains("may be out of date").contains("⚠ out of date").containsPattern("\\d+ transactions to categorise");
+        assertThat(overview).contains("may be out of date").contains(StaleSign.SIGN).containsPattern("\\d+ transactions to categorise");
         assertThat(page("/?scope=business")).contains("Business available").contains("€12,195.00");
         // Issue #657: the ended consent of the business account (#617) is a Needs you item with Renew, next to the one that ends soon.
         assertThat(overview).contains("The consent for Example Bank has expired").containsPattern("/settings/bank/consents/\\d+/renew");
@@ -193,6 +194,7 @@ class DemoDataTest {
         assertThat(overview).contains("id=\"budget-attention\"").contains("Groceries");
         assertThat(page("/categories")).contains("Groceries");
         assertThat(page("/rules")).contains("Corner Grocery");
+        assertThat(page("/review?view=one")).contains("Filed automatically: 2").contains("Not right?");
         assertThat(page("/review?view=list")).contains("Example Insurance").contains("Accept suggestion: Insurance").contains("Accept all suggestions on this page");
         long student = jdbc.sql("select id from account where name like 'Student loan%'").query(Long.class).single();
         assertThat(page("/accounts/" + student)).contains("Kind of debt: Student loan").contains("Paid off in")

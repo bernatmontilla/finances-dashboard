@@ -13,6 +13,7 @@ import finances.accounts.Source;
 import finances.accounts.TransactionService;
 import finances.accounts.TransactionStatus;
 import finances.money.Money;
+import finances.testing.StaleSign;
 import java.io.IOException;
 import java.net.URI;
 import java.net.URLEncoder;
@@ -372,14 +373,14 @@ class IncomePagesTest {
         accounts.addBalance(account, Money.eur(1000), today().minusDays(90));
 
         String page = get("/income").body();
-        assertThat(page).contains("Received income is read from transactions").contains("No transactions delivered yet").doesNotContain("⚠ out of date")
+        assertThat(page).contains("Received income is read from transactions").contains("No transactions delivered yet").doesNotContain(StaleSign.SIGN)
                 .doesNotContain("not updated for 90 days"); // issue #703: an account that holds no transaction does not decide the age
 
         pay(account, today(), 1000, "Example Client BV", CLIENT_IBAN, "REF-AGE");
         String withDelivery = get("/income").body();
         assertThat(withDelivery).containsPattern("Read from transactions</span>\\s*<details[^>]*>\\s*<summary>today</summary>").contains("only as current as the latest delivery")
-                .contains("⚠ out of date");
-        assertThat(totals(withDelivery)).as("the age line is inside the card").contains("⚠ out of date");
+                .contains(StaleSign.SIGN);
+        assertThat(totals(withDelivery)).as("the age line is inside the card").contains(StaleSign.SIGN);
     }
 
     // ----- "Paid by the business", the built-in source of the private expenses (issue #296)
@@ -496,11 +497,11 @@ class IncomePagesTest {
         account();
         businessExpense(1234, "exp-1");
         appliedAsOf(java.time.Instant.now(clock));
-        assertThat(get("/income").body()).as("fresh").doesNotContain("⚠ out of date");
+        assertThat(get("/income").body()).as("fresh").doesNotContain(StaleSign.SIGN);
 
         appliedAsOf(java.time.Instant.now(clock).minus(java.time.Duration.ofDays(400)));
 
-        assertThat(get("/income").body()).as("old").contains("⚠ out of date");
+        assertThat(get("/income").body()).as("old").contains(StaleSign.SIGN);
     }
 
     // ----- the new style (issue #313)

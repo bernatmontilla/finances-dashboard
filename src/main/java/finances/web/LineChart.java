@@ -32,9 +32,12 @@ import java.util.function.LongFunction;
  *        (issue #277: the gross balance as the line and what was held back as the second one) {@value #AVAILABLE_RESERVED} (issue #598:
  *        Business available as the line and the reserved amount it used as the second one) or {@value #PRIVATE_FREE_RESERVED} (issue #666: the
  *        same for Private free to spend)
+ * @param scaleTop the value at the top edge of the picture, for the labels beside it: the highest of both lines, so not always {@code highest}
+ * @param scaleBottom the value at the bottom edge, the lowest of both lines
  */
 public record LineChart(List<String> paths, List<String> putInPaths, int width, int zeroY, String first, String last, String lowest,
-        String highest, boolean owed, List<Point> points, Mark mark, String thinnedBefore, String second) {
+        String highest, boolean owed, List<Point> points, Mark mark, String thinnedBefore, String second,
+        String scaleTop, String scaleBottom) {
 
     public static final String PUT_IN = "putIn";
     public static final String RESERVED = "reserved";
@@ -87,6 +90,11 @@ public record LineChart(List<String> paths, List<String> putInPaths, int width, 
 
     public boolean hasPutIn() {
         return !putInPaths.isEmpty();
+    }
+
+    /** Whether the edges of the picture have two values to name; a line that never changes is drawn in the middle. */
+    public boolean hasScale() {
+        return !scaleTop.equals(scaleBottom);
     }
 
     public String viewBox() {
@@ -212,7 +220,7 @@ public record LineChart(List<String> paths, List<String> putInPaths, int width, 
                 DateText.longDate(markDay), format.apply(markCents), markCents < 0);
         return Optional.of(new LineChart(paths(segments, first, highest, range), paths(putIn, first, highest, range), width, zero,
                 DateText.longDate(first), DateText.longDate(last), format.apply(captionLowest), format.apply(captionHighest), owed,
-                rows.points(), mark, rows.thinnedBefore(), second));
+                rows.points(), mark, rows.thinnedBefore(), second, format.apply(highest), format.apply(lowest)));
     }
 
     /** The last year keeps a row for every change; before it the table is cut to one row per month (issue #374). One day more than a year, so a leap year is whole. */

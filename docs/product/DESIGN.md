@@ -83,13 +83,14 @@ Each exists once, as a fragment or a class, and pages use it instead of their ow
   it in red with a sign and named in the box at the top (as built in M9). Two to four choices are
   radio buttons drawn as boxes, not a select. Optional fields that few need fold behind one
   *Details* line that says what they are for.
-- **Age line**: muted small text by its figure; amber with the warning sign and the words *out of
-  date* when stale. Hard rule 9 holds on every figure, also the small ones in the headline block.
+- **Age line**: muted small text by its figure; when stale an amber ⚠ beside it, with the words *out of
+  date* for a screen reader; it opens the reason. Hard rule 9 holds on every figure, also the small ones in the headline block.
 
 ## Page patterns
 
 - **Today** (`design/today.html`): *Spent this month* (the largest number of the page, with the
-  largest categories); headline block; *N things need you* (need cards); *Still to come*;
+  largest categories); headline block; *Some figures are out of date* (each cause once, with its
+  fix, only when there is one); *N things need you* (need cards); *Still to come*;
   *Budgets*; *Reserved*; *Accounts*. *Yours in total* is the third state of the scope switch or a
   line in the build-up, whichever the spec finds simpler; it is not lost.
 - **To do** (`design/to-do.html`): tabs *Categorise*, *Transfers*, *Fixed costs*, *Income*, each
@@ -99,7 +100,9 @@ Each exists once, as a fragment or a class, and pages use it instead of their ow
   *Split it*, *Skip for now*. Each answer is a form post that comes back with the next transaction,
   so it works without the script; the script adds the keys. *See all as a list* is the table of the
   same rows with a category field per row and *choose several*, for a laptop sitting. A group of
-  rows that look like one thing (one counterparty, own accounts) is offered once, above.
+  rows that look like one thing (one counterparty, own accounts) is offered once, above. *Filed
+  automatically* lists the newest payments filed without asking, below, each with two other categories and
+  *Another…*: folded while something waits, open when nothing does.
 - **A list page** (`design/transactions.html`): title, the filters in one card (the three most used
   shown, the rest behind *More filters*), one line that says how many rows and how old, the table.
 - **A Plan page** (`design/fixed-costs.html`): title and the one add button, the group's tabs, a

@@ -11,6 +11,7 @@ import finances.accounts.Kind;
 import finances.accounts.SavingsGoalService;
 import finances.accounts.Scope;
 import finances.money.Money;
+import finances.testing.StaleSign;
 import java.io.IOException;
 import java.net.URI;
 import java.net.http.HttpClient;
@@ -85,6 +86,7 @@ class WealthPagesTest {
 
     @BeforeEach
     void emptyDatabase() {
+        jdbc.sql("update appearance set menu_pages = 'all'").update(); // every page has its link and its line on Today (issue #846)
         for (String table : new String[] {"savings_goal", "fixed_cost_paid", "fixed_cost_unpaid", "fixed_cost_skipped", "fixed_cost_match", "fixed_cost_price_kept",
                 "fixed_cost", "reservation", "budget", "income_choice", "income_expected", "income_source", "transaction_split_part",
                 "transaction_split", "transaction_category", "transactions", "investment_flow", "balance", "debt_terms", "debt", "account"}) {
@@ -473,7 +475,7 @@ class WealthPagesTest {
 
         String goalsSection = section(get("/wealth").body());
 
-        assertThat(goalsSection).contains("Progress is as of " + longDate(today().minusDays(300))).contains("⚠ out of date").contains("not updated for 300 days");
+        assertThat(goalsSection).contains("Progress is as of " + longDate(today().minusDays(300))).contains(StaleSign.SIGN).contains("not updated for 300 days");
     }
 
     @Test

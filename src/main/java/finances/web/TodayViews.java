@@ -4,23 +4,32 @@ import finances.sync.Needs;
 import finances.sync.Needs.Kind;
 import finances.sync.Needs.Need;
 import java.time.LocalDate;
+import java.util.EnumSet;
 import java.util.List;
+import java.util.Set;
 
 /**
  * What <i>Today</i> shows of what needs the owner (issue #724). The order is {@link Needs}' (a domain rule); this class only maps the ordered needs
- * to at most {@value #CARDS} cards and one line of links, picks message keys and where each leads. It adds and compares no amounts, it holds no
- * text a user reads (the templates take every text from {@code messages.properties}) and nothing here logs.
+ * to the causes of figures that are out of date (issue #846), at most {@value #CARDS} cards and one line of links, and picks message keys and where
+ * each leads. It adds and compares no amounts, it holds no text a user reads (the templates take every text from {@code messages.properties}) and nothing here logs.
  */
 final class TodayViews {
 
     /** How many needs are shown as a card; the rest is one line of links. */
     static final int CARDS = 3;
 
+    /** Up to so many accounts of a cause are shown unfolded. */
+    static final int FEW_ACCOUNTS = 3;
+
+    /** The kinds that make figures out of date: the banner says each one once, with its fix; they are no card and no link. */
+    private static final Set<Kind> CAUSES = EnumSet.of(Kind.CONSENT_EXPIRED, Kind.ACCOUNTS_STALE, Kind.AFTER_TAX_STALE, Kind.PRIVATE_EXPENSES_STALE,
+            Kind.BUSINESS_FIXED_COSTS_STALE);
+
     private TodayViews() {
     }
 
-    /** An account whose figure may be out of date, linked to its page. */
-    record AccountLink(long id, String name) {
+    /** An account whose figure may be out of date, linked to its page, with its own reason; null when the cause it is listed under is the reason. */
+    record AccountLink(long id, String name, AccountViews.StaleView stale) {
     }
 
     /**
@@ -55,6 +64,10 @@ final class TodayViews {
             return accounts != null && !accounts.isEmpty();
         }
 
+        public boolean fewAccounts() {
+            return accounts.size() <= FEW_ACCOUNTS;
+        }
+
         public boolean hasStale() {
             return stale != null;
         }
@@ -72,8 +85,12 @@ final class TodayViews {
     record Entry(Need need, Item item) {
     }
 
-    /** The needs of Today: how many there are, the first few as cards and the rest as links. */
-    record Today(int total, List<Item> cards, List<Item> also) {
+    /** Today: why figures are out of date, how many other things need the owner, the first few of those as cards and the rest as links. */
+    record Today(List<Item> causes, int total, List<Item> cards, List<Item> also) {
+
+        public boolean hasCauses() {
+            return !causes.isEmpty();
+        }
 
         public boolean isEmpty() {
             return total == 0;
@@ -84,20 +101,21 @@ final class TodayViews {
         }
     }
 
-    /** The entries in the order of {@link Needs#orderedBy}, the first {@value #CARDS} as cards and the rest as links. */
+    /** The entries in the order of {@link Needs#orderedBy}: the causes apart, then the first {@value #CARDS} as cards and the rest as links. */
     static Today of(List<Entry> entries) {
-        List<Item> ordered = Needs.orderedBy(entries, Entry::need).stream().map(Entry::item).toList();
+        List<Item> all = Needs.orderedBy(entries, Entry::need).stream().map(Entry::item).toList();
+        List<Item> causes = all.stream().filter(item -> CAUSES.contains(item.kind())).toList();
+        List<Item> ordered = all.stream().filter(item -> !CAUSES.contains(item.kind())).toList();
         int cards = Math.min(CARDS, ordered.size());
-        return new Today(ordered.size(), List.copyOf(ordered.subList(0, cards)), List.copyOf(ordered.subList(cards, ordered.size())));
+        return new Today(causes, ordered.size(), List.copyOf(ordered.subList(0, cards)), List.copyOf(ordered.subList(cards, ordered.size())));
     }
 
     // ----- the kinds, in the order of Needs.Kind
 
-    /** A consent that has ended (issue #657): Renew is a form on the card; the line of links leads to the page that has it. */
-    static Entry consentExpired(long consentId, String bankName) {
+    /** A consent that has ended (issue #657), with the accounts it leaves out of date: Renew is a form. */
+    static Entry consentExpired(long consentId, String bankName, List<AccountLink> accounts) {
         return new Entry(new Need(Kind.CONSENT_EXPIRED, 0, consentId), new Item("consent-expired-" + consentId, Kind.CONSENT_EXPIRED, true,
-                "overview.consentExpired", bankName, null, null, null, "today.also.consentExpired", null, "today.word.ended", 0, null, "bank.renew",
-                consentId, "/settings/bank/consents/" + consentId, null, null, null));
+                "overview.consentExpired", bankName, null, null, null, null, null, null, 0, null, "bank.renew", consentId, null, accounts, null, null));
     }
 
     /** A source that changed its address and set the older values apart; {@code ref} is one of the {@code Needs} constants. */
@@ -122,26 +140,31 @@ final class TodayViews {
                 "today.word.changed", 0, href, "overview.staleSource.link", null, href, null, null, null));
     }
 
-    /** The accounts in use whose figure may be out of date: one account leads to its page, several to the list. */
+    /** The accounts in use whose figure may be out of date for another reason than an ended consent: one leads to its page, several to the list. */
     static Entry accountsStale(List<AccountLink> accounts) {
         String href = accounts.size() == 1 ? "/accounts/" + accounts.getFirst().id() : "/accounts";
         String button = accounts.size() == 1 ? "today.button.updateBalance" : "today.button.checkAccounts";
         return new Entry(new Need(Kind.ACCOUNTS_STALE, accounts.size(), null), new Item("attention", Kind.ACCOUNTS_STALE, true, "overview.stale",
-                accounts.size(), null, null, null, "today.also.accountsStale", String.valueOf(accounts.size()), null, accounts.size(), href, button,
-                null, href, accounts, null, null));
+                accounts.size(), null, null, null, null, null, null, accounts.size(), href, button, null, null, accounts, null, null));
     }
 
     /** The after-tax value is out of date; {@code stale} is the reason the headline's mark gives. */
     static Entry afterTaxStale(AccountViews.StaleView stale) {
         return new Entry(new Need(Kind.AFTER_TAX_STALE, 0, null), new Item("stale-after-tax", Kind.AFTER_TAX_STALE, true,
-                "overview.staleSource.afterTax", null, null, null, null, "overview.staleSource.afterTax", null, "today.word.outOfDate", 0,
-                "/settings/sources#after-tax", "overview.staleSource.link", null, "/settings/sources#after-tax", null, stale, null));
+                "overview.staleSource.afterTax", null, null, null, null, null, null, null, 0, "/settings/sources#after-tax",
+                "overview.staleSource.link", null, null, null, stale, null));
     }
 
     static Entry privateExpensesStale(AccountViews.StaleView stale) {
         return new Entry(new Need(Kind.PRIVATE_EXPENSES_STALE, 0, null), new Item("stale-private-expenses", Kind.PRIVATE_EXPENSES_STALE, true,
-                "overview.staleSource.privateExpenses", null, null, null, null, "overview.staleSource.privateExpenses", null, "today.word.outOfDate",
-                0, "/settings/sources#private-expenses", "overview.staleSource.link", null, "/settings/sources#private-expenses", null, stale, null));
+                "overview.staleSource.privateExpenses", null, null, null, null, null, null, null, 0, "/settings/sources#private-expenses",
+                "overview.staleSource.link", null, null, null, stale, null));
+    }
+
+    static Entry businessFixedCostsStale(AccountViews.StaleView stale) {
+        return new Entry(new Need(Kind.BUSINESS_FIXED_COSTS_STALE, 0, null), new Item("stale-business-fixed-costs", Kind.BUSINESS_FIXED_COSTS_STALE, true,
+                "overview.staleSource.businessFixedCosts", null, null, null, null, null, null, null, 0, "/settings/sources#business-fixed-costs",
+                "overview.staleSource.link", null, null, null, stale, null));
     }
 
     /**

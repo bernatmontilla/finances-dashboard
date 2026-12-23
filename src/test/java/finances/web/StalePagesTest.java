@@ -7,6 +7,7 @@ import finances.accounts.AsOfBasis;
 import finances.accounts.Kind;
 import finances.accounts.Scope;
 import finances.money.Money;
+import finances.testing.StaleSign;
 import java.io.IOException;
 import java.net.URI;
 import java.net.http.HttpClient;
@@ -179,17 +180,18 @@ class StalePagesTest {
         String page = get("/");
 
         String fresh = row(page, "Fresh Bank Account");
-        assertThat(fresh).contains("€1,234.56").containsPattern("\\((today|yesterday) \\d\\d:\\d\\d\\)").doesNotContain("⚠ out of date");
+        assertThat(fresh).contains("€1,234.56").containsPattern("\\((today|yesterday) \\d\\d:\\d\\d\\)").doesNotContain(StaleSign.SIGN);
         String failed = row(page, "Failed Bank Account");
-        assertThat(failed).contains("⚠ out of date").contains("sync failed: the bank limits fetches, wait about six hours");
+        assertThat(failed).contains(StaleSign.SIGN).contains("sync failed: the bank limits fetches, wait about six hours");
         String expired = row(page, "Expired Bank Account");
-        assertThat(expired).contains("⚠ out of date").contains("consent expired");
+        assertThat(expired).contains(StaleSign.SIGN).contains("consent expired");
         String old = row(page, "Old Manual Account");
-        assertThat(old).contains("⚠ out of date").contains("not updated for 20 days").contains("(20 days ago)");
+        assertThat(old).contains(StaleSign.SIGN).contains("not updated for 20 days").contains("(20 days ago)");
         // A stale figure keeps its age, as a badge, beside the red word (hard rule 9, issue #304).
-        assertThat(old).contains("<summary>2 weeks ago</summary>").contains("<summary>\u26A0 out of date</summary>");
-        assertThat(row(page, "Recent Manual Account")).doesNotContain("⚠ out of date").contains("(today)").contains("<summary>today</summary>");
-        assertThat(row(page, "Empty Manual Account")).contains("No balance yet").doesNotContain("⚠ out of date");
+        assertThat(old).contains("<summary>2 weeks ago<span class=\"visually-hidden\">: Old Manual Account</span></summary>")
+                .contains("<summary>" + StaleSign.SIGN + ": Old Manual Account</span></summary>");
+        assertThat(row(page, "Recent Manual Account")).doesNotContain(StaleSign.SIGN).contains("(today)").contains("<summary>today<span class=\"visually-hidden\">: Recent Manual Account</span></summary>");
+        assertThat(row(page, "Empty Manual Account")).contains("No balance yet").doesNotContain(StaleSign.SIGN);
     }
 
     @Test
@@ -199,7 +201,7 @@ class StalePagesTest {
         String old = row(get("/"), "Old Manual Account");
 
         // A word and a sign inside a control that opens on tap or from the keyboard, with no script involved.
-        assertThat(old).contains("<details class=\"stale\"").contains("<summary>\u26A0 out of date</summary>")
+        assertThat(old).contains("<details class=\"stale\"").contains("<summary>" + StaleSign.SIGN + ": Old Manual Account</span></summary>")
                 .contains("title=\"not updated for 20 days\"");
     }
 
@@ -209,10 +211,11 @@ class StalePagesTest {
 
         String page = get("/");
 
-        Matcher line = Pattern.compile("<article [^>]*id=\"attention\".*?</article>", Pattern.DOTALL).matcher(page);
+        Matcher line = Pattern.compile("<li id=\"attention\".*?cause-action", Pattern.DOTALL).matcher(page);
         assertThat(line.find()).isTrue();
-        assertThat(line.group()).contains("3 accounts have a figure that may be out of date")
-                .contains(">Failed Bank Account</a>").contains(">Expired Bank Account</a>").contains(">Old Manual Account</a>")
+        assertThat(line.group()).contains("2 accounts have a figure that may be out of date")
+                .contains(">Failed Bank Account</a>").contains(">Old Manual Account</a>").contains("not updated for")
+                .as("its cause is the ended consent, said once and with its own fix (issue #846)").doesNotContain("Expired Bank Account")
                 .doesNotContain("Fresh Bank Account").doesNotContain("Recent Manual Account").doesNotContain("Empty Manual Account");
         assertThat(line.start()).as("it is above the accounts").isLessThan(page.indexOf("Fresh Bank Account"));
     }
@@ -227,7 +230,7 @@ class StalePagesTest {
 
         String page = get("/");
 
-        assertThat(page).doesNotContain("id=\"attention\"").doesNotContain("⚠ out of date").doesNotContain("ends on");
+        assertThat(page).doesNotContain("id=\"attention\"").doesNotContain(StaleSign.SIGN).doesNotContain("ends on");
     }
 
     @Test
@@ -261,9 +264,9 @@ class StalePagesTest {
                 .doesNotContain("/settings/bank/consents/" + later + "/renew").doesNotContain("id=\"attention\"");
     }
 
-    /** Issue #724: a consent that ends soon but falls past the third need is a link in the Also waiting line, to the page that has Renew. */
+    /** Issue #846: ended consents are causes in the banner, so they no longer push a consent that ends soon out of the cards; each has its own Renew. */
     @Test
-    void aConsentThatEndsSoonAndFallsPastTheThirdNeedIsALinkToItsPageWithoutARenewForm() throws Exception {
+    void aConsentThatEndsSoonIsACardWithRenewHoweverManyHaveEnded() throws Exception {
         long endedOne = consent("Example Bank", "expired", 90);
         bankAccount("Expired Bank Account", endedOne, 1);
         long endedTwo = consent("Sample Savings Bank", "expired", 90);
@@ -276,13 +279,11 @@ class StalePagesTest {
         String page = get("/");
 
         String needs = page.substring(page.indexOf("id=\"needs-you\""), page.indexOf("class=\"headline-side\""));
-        assertThat(needs).contains("4 things need you");
-        assertThat(needs.split("<article class=\"need-card", -1).length - 1).as("three cards").isEqualTo(3);
-        String also = needs.substring(needs.indexOf("class=\"also-list\""));
-        assertThat(also).contains("<a id=\"consent-ends-" + soon + "\" href=\"/settings/bank/consents/" + soon + "\">")
-                .contains("The consent for Example Bank Business ends").contains("in 10 days");
-        assertThat(needs).as("its Renew form is on the consent's page, not here").doesNotContain("/settings/bank/consents/" + soon + "/renew")
-                .contains("/settings/bank/consents/" + endedOne + "/renew").contains("/settings/bank/consents/" + endedTwo + "/renew");
+        assertThat(needs).contains("1 thing needs you").doesNotContain("has expired").contains("id=\"consent-ends-" + soon + "\"")
+                .contains("The consent for Example Bank Business ends").contains("in 10 days").contains("/settings/bank/consents/" + soon + "/renew");
+        String causes = page.substring(page.indexOf("id=\"out-of-date\""), page.indexOf("id=\"needs-you\""));
+        assertThat(causes).contains("/settings/bank/consents/" + endedOne + "/renew").contains("/settings/bank/consents/" + endedTwo + "/renew")
+                .doesNotContain("/settings/bank/consents/" + soon + "/renew");
     }
 
     @Test
@@ -294,18 +295,19 @@ class StalePagesTest {
         assertThat(get("/")).doesNotContain("ends on");
     }
 
-    /** Issue #657: an ended consent is a Needs you item with Renew, next to the one for a consent that ends soon, and names no account. */
+    /** Issue #657: an ended consent is a cause in the banner of Today with Renew, and names the accounts it leaves out of date (issue #846). */
     @Test
-    void aConsentThatHasEndedIsInNeedsYouWithRenewAndNamesNoAccount() throws Exception {
+    void aConsentThatHasEndedIsACauseWithRenewAndNamesItsAccounts() throws Exception {
         aFreshAFailedAnExpiredAndAnOldAccount();
         long ended = jdbc.sql("select id from bank_consent where bank_name = 'Sample Savings Bank'").query(Long.class).single();
         long live = jdbc.sql("select id from bank_consent where bank_name = 'Example Bank'").query(Long.class).single();
 
         String page = get("/");
 
-        String needsYou = page.substring(page.indexOf("id=\"needs-you\""), page.indexOf("</section>", page.indexOf("id=\"needs-you\"")));
-        assertThat(needsYou).contains("The consent for Sample Savings Bank has expired").contains("/settings/bank/consents/" + ended + "/renew")
-                .doesNotContain("/settings/bank/consents/" + live + "/renew").doesNotContain("Nothing needs you");
+        String causes = page.substring(page.indexOf("id=\"out-of-date\""), page.indexOf("</section>", page.indexOf("id=\"out-of-date\"")));
+        assertThat(causes).containsOnlyOnce("The consent for Sample Savings Bank has expired").contains("/settings/bank/consents/" + ended + "/renew")
+                .containsOnlyOnce(">Expired Bank Account</a>").doesNotContain("/settings/bank/consents/" + live + "/renew");
+        assertThat(page).as("with nothing else waiting, the page does not say that nothing needs you").doesNotContain("Nothing needs you");
     }
 
     /**
@@ -355,13 +357,13 @@ class StalePagesTest {
     void theTransactionsListMarksItsAgeWhenTheLinkOfAnAccountItCoversFailedOrExpired() throws Exception {
         aFreshAFailedAnExpiredAndAnOldAccount();
 
-        assertThat(listLine(get("/transactions?account=" + idOf("Expired Bank Account")))).contains("⚠ out of date").contains("consent expired");
-        assertThat(listLine(get("/transactions?account=" + idOf("Failed Bank Account")))).contains("⚠ out of date")
+        assertThat(listLine(get("/transactions?account=" + idOf("Expired Bank Account")))).contains(StaleSign.SIGN).contains("consent expired");
+        assertThat(listLine(get("/transactions?account=" + idOf("Failed Bank Account")))).contains(StaleSign.SIGN)
                 .contains("sync failed: the bank limits fetches");
-        assertThat(listLine(get("/transactions?account=" + idOf("Fresh Bank Account")))).doesNotContain("⚠ out of date");
+        assertThat(listLine(get("/transactions?account=" + idOf("Fresh Bank Account")))).doesNotContain(StaleSign.SIGN);
         // No filter: every active account is covered, and some are stale. The mark shows even though nothing was delivered.
         String all = listLine(get("/transactions"));
-        assertThat(all).contains("⚠ out of date").contains("<details class=\"stale\"");
+        assertThat(all).contains(StaleSign.SIGN).contains("<details class=\"stale\"");
     }
 
     @Test
@@ -371,14 +373,14 @@ class StalePagesTest {
         bankBalance(fresh, now.minus(1, ChronoUnit.HOURS));
         run(fresh, now.minus(1, ChronoUnit.HOURS), true, null);
 
-        assertThat(listLine(get("/transactions"))).doesNotContain("⚠ out of date");
+        assertThat(listLine(get("/transactions"))).doesNotContain(StaleSign.SIGN);
     }
 
     @Test
     void anInvalidFilterShowsNoListLineAndNoMark() throws Exception {
         aFreshAFailedAnExpiredAndAnOldAccount();
 
-        assertThat(get("/transactions?from=not-a-date")).doesNotContain("list-line muted").doesNotContain("⚠ out of date");
+        assertThat(get("/transactions?from=not-a-date")).doesNotContain("list-line muted").doesNotContain(StaleSign.SIGN);
     }
 
     // ----- the accounts page and the account page
@@ -388,16 +390,16 @@ class StalePagesTest {
         aFreshAFailedAnExpiredAndAnOldAccount();
 
         String list = get("/accounts");
-        assertThat(row(list, "Failed Bank Account")).contains("⚠ out of date").contains("sync failed");
-        assertThat(row(list, "Fresh Bank Account")).doesNotContain("⚠ out of date");
+        assertThat(row(list, "Failed Bank Account")).contains(StaleSign.SIGN).contains("sync failed");
+        assertThat(row(list, "Fresh Bank Account")).doesNotContain(StaleSign.SIGN);
         assertThat(row(list, "Old Manual Account")).contains("not updated for 20 days");
 
         long oldId = jdbc.sql("select id from account where name = 'Old Manual Account'").query(Long.class).single();
         long freshId = jdbc.sql("select id from account where name = 'Fresh Bank Account'").query(Long.class).single();
         long expiredId = jdbc.sql("select id from account where name = 'Expired Bank Account'").query(Long.class).single();
-        assertThat(get("/accounts/" + oldId)).contains("⚠ out of date").contains("not updated for 20 days");
-        assertThat(get("/accounts/" + expiredId)).contains("⚠ out of date").contains("consent expired");
-        assertThat(get("/accounts/" + freshId)).doesNotContain("⚠ out of date");
+        assertThat(get("/accounts/" + oldId)).contains(StaleSign.SIGN).contains("not updated for 20 days");
+        assertThat(get("/accounts/" + expiredId)).contains(StaleSign.SIGN).contains("consent expired");
+        assertThat(get("/accounts/" + freshId)).doesNotContain(StaleSign.SIGN);
     }
 
     /** Issue #726: an out-of-date balance on the accounts list leads to where it is brought up to date; a fresh one and an archived one lead nowhere. */
@@ -427,7 +429,7 @@ class StalePagesTest {
         long id = manual("Recent Manual Account", Kind.CURRENT, 40);
         accounts.addBalance(id, Money.eur(300), LocalDate.now(clock).minusDays(2));
 
-        assertThat(get("/accounts/" + id)).doesNotContain("⚠ out of date");
+        assertThat(get("/accounts/" + id)).doesNotContain(StaleSign.SIGN);
     }
 
     @Test
@@ -435,7 +437,7 @@ class StalePagesTest {
         long bankB = consent("Sample Savings Bank", "expired", 90);
         long id = bankAccount("Brand New Bank Account", bankB, 4);
 
-        assertThat(get("/accounts/" + id)).contains("⚠ out of date").contains("consent expired");
+        assertThat(get("/accounts/" + id)).contains(StaleSign.SIGN).contains("consent expired");
     }
 
     @Test

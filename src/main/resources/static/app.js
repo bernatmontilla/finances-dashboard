@@ -298,6 +298,11 @@
       timer = window.setTimeout(send, field.type === "date" ? 800 : 500);
     });
     Array.prototype.forEach.call(form.querySelectorAll("button[type=submit]"), function (button) { button.hidden = true; });
+    // The button is gone, so say before the form what happens instead (WCAG 3.2.2); without the script the line stays hidden and the button is there.
+    var live = form.previousElementSibling;
+    if (live && live.classList.contains("filter-live")) {
+      live.hidden = false;
+    }
     restore();
   }
 

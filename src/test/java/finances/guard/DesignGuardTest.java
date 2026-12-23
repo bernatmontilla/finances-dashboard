@@ -405,7 +405,7 @@ class DesignGuardTest {
         String css = COMMENT.matcher(Files.readString(CSS)).replaceAll("");
         assertThat(rule(css, ".menu-list")).contains("flex-wrap: wrap").contains("container-type: inline-size").doesNotContain("overflow");
         assertThat(rule(css, ".menu-list > li")).contains("flex: 1 0 auto");
-        assertThat(css).containsPattern("(?s)@container \\(max-width: 15rem\\) \\{\\s*\\.menu-list > li \\{ flex-basis: 22%; \\}\\s*\\.menu-list > li > a \\{ min-height: 44px;[^}]*white-space: nowrap;");
+        assertThat(css).containsPattern("(?s)@container \\(max-width: 15\\.25rem\\) \\{\\s*\\.menu-list > li \\{ flex-basis: 22%; \\}\\s*\\.menu-list > li > a \\{ min-height: min\\(var\\(--tap\\), 44px\\);[^}]*white-space: nowrap;");
     }
 
     /**

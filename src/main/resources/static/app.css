@@ -197,12 +197,12 @@ html { scroll-padding-bottom: var(--menu-clearance); }
 /* Large text or a zoomed page: two rows. A row is as low as a finger allows (44 px, not more with larger text) and the count goes beside its label, so
    the bar takes no more of the screen than one row did. The basis keeps More from standing alone on the second row. Zoom also shrinks the screen itself, so
    there the page keeps more room under it. */
-@container (max-width: 15rem) {
+@container (max-width: 15.25rem) {
   .menu-list > li { flex-basis: 22%; }
-  .menu-list > li > a { min-height: 44px; padding: 0 3px; align-items: center; white-space: nowrap; }
+  .menu-list > li > a { min-height: min(var(--tap), 44px); padding: 0 3px; align-items: center; white-space: nowrap; }
   .menu-list > li > a > .menu-count { position: static; transform: none; }
 }
-@media (max-width: 15rem) { :root { --menu-clearance: 6rem; } }
+@media (max-width: 15.25rem) { :root { --menu-clearance: 6rem; } }
 
 /* The sheet: More in the bar opens Wealth, Reports and Settings with their pages over the page, through :target, below 64rem only. */
 @media (max-width: 63.999rem) {

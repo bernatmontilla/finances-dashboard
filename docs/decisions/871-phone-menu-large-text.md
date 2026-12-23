@@ -9,7 +9,7 @@ itself, so *More*, the only way to Wealth, Reports and Settings, was off the scr
 shortened or replaced by an icon.
 
 - The list is a wrapping flex row, so it also works where only the letters grow and no query sees it.
-- Below 15rem of width (large text, or a zoomed page) a row is 44 px high whatever the text size, and the count goes beside
+- Below 15.25rem of width (large text, or a zoomed page) a row is 44 px high whatever the text size, and the count goes beside
   *To do*. Two rows then take about 89 px, as much as the one row at 200% did.
 - `flex-basis: 22%` there keeps *More* from standing alone on the second row.
 

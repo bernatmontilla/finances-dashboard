@@ -10,6 +10,7 @@ import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
+import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashMap;
@@ -272,24 +273,74 @@ public class TransactionService {
         }
         Tally tally = new Tally();
         Map<String, Integer> identical = new HashMap<>();
+        // Only a bank repeats a reference: a CSV import refuses such a row and the bookkeeping source's reference is its own id.
+        List<DeliveredTransaction> items = source == Source.BANK ? batch.toList() : null;
+        Set<String> repeated = items == null ? Set.of() : repeatedReferences(items);
         // Two passes, so the order of the batch decides nothing: first every item is matched to a stored row (by reference or
         // fingerprint) or inserted; only then does a booked item that is left take over a pending row nobody in this batch claimed.
         List<DeliveredTransaction> deferred = new ArrayList<>();
-        batch.forEachOrdered(delivered -> {
-            if (!storeOne(accountId, source, delivered, now, identical, tally, false)) {
+        (items == null ? batch : items.stream()).forEachOrdered(delivered -> {
+            if (!storeOne(accountId, source, delivered, now, identical, repeated, tally, false)) {
                 deferred.add(delivered);
             }
         });
-        deferred.forEach(delivered -> storeOne(accountId, source, delivered, now, identical, tally, true));
+        deferred.forEach(delivered -> storeOne(accountId, source, delivered, now, identical, repeated, tally, true));
         if (tally.rulesReset > 0) {
             LOG.info("Set {} transactions back for the category rules", tally.rulesReset);
         }
         return tally;
     }
 
+    /** The references this batch gives to transactions that differ: they name no single transaction, so each of those is told apart by its fingerprint. */
+    private static Set<String> repeatedReferences(List<DeliveredTransaction> batch) {
+        Map<String, String> seen = new HashMap<>();
+        Set<String> repeated = new HashSet<>();
+        for (DeliveredTransaction t : batch) {
+            String reference = blankToNull(t.reference());
+            if (reference == null || !Money.EUR.equals(t.currency())) {
+                continue;
+            }
+            // Per status: one transaction may be listed both as pending and as booked, under one reference and with another date.
+            String fingerprint = fingerprint(t.bookingDate().toString(), t.amountCents(), t.counterpartyName(), t.description());
+            String earlier = seen.putIfAbsent(t.status().code() + "\n" + reference, fingerprint);
+            if (earlier != null && !earlier.equals(fingerprint)) {
+                repeated.add(reference);
+            }
+        }
+        return repeated;
+    }
+
+    /**
+     * Whether the row stored under the reference of {@code delivered} is another transaction, because the bank used the reference twice
+     * (docs/decisions/6-enable-banking.md: a reference is not guaranteed to be unique). In a batch that repeats it, only the same
+     * fingerprint is the same transaction. Otherwise the bank may have corrected the one it names: the same day with the same amount or
+     * counterparty, or the same amount and counterparty at most {@link #PENDING_TAKEOVER_DAYS} days apart (a repeat that close would have been
+     * listed next to the first one, because a sync asks again for the last days). A pending row may change its date and one of the two.
+     */
+    private static boolean isAnotherTransaction(Fields stored, Fields delivered, boolean repeated) {
+        if (fingerprint(stored).equals(fingerprint(delivered))) {
+            return false;
+        }
+        boolean storedBooked = TransactionStatus.BOOKED.code().equals(stored.status());
+        boolean deliveredBooked = TransactionStatus.BOOKED.code().equals(delivered.status());
+        if (storedBooked && !deliveredBooked) {
+            return false; // a late pending delivery changes nothing, see storeOne
+        }
+        if (repeated) {
+            return true;
+        }
+        boolean sameAmount = stored.amountCents() == delivered.amountCents();
+        boolean sameCounterparty = normalise(stored.counterpartyName()).equals(normalise(delivered.counterpartyName()));
+        if (!storedBooked) {
+            return !sameAmount && !sameCounterparty;
+        }
+        long days = Math.abs(ChronoUnit.DAYS.between(LocalDate.parse(stored.bookingDate()), LocalDate.parse(delivered.bookingDate())));
+        return !(days == 0 && (sameAmount || sameCounterparty) || days <= PENDING_TAKEOVER_DAYS && sameAmount && sameCounterparty);
+    }
+
     /** Stores one item; false (nothing done) when it is a booked item with an unknown reference and the take-over pass has not come yet. */
-    private boolean storeOne(long accountId, Source source, DeliveredTransaction t, String now, Map<String, Integer> identical, Tally tally,
-            boolean takeOverPass) {
+    private boolean storeOne(long accountId, Source source, DeliveredTransaction t, String now, Map<String, Integer> identical,
+            Set<String> repeated, Tally tally, boolean takeOverPass) {
         if (!Money.EUR.equals(t.currency())) {
             tally.refused++;
             return true;
@@ -310,8 +361,14 @@ public class TransactionService {
         Stored stored;
         boolean claimed = false;
         int occurrence = 1;
+        boolean shared = false; // the reference belongs to another stored transaction, so this one is kept without it
         if (fields.reference() != null) {
             stored = byReference(accountId, fields.reference());
+            if (source == Source.BANK && stored != null && isAnotherTransaction(stored.fields(), fields, repeated.contains(fields.reference()))) {
+                shared = true;
+                fields = fields.withReference(null);
+                stored = withoutReference(accountId, fingerprint);
+            }
             if (stored == null && t.status() == TransactionStatus.BOOKED) {
                 if (!takeOverPass) {
                     return false;
@@ -357,7 +414,7 @@ public class TransactionService {
             return true;
         }
         // A delivery without a reference never erases the reference a row already has.
-        Fields wanted = fields.reference() == null ? fields.withReference(stored.fields().reference()) : fields;
+        Fields wanted = fields.reference() == null && !shared ? fields.withReference(stored.fields().reference()) : fields;
         if (wanted.equals(stored.fields())) {
             jdbc.sql("update transactions set last_seen_at = ? where id = ?").params(now, stored.id()).update();
             tally.known++;
@@ -396,6 +453,15 @@ public class TransactionService {
     private Stored byReference(long accountId, String reference) {
         return jdbc.sql(STORED + " where account_id = ? and reference = ?")
                 .params(accountId, reference)
+                .query(TransactionService::stored)
+                .optional()
+                .orElse(null);
+    }
+
+    /** The row kept without its reference because another transaction holds it: identical deliveries of it are one transaction. */
+    private Stored withoutReference(long accountId, String fingerprint) {
+        return jdbc.sql(STORED + " where account_id = ? and reference is null and fingerprint = ? order by occurrence limit 1")
+                .params(accountId, fingerprint)
                 .query(TransactionService::stored)
                 .optional()
                 .orElse(null);
@@ -1066,8 +1132,11 @@ public class TransactionService {
 
     /** SHA-256 of booking date, amount, counterparty and description, after normalising the texts. */
     private static String fingerprint(Fields fields) {
-        String joined = fields.bookingDate() + "\n" + fields.amountCents() + "\n" + normalise(fields.counterpartyName())
-                + "\n" + normalise(fields.description());
+        return fingerprint(fields.bookingDate(), fields.amountCents(), fields.counterpartyName(), fields.description());
+    }
+
+    private static String fingerprint(String bookingDate, long amountCents, String counterpartyName, String description) {
+        String joined = bookingDate + "\n" + amountCents + "\n" + normalise(counterpartyName) + "\n" + normalise(description);
         try {
             return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(joined.getBytes(StandardCharsets.UTF_8)));
         } catch (NoSuchAlgorithmException e) {

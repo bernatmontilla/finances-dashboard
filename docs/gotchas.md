@@ -164,6 +164,8 @@ mention the test here.
   the identity; show a transaction through `Transaction.shownCounterparty()`/`shownDescription()`. Change a pattern in `CleanText` and raise `CleanText.VERSION`, so every row
   is derived again (`docs/decisions/81-clean-counterparty.md`).
 
+- Setup list on Today: `FirstSetup.steps(Facts)` is worked out on every render, so a new step must be cheap to read and must be able to stay done
+  (one confirmed fixed cost is enough), or the list comes back months later. An empty database has no `#needs-you` section on Today, only `#setup`.
 - Cut-off counterparty names (#113): `CleaningService.repairTruncated()` (run at the end of `rederive()`) sets `clean_counterparty` to the one longer name seen for the same
   clean IBAN, decided by the pure `TruncatedNames`; it starts from `CleanText.derive` again, never from the stored name, so a repair never feeds itself and is undone when its
   evidence goes. Its only side effect outside `clean_counterparty` is `rules_checked = 0` on a row without a "no category" mark (#143, widened by #271; `docs/decisions/113-truncated-counterparty-names.md`).

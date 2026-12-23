@@ -1,0 +1,16 @@
+<!DOCTYPE html>
+<html lang="en" th:with="themeValue=${@theme.value()}" th:data-theme="${themeValue}">
+<head th:replace="~{fragments :: pageHead(~{::title})}">
+  <title th:text="#{setup.title}"></title>
+</head>
+<body>
+  <nav th:replace="~{fragments :: nav('settings')}"></nav>
+  <main id="content" class="narrow">
+    <p th:replace="~{fragments :: backLink(@{/settings/sources})}"></p>
+    <h1 th:text="#{setup.title}"></h1>
+    <p class="purpose" th:text="#{setup.purpose}"></p>
+    <div th:replace="~{fragments :: setupSteps(${setup})}"></div>
+  </main>
+  <footer th:replace="~{fragments :: footer}"></footer>
+</body>
+</html>

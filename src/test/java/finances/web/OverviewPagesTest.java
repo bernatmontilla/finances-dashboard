@@ -244,7 +244,7 @@ class OverviewPagesTest {
         String page = overview();
 
         int headlines = page.indexOf("id=\"headlines\"");
-        int needs = page.indexOf("id=\"needs-you\"");
+        int needs = page.indexOf("id=\"setup\"");
         int still = page.indexOf("id=\"still-to-come\"");
         int budgets = page.indexOf("id=\"budgets-card\"");
         int accountsCard = page.indexOf("id=\"accounts-card\"");
@@ -253,11 +253,12 @@ class OverviewPagesTest {
         assertThat(still).isGreaterThan(needs);
         assertThat(budgets).isGreaterThan(still);
         assertThat(accountsCard).isGreaterThan(budgets);
-        assertThat(page).contains("<h1>Today</h1>").contains("<title>Today").contains(">Needs you</h2>").contains(">Still to come this month</h2>")
+        assertThat(page).contains("<h1>Today</h1>").contains("<title>Today").contains(">Set up your dashboard</h2>").contains(">Still to come this month</h2>")
                 .contains(">Budgets</h2>").contains(">Accounts</h2>").doesNotContain("id=\"reserved-card\"").doesNotContain("id=\"wealth-card\"");
         assertThat(count(page, "<h1")).isEqualTo(1);
         assertThat(headlineMain(page)).contains("Not shown: there is no private current account yet.").doesNotContain("headline-number");
-        assertThat(card(page, "needs-you")).contains("Nothing needs you").doesNotContain("id=\"review-inbox\"")
+        assertThat(page).as("the setup list takes the place of Needs you while there is nothing yet").doesNotContain("Nothing needs you").doesNotContain("id=\"needs-you\"");
+        assertThat(card(page, "setup")).contains("Link your banks").contains("0 of 5 done").doesNotContain("id=\"review-inbox\"")
                 .doesNotContain("id=\"forecast-warning\"").doesNotContain("id=\"transfer-proposals\"").doesNotContain("id=\"fixed-cost-flags\"")
                 .doesNotContain("need-card");
         assertThat(card(page, "still-to-come")).contains("No fixed costs are left for this month.").contains("href=\"/fixed-costs\"");
@@ -266,7 +267,7 @@ class OverviewPagesTest {
         assertThat(page).as("no figure, so no empty dark panel under the headline (issue #845)").doesNotContain("headline-side").doesNotContain("Net worth today")
                 .doesNotContain("id=\"runway-line\"");
         assertThat(card(page, "budgets-card")).as("the Budgets card says so, as its neighbours do (issue #845)").contains("id=\"budgets-none\"").contains("No budgets in this month.");
-        assertThat(card(page, "accounts-card")).contains("No accounts yet").contains("class=\"button filled\" href=\"/accounts/new\"").doesNotContain("Sync now");
+        assertThat(card(page, "accounts-card")).contains("No accounts yet").contains("class=\"button outlined\" href=\"/accounts/new\"").doesNotContain("Sync now");
         assertThat(page).doesNotContain("style=").satisfies(PageAssertions.ONLY_THE_APP_SCRIPT);
     }
 
@@ -362,6 +363,7 @@ class OverviewPagesTest {
 
     @Test
     void aFailedNotificationAttemptShowsNothingWhenNoChannelIsConfigured() throws Exception {
+        account("Example Bank current", Scope.PRIVATE, Kind.CURRENT, 100_000, today()); // without an account the setup list takes the place of the card
         jdbc.sql("insert into notification_attempts (at, kind, outcome, reason, status) values (:at, 'test', 'failed', 'status', 500)")
                 .param("at", Instant.now().toString()).update();
         try {

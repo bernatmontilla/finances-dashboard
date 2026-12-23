@@ -12,6 +12,8 @@
     <p th:replace="~{fragments :: error}"></p>
     <p th:if="${notice != null}" class="notice" role="status" th:text="#{${notice}}"></p>
 
+    <p><a th:href="@{/setup}" th:text="#{setup.open}"></a></p>
+
     <section id="bank">
       <h2 th:text="#{bank.title}"></h2>
       <p class="purpose" th:text="#{bank.purpose}"></p>

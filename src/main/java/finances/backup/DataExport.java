@@ -56,6 +56,7 @@ import finances.categories.StoredSplitPart;
 import finances.categories.InboxStartService;
 import finances.money.Money;
 import finances.settings.OptionalPages;
+import finances.settings.SetupListService;
 import finances.settings.ThemeService;
 import finances.sync.AfterTaxService;
 import finances.sync.AfterTaxValue;
@@ -206,7 +207,7 @@ public class DataExport {
     public static final List<String> SAVINGS_GOAL_COLUMNS = List.of("id", "account_id", "account", "name", "target", "target_cents", "currency",
             "target_date", "share", "share_cents", "status", "created_at", "changed_at");
     public static final List<String> DEBT_COLUMNS = List.of("account_id", "account", "debt_kind", "entered_at");
-    public static final List<String> APPEARANCE_COLUMNS = List.of("theme", "changed_at", "menu_pages");
+    public static final List<String> APPEARANCE_COLUMNS = List.of("theme", "changed_at", "menu_pages", "setup_hidden_at");
     public static final List<String> INBOX_START_COLUMNS = List.of("start_date", "changed_at");
     public static final List<String> NOTIFICATION_SETTINGS_COLUMNS = List.of("include_amounts_and_names", "changed_at", "free_to_spend_below_cents", "digest_day", "digest_time",
             "business_available_below_cents", "forecast_warn_below_cents");
@@ -305,6 +306,7 @@ public class DataExport {
     private final DebtService debts;
     private final ThemeService themes;
     private final OptionalPages pages;
+    private final SetupListService setupList;
     private final InboxStartService inboxStart;
     private final NotificationService notifications;
     private final CategoryService categories;
@@ -322,7 +324,7 @@ public class DataExport {
     private final Clock clock;
     private final TransactionTemplate snapshot;
 
-    public DataExport(AccountService accounts, InvestmentService investments, SavingsGoalService savingsGoals, DebtService debts, ThemeService themes, OptionalPages pages, InboxStartService inboxStart, NotificationService notifications, CategoryService categories, ReservationService reservations, FixedCostService fixedCosts,
+    public DataExport(AccountService accounts, InvestmentService investments, SavingsGoalService savingsGoals, DebtService debts, ThemeService themes, OptionalPages pages, SetupListService setupList, InboxStartService inboxStart, NotificationService notifications, CategoryService categories, ReservationService reservations, FixedCostService fixedCosts,
             FixedCostProposalService proposals, AfterTaxService afterTax, IncomeService income, BudgetService budgets,
             TransferService transfers, OwnIbanService ownIbans, TransactionExport transactions, IncomeProposalService incomeProposals,
             BusinessFixedCostsService businessFixedCosts, Clock clock, PlatformTransactionManager manager) {
@@ -332,6 +334,7 @@ public class DataExport {
         this.debts = debts;
         this.themes = themes;
         this.pages = pages;
+        this.setupList = setupList;
         this.inboxStart = inboxStart;
         this.notifications = notifications;
         this.categories = categories;
@@ -626,7 +629,7 @@ public class DataExport {
 
         table(zip, APPEARANCE_ENTRY, now, csv -> {
             ThemeService.Stored stored = themes.stored();
-            csv.row(List.of(stored.theme().value(), moment(stored.changedAt()), pages.choice().value()));
+            csv.row(List.of(stored.theme().value(), moment(stored.changedAt()), pages.choice().value(), moment(setupList.hiddenAt().orElse(null))));
         });
 
         table(zip, INBOX_START_ENTRY, now, csv -> {

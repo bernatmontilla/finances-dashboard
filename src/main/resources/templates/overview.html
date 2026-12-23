@@ -8,6 +8,7 @@
   <main id="content">
     <h1 th:text="#{today.title}"></h1>
     <p th:if="${syncKey != null}" class="notice" role="status" th:text="#{${syncKey}(${syncOk}, ${syncFailed})}"></p>
+    <p th:if="${setupHiddenNow}" class="notice" role="status"><span th:text="#{setup.hidden}"></span> <a th:href="@{/setup}" th:text="#{setup.hidden.link}"></a></p>
 
     <!-- Where the money goes comes first (docs/decisions/spending-this-month.md): what was spent so far, against the usual, and the largest categories. -->
     <section th:if="${spent != null}" class="card spent-card" id="spent-card" aria-labelledby="spent-title">
@@ -35,6 +36,9 @@
     <div class="today-top">
     <section th:replace="~{fragments :: headlineBlock(${block})}"></section>
 
+    <!-- With nothing in the dashboard yet the setup list comes first and says what to do; later what needs you is more urgent and the list comes after it. -->
+    <th:block th:if="${setup != null and setup.start}"><section th:replace="~{fragments :: setupCard(${setup})}"></section></th:block>
+
     <!-- Why figures are out of date (issue #846): each cause once, with its fix; the figures themselves carry the small sign only. -->
     <section th:if="${today.hasCauses()}" class="causes" id="out-of-date" aria-labelledby="out-of-date-title">
       <h2 id="out-of-date-title"><span class="need-sign" aria-hidden="true" th:text="#{stale.sign}"></span> <span th:text="#{today.causes}"></span></h2>
@@ -57,8 +61,8 @@
       </ul>
     </section>
 
-    <!-- With a cause above and nothing else waiting the section is left out: to say that all is well would be untrue. -->
-    <section th:unless="${today.empty and today.hasCauses()}" class="needs" id="needs-you" aria-labelledby="needs-you-title">
+    <!-- With a cause above, or without an account, and nothing else waiting the section is left out: to say that all is well would be untrue. -->
+    <section th:unless="${today.empty and (groups.empty or today.hasCauses())}" class="needs" id="needs-you" aria-labelledby="needs-you-title">
       <h2 id="needs-you-title" th:if="${today.empty}" th:text="#{overview.needsYou}"></h2>
       <h2 id="needs-you-title" th:unless="${today.empty}" th:text="#{today.needs(${today.total})}"></h2>
       <p th:if="${today.empty}" class="needs-none" th:text="#{overview.needsYou.none}"></p>
@@ -76,6 +80,8 @@
         </ul>
       </th:block>
     </section>
+
+    <th:block th:if="${setup != null and !setup.start}"><section th:replace="~{fragments :: setupCard(${setup})}"></section></th:block>
 
     <div th:replace="~{fragments :: headlineSide(${block})}"></div>
     </div>
@@ -214,7 +220,7 @@
         </div>
         <th:block th:if="${groups.empty}">
           <p th:text="#{overview.noAccounts}"></p>
-          <p><a class="button filled" th:href="@{/accounts/new}" th:text="#{overview.addAccount}"></a></p>
+          <p><a class="button" th:classappend="${setup != null and setup.start} ? 'outlined' : 'filled'" th:href="@{/accounts/new}" th:text="#{overview.addAccount}"></a></p>
         </th:block>
         <details th:unless="${groups.empty}" class="details accounts-fold">
           <summary th:text="#{today.accounts.fold(${accountCount})}"></summary>

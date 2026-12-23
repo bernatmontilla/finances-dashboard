@@ -8,6 +8,7 @@
   <main id="content" class="narrow" th:with="cancelTo=${account == null} ? @{/accounts} : @{/accounts/{id}(id=${account.id})}">
     <p th:replace="~{fragments :: backLink(${cancelTo})}"></p>
     <h1 th:text="${account == null} ? #{account.new.title} : #{account.edit.title}"></h1>
+    <p th:if="${account == null}" class="muted" id="link-a-bank"><span th:text="#{account.new.bank}"></span> <a th:href="@{/settings/sources#bank}" th:text="#{account.new.bank.link}"></a></p>
     <p th:replace="~{fragments :: error}"></p>
     <p th:if="${scopeCleared != null}" id="cleared" class="notice" role="status" th:text="#{account.cleared(${scopeCleared})}"></p>
     <p th:if="${scopeCleared != null and scopeKept gt 0}" class="notice warning" role="status" th:text="#{account.clear.kept(${scopeKept})}"></p>

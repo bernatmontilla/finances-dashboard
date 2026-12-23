@@ -6,7 +6,7 @@ package finances.accounts;
  * description is never null.
  *
  * @param pattern the pattern that read the description: {@code card}, {@code cash}, {@code sepa-labelled},
- *     {@code sepa-slash}, or {@code none} when nothing matched and the delivered text is kept
+ *     {@code sepa-slash}, {@code es-card}, {@code es-transfer}, {@code es-debit}, or {@code none} when nothing matched and the delivered text is kept
  */
 record Cleaned(String counterparty, String counterpartyIban, String description, String pattern) {
 }

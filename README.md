@@ -45,6 +45,9 @@ a private network is the installer's job.
 
 Every limit is a whole number of 1 or more; a smaller one stops the application at start with a message.
 
+*Today* starts with a short setup list (link the banks, check the categories, confirm the fixed costs) and
+shows only the steps that are left until they are done; the whole list stays under *Settings*, *Bank and sources*.
+
 Open *Accounts* to add an account (a name, a scope `private` or `business`, a kind `current`,
 `savings`, `investment` or `debt`, and an optional IBAN) and to type in its balance with the date it
 is from. Every balance is kept: the account page shows the history, newest first. Amounts can be

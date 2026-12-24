@@ -6,6 +6,7 @@
 <body>
   <nav th:replace="~{fragments :: nav('settings')}"></nav>
   <main id="content">
+    <p><a class="back-link" th:href="@{/transactions(category='transfers')}" th:text="#{transfers.proposals.back}"></a></p>
     <h1 th:text="#{transfers.proposals.title}"></h1>
     <p class="purpose" th:text="#{transfers.proposals.purpose}"></p>
     <details th:replace="~{fragments :: help('transfers.proposals.title', 'transfers.proposals.intro')}"></details>
@@ -24,12 +25,12 @@
           <form method="post" th:action="@{/transfers/proposals/pair}">
             <input type="hidden" name="out" th:value="${p.outId}">
             <input type="hidden" name="in" th:value="${p.inId}">
-            <button type="submit" th:text="#{transfers.proposals.pair}"></button>
+            <button type="submit" class="secondary" th:text="#{transfers.proposals.pair}"></button>
           </form>
           <form method="post" th:action="@{/transfers/proposals/reject}">
             <input type="hidden" name="out" th:value="${p.outId}">
             <input type="hidden" name="in" th:value="${p.inId}">
-            <button type="submit" class="secondary" th:text="#{transfers.proposals.reject}"></button>
+            <button type="submit" th:text="#{transfers.proposals.reject}"></button>
           </form>
         </span>
       </li>
@@ -55,7 +56,6 @@
       </ul>
     </section>
 
-    <p><a th:href="@{/transactions(category='transfers')}" th:text="#{transfers.proposals.back}"></a></p>
     <p class="muted own-ibans-link"><a th:href="@{/transfers/own-ibans}" th:text="#{transfers.ownIbans.link}"></a></p>
   </main>
   <footer th:replace="~{fragments :: footer}"></footer>

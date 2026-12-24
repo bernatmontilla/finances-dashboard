@@ -174,7 +174,7 @@ final class CategoryViews {
 
     // ----- the categories page
 
-    record CategoryRow(long id, String name, String scopeKey, boolean archived, long rules, long byHand, long byRule, long bySplit,
+    record CategoryRow(long id, String name, String scopeKey, boolean archived, long transactions, long rules, long byHand, long byRule, long bySplit,
             long fixedCosts, boolean canDelete, boolean canArchive) {
 
         /** The colour class of the category's dot (issue #302). */
@@ -196,9 +196,10 @@ final class CategoryViews {
     }
 
     static List<CategoryRow> categoryRows(List<Category> categories, CategoryService service) {
+        Map<Long, Long> transactions = service.rowsPerCategory();
         return categories.stream().map(c -> {
             CategoryService.Usage usage = service.usage(c.id());
-            return new CategoryRow(c.id(), c.name(), scopeKey(c.scope()), c.archived(), usage.rules(), usage.byHand(), usage.byRule(),
+            return new CategoryRow(c.id(), c.name(), scopeKey(c.scope()), c.archived(), transactions.getOrDefault(c.id(), 0L), usage.rules(), usage.byHand(), usage.byRule(),
                     usage.bySplit(), usage.fixedCosts(), usage.unused() && service.budgetRows(c.id()) == 0, usage.rules() == 0 && !service.hasBudgetNow(c.id()));
         }).toList();
     }

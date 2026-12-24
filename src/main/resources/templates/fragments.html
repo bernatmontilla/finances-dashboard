@@ -6,6 +6,9 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" th:with="scheme=${@theme.colorScheme()}" th:content="${scheme}" content="light dark">
   <title th:replace="${title}"></title>
+  <link rel="icon" type="image/png" sizes="192x192" th:href="@{/icon-192.png}">
+  <link rel="apple-touch-icon" th:href="@{/apple-touch-icon.png}">
+  <link rel="manifest" th:href="@{/manifest.json}">
   <link rel="stylesheet" th:href="@{/app.css(v=${stylesheetMark})}">
   <script th:src="@{/app.js}" defer></script>
 </head>
@@ -103,11 +106,9 @@
     The tabs of Settings (issue #730): Categories and rules, Transfers and own IBANs, Bank and sources, Notifications, Backup and export, Appearance, one row of links
     right after the h1 of the eight pages that are a tab (NavigationGuardTest); a form or a confirm page only marks Settings in the menu. `current` is categories, transfers,
     sources, notifications, backup or appearance. Like groupTabs it is a div with role="navigation" and its own name, never a second nav element, and the tab of the
-    current page carries aria-current="page". The data-moved-* attributes tell the one local script where an old link to a section of /settings now lives (the browser keeps
-    the fragment across the redirect of /settings); without the script the owner lands on the first page, one tap from the right tab.
+    current page carries aria-current="page". /settings itself is the short menu of these pages (settings.html).
   -->
-  <div th:fragment="settingsTabs(current)" class="tabs" role="navigation" th:aria-label="#{nav.tabs.settings}"
-       th:attr="data-moved-bank=@{/settings/sources#bank},data-moved-after-tax=@{/settings/sources#after-tax},data-moved-private-expenses=@{/settings/sources#private-expenses},data-moved-business-fixed-costs=@{/settings/sources#business-fixed-costs},data-moved-forecast=@{/settings/sources#forecast},data-moved-notifications=@{/settings/notifications},data-moved-backup=@{/settings/backup},data-moved-theme=@{/settings/appearance}">
+  <div th:fragment="settingsTabs(current)" class="tabs" role="navigation" th:aria-label="#{nav.tabs.settings}">
     <a th:href="@{/categories}" th:attr="aria-current=${current == 'categories'} ? 'page'" th:text="#{nav.settings.categories}"></a>
     <a th:href="@{/transfers/own-ibans}" th:attr="aria-current=${current == 'transfers'} ? 'page'" th:text="#{nav.settings.transfers}"></a>
     <a th:href="@{/settings/sources}" th:attr="aria-current=${current == 'sources'} ? 'page'" th:text="#{nav.settings.sources}"></a>
@@ -511,17 +512,10 @@
   </section>
 
   <!--
-    The small figures of the headline block (issues #724): still to come, net worth and runway, each with its own age line. They follow what needs you in
+    The small figures of the headline block (issues #724): net worth and runway, each with its own age line. They follow what needs you in
     the page, so on a phone the number and what needs you come first; from 64rem they sit on the headline block, beside the number.
   -->
   <div th:fragment="headlineSide(block)" th:if="${block.hasSide()}" class="headline-side" role="group" th:aria-label="#{today.side.label}">
-      <div th:if="${block.hasStillToCome()}" class="mini" id="headline-still-to-come" th:with="ageOf=#{overview.stillToCome}">
-        <div class="mini-head">
-          <span class="mini-label" th:text="#{overview.stillToCome}"></span>
-          <strong class="amount mini-amount" th:text="${block.stillToCome.total}"></strong>
-        </div>
-        <th:block th:if="${block.stillToCome.hasBasis()}"><div th:replace="~{fragments :: fixedBasis(${block.stillToCome.basis})}"></div></th:block>
-      </div>
       <div th:if="${block.wealth.hasAccounts}" class="mini" id="headline-wealth" th:with="ageOf=#{wealth.netWorth}">
         <div class="mini-head">
           <span class="mini-label" th:text="#{wealth.netWorth}"></span>
@@ -542,8 +536,10 @@
           <a th:href="@{/runway}" th:unless="${block.runway.savings.shown()}" th:text="#{overview.runway.hidden(#{${block.runway.savings.shortKey}})}"></a>
           <details th:replace="~{fragments :: help('runway.title', 'runway.what')}"></details>
         </div>
-        <div th:replace="~{fragments :: runwayAgeLine(${block.runway})}"></div>
-        <span th:if="${block.runway.savings.shown() and block.runway.savings.stale}" class="out-of-date" th:title="#{stale.mark}"><th:block th:replace="~{fragments :: sign('stale.mark')}"></th:block></span>
+        <div class="mini-age">
+          <div th:replace="~{fragments :: runwayAgeLine(${block.runway})}"></div>
+          <span th:if="${block.runway.savings.shown() and block.runway.savings.stale}" class="out-of-date" th:title="#{stale.mark}"><th:block th:replace="~{fragments :: sign('stale.mark')}"></th:block></span>
+        </div>
       </div>
   </div>
 
@@ -552,13 +548,20 @@
     step that asks for something has the filled button where every step is shown (beside the cards of Needs you theirs is the filled one); a step with nothing to do it with yet has no link.
   -->
   <section th:fragment="setupCard(setup)" class="card setup" th:classappend="${setup.start} ? 'start'" id="setup" aria-labelledby="setup-title">
-    <h2 id="setup-title" th:text="#{setup.title}"></h2>
-    <p class="muted" th:text="#{setup.intro}" th:if="${setup.start}"></p>
-    <div th:replace="~{fragments :: setupSteps(${setup})}"></div>
+    <th:block th:if="${setup.start}">
+      <h2 id="setup-title" th:text="#{setup.title}"></h2>
+      <p class="muted" th:text="#{setup.intro}"></p>
+      <div th:replace="~{fragments :: setupSteps(${setup})}"></div>
+    </th:block>
+    <!-- Once there is an account the list is one line that opens: it is work for once, not for every day. -->
+    <details th:unless="${setup.start}" class="details">
+      <summary><h2 id="setup-title" th:text="#{setup.title}"></h2> <span class="muted" th:text="#{setup.progress(${setup.done}, ${setup.total})}"></span></summary>
+      <div th:replace="~{fragments :: setupSteps(${setup})}"></div>
+    </details>
   </section>
 
   <div th:fragment="setupSteps(setup)">
-    <p class="muted" th:text="#{setup.progress(${setup.done}, ${setup.total})}"></p>
+    <p th:if="${setup.whole}" class="muted" th:text="#{setup.progress(${setup.done}, ${setup.total})}"></p>
     <ol class="list setup-steps">
       <li th:each="row : ${setup.rows}" th:id="${'setup-' + row.code}" th:classappend="${row.stateCode}">
         <div class="setup-body">
@@ -576,13 +579,29 @@
     </div>
   </div>
 
+  <!-- One budget on Today: the name and what is left, the bar with its words, and the state in a word. -->
+  <th:block th:fragment="budgetRow(row)">
+    <div class="budget-line">
+      <strong class="row-name" th:text="${row.name}"></strong>
+      <span class="amount" th:text="#{${row.amountKey}(${row.amount})}"></span>
+    </div>
+    <div class="progress">
+      <progress max="100" th:value="${row.bar}" th:aria-label="${row.name}"></progress>
+      <span class="progress-words" th:text="#{today.budget.of(${row.spent}, ${row.limit})}"></span>
+    </div>
+    <p class="budget-word muted" th:classappend="${row.over or row.near} ? 'attention'">
+      <span th:if="${row.over or row.near}" aria-hidden="true" th:text="#{overview.needsYou.sign}"></span>
+      <span th:text="#{${row.wordKey}}"></span>
+    </p>
+  </th:block>
+
   <!--
     A need card of Today (issue #724): a large count or short word, what it is, one button. The first card's button is filled, the others outlined. The
     item keeps the id the old Needs you card gave it. A consent has the Renew form (a POST), not a link.
   -->
   <article th:fragment="needCard(item, first)" class="need-card" th:with="ageOf=${item.hasForecast()} ? #{forecast.title}" th:classappend="${item.warning} ? 'warn'" th:id="${item.id}" th:attr="data-need=${item.code()}">
     <div class="need-body">
-      <p class="need-count">
+      <p class="need-count" th:classappend="${item.countSaid()} ? 'said'">
         <span th:if="${item.warning}" class="need-sign" aria-hidden="true" th:text="#{overview.needsYou.sign}"></span>
         <th:block th:if="${item.hasBigText()}" th:text="${item.bigText}"></th:block>
         <th:block th:unless="${item.hasBigText()}" th:text="#{${item.bigKey}(${item.count})}"></th:block>

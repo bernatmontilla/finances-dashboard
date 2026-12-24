@@ -104,6 +104,7 @@ class SetupPagesTest {
         assertThat(step(today, "categories")).contains("1 older payment has no category").contains("href=\"/history-cleanup?sort=amount\"");
         assertThat(today).doesNotContain("id=\"setup-banks\"").contains("1 of 4 done").contains("href=\"/setup\"");
         assertThat(today.indexOf("id=\"needs-you\"")).as("what needs the owner comes first").isPositive().isLessThan(today.indexOf("id=\"setup\""));
+        assertThat(today).as("one line that opens").containsPattern("<details class=\"details\">\\s*<summary><h2 id=\"setup-title\"");
         String all = get("/setup");
         assertThat(step(all, "banks")).contains("1 account is in use").contains(">Done<");
         assertThat(step(all, "own-ibans")).contains("If you have any").contains("href=\"/transfers/own-ibans\"");

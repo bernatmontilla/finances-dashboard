@@ -47,6 +47,11 @@ final class BusinessFixedCostsViews {
             return rows.size() <= FixedCostViews.TODAY_ROWS ? rows : rows.subList(0, FixedCostViews.TODAY_ROWS);
         }
 
+        /** How many are past their date and not marked as paid. */
+        public long overdueCount() {
+            return rows.stream().filter(Row::overdue).count();
+        }
+
         public int hiddenCount() {
             return Math.max(0, rows.size() - FixedCostViews.TODAY_ROWS);
         }

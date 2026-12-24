@@ -153,7 +153,7 @@ public class CategoryService {
 
     /**
      * How many transactions stand on each category as the owner sees them (issue #403): a hand choice, a rule result under neither a hand choice,
-     * a "no category" mark nor a split, and the parts of a split. A category without any is not in the map. Read only.
+     * a "no category" mark nor a split, and a split once for each category among its parts. A category without any is not in the map. Read only.
      */
     public Map<Long, Long> rowsPerCategory() {
         Map<Long, Long> rows = new HashMap<>();
@@ -169,7 +169,7 @@ public class CategoryService {
                                 and not exists (select 1 from transaction_no_category m where m.transaction_id = t.id)
                                 and not exists (select 1 from transaction_split sp where sp.transaction_id = t.id)
                             union all
-                            select p.category_id from transaction_split_part p
+                            select category_id from (select distinct category_id, transaction_id from transaction_split_part)
                         ) group by category_id
                         """)
                 .query((rs, row) -> {

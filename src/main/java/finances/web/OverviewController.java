@@ -146,7 +146,7 @@ class OverviewController {
         RunwayService.Estimate runwayEstimate = runway.estimate(false);
         // The headline block of the selected scope (issue #724): Private unless the address says another one. Net worth (issue #307) is the light read,
         // without the history of the wealth page; its age and stale mark come with it.
-        HeadlineViews.Block block = HeadlineViews.block(HeadlineViews.scopeOf(scope), both, accounts.today(), accounts.zone(), banks, fixedCostsComing,
+        HeadlineViews.Block block = HeadlineViews.block(HeadlineViews.scopeOf(scope), both, accounts.today(), accounts.zone(), banks,
                 WealthViews.glance(netWorth.today()), RunwayViews.line(runwayEstimate, accounts, freshness));
         model.addAttribute("block", block);
         // Where the money goes, first on the page: what was spent so far this month per category, against the same part of the months before.
@@ -165,7 +165,7 @@ class OverviewController {
         var budgetMonth = budgets.month(budgets.thisMonth());
         var budgetAttention = BudgetViews.attention(budgetMonth);
         model.addAttribute("budgetAttention", budgetAttention);
-        model.addAttribute("budgetRows", BudgetViews.today(budgetMonth));
+        model.addAttribute("budgetsToday", BudgetViews.today(budgetMonth));
         // The on-track sentence is a claim about the same spending, so it carries the age too; with no budget there is no claim and no basis.
         boolean hasBudgets = !budgetMonth.rows().isEmpty();
         model.addAttribute("hasBudgets", hasBudgets);

@@ -21,12 +21,13 @@ class GuardTest {
     private static final Path TEMPLATES = MAIN.resolve("resources/templates");
     private static final Path STATIC = MAIN.resolve("resources/static");
 
+    /** The text files under {@code root}; the icons (PNG) hold no text to check. */
     private static List<Path> files(Path root) throws IOException {
         if (!Files.exists(root)) {
             return List.of();
         }
         try (Stream<Path> stream = Files.walk(root)) {
-            return stream.filter(Files::isRegularFile).sorted().toList();
+            return stream.filter(Files::isRegularFile).filter(file -> !file.toString().endsWith(".png")).sorted().toList();
         }
     }
 

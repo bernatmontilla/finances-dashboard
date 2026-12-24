@@ -55,6 +55,11 @@ final class TodayViews {
             return nestedKey != null;
         }
 
+        /** Whether the sentence says the large text already: a count, or the days a consent still has. A phone shows such a card without it. */
+        public boolean countSaid() {
+            return !warning;
+        }
+
         public boolean hasBigText() {
             return bigText != null;
         }

@@ -205,11 +205,11 @@ class FormStylePagesTest {
     }
 
     @Test
-    void eachCategoryRowHasItsColourDotAndItsChangesInOneFold() throws Exception {
+    void eachCategoryIsOneLineWithItsColourDotThatOpensItsChanges() throws Exception {
         long id = categories.categories().get(0).id();
         String page = get("/categories").body();
 
-        assertThat(page).containsPattern(Pattern.compile("(?s)<li id=\"category-" + id + "\">.*?<span class=\"dot cat-\\d\" aria-hidden=\"true\"></span>.*?<details class=\"details category-menu fold-marker\">"));
+        assertThat(page).containsPattern(Pattern.compile("(?s)<li id=\"category-" + id + "\">.*?<details class=\"details category-menu fold-marker\">\\s*<summary>\\s*<span class=\"dot cat-\\d\" aria-hidden=\"true\"></span>.*?</summary>"));
         assertThat(page).contains("/categories/" + id + "/rename").contains("/categories/" + id + "/merge");
     }
 

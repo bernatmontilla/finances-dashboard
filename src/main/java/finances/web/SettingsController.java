@@ -88,10 +88,10 @@ class SettingsController {
         this.forecast = forecast;
     }
 
-    /** Settings has no page of its own: it opens its first tab (issue #730). Old query parameters are ignored, every internal redirect names the page. */
+    /** Settings opens a short menu of its pages. Old query parameters are ignored, every internal redirect names the page. */
     @GetMapping("/settings")
     String settings() {
-        return "redirect:/categories";
+        return "settings";
     }
 
     /** Bank and sources: the bank links, the three sources and the forecast warning. */

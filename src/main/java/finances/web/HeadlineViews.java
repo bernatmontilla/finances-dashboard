@@ -134,12 +134,11 @@ final class HeadlineViews {
     /**
      * The headline block of <i>Today</i> (issue #724) for one scope ({@code private}, {@code business} or {@code total}): the number (null when not
      * shown, then {@code hidden} says why and {@code hiddenParts} lists the numbers that are the reason for the total), the age of its oldest part,
-     * whether it is out of date, the sentence key of what it is made of and the build-up links. The three small figures beside it are the
-     * services' own and keep their own ages: {@code stillToCome} (null for the total and when nothing is to come), {@code wealth} and
-     * {@code runway} (null when no private savings account is in use).
+     * whether it is out of date, the sentence key of what it is made of and the build-up links. The two small figures beside it are the
+     * services' own and keep their own ages: {@code wealth} and {@code runway} (null when no private savings account is in use).
      */
     record Block(String scope, String titleKey, String amount, boolean negative, AccountViews.BalanceView oldest, boolean severalParts,
-            boolean stale, Hidden hidden, List<Headline> hiddenParts, String madeKey, List<BuildUpLink> buildUps, FixedCostViews.Coming stillToCome,
+            boolean stale, Hidden hidden, List<Headline> hiddenParts, String madeKey, List<BuildUpLink> buildUps,
             WealthViews.Glance wealth, RunwayViews.Page runway) {
 
         public boolean shown() {
@@ -162,17 +161,13 @@ final class HeadlineViews {
             return !hiddenParts.isEmpty();
         }
 
-        public boolean hasStillToCome() {
-            return stillToCome != null;
-        }
-
         public boolean hasRunway() {
             return runway != null;
         }
 
-        /** Whether any of the three small figures shows: without one the panel beside the number is left out, not drawn empty (issue #845). */
+        /** Whether any of the two small figures shows: without one the panel beside the number is left out, not drawn empty (issue #845). */
         public boolean hasSide() {
-            return hasStillToCome() || wealth.hasAccounts() || hasRunway();
+            return wealth.hasAccounts() || hasRunway();
         }
     }
 
@@ -184,21 +179,20 @@ final class HeadlineViews {
         return PRIVATE;
     }
 
-    /** The block of the selected scope; {@code stillToCome} is the fixed costs coming of every scope, of which the selected one is picked. */
+    /** The block of the selected scope. */
     static Block block(String scope, HeadlineService.Headlines both, LocalDate today, ZoneId zone, Map<Long, BankBalanceInfo> banks,
-            List<FixedCostViews.Coming> stillToCome, WealthViews.Glance wealth, RunwayViews.Page runway) {
+            WealthViews.Glance wealth, RunwayViews.Page runway) {
         if (TOTAL.equals(scope)) {
             YoursInTotal total = yoursInTotal(both, today, zone, banks);
             Hidden hidden = total.shown() ? null : new Hidden(total.tooLarge() ? "yoursTotal.tooLarge" : "yoursTotal.hidden", List.of());
             return new Block(TOTAL, "yoursTotal.title", total.amount(), total.negative(), total.oldest(), true, total.hasStale(), hidden,
                     total.shown() ? List.of() : total.hiddenParts(), "today.made.total",
-                    List.of(new BuildUpLink(PRIVATE, "headline.private"), new BuildUpLink(BUSINESS, "headline.business")), null, wealth, runway);
+                    List.of(new BuildUpLink(PRIVATE, "headline.private"), new BuildUpLink(BUSINESS, "headline.business")), wealth, runway);
         }
         Headline headline = BUSINESS.equals(scope) ? businessHeadline(both.business(), today, zone) : privateHeadline(both.privateNumber(), today, zone, banks);
-        FixedCostViews.Coming coming = stillToCome.stream().filter(group -> group.slug().equals(headline.slug())).findFirst().orElse(null);
         return new Block(headline.slug(), headline.titleKey(), headline.amount(), headline.negative(), headline.oldest(), headline.severalParts(),
                 headline.hasStale(), headline.hidden(), List.of(), "today.made." + headline.slug(),
-                List.of(new BuildUpLink(headline.slug(), headline.titleKey())), coming, wealth, runway);
+                List.of(new BuildUpLink(headline.slug(), headline.titleKey())), wealth, runway);
     }
 
     /** The two headlines, side by side, for the top of the overview. */

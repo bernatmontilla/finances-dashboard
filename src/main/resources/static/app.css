@@ -1009,7 +1009,22 @@ form.card details.details > .field:first-of-type { margin-top: var(--space-2); }
 .categories .row-head, .rules .row-head { display: flex; gap: var(--space-2); align-items: baseline; min-width: 0; }
 .categories .row-head > .dot, .rules .dot { align-self: center; }
 .categories .who, .rules .who { display: flex; flex-direction: column; min-width: 0; }
-details.category-menu > summary { display: inline-flex; align-items: center; min-height: var(--tap); cursor: pointer; }
+/* A category is one line: its dot, its name and how much stands on it; the whole line opens its changes. */
+ul.categories > li { padding: 0; }
+ul.categories details.category-menu { margin: 0; }
+details.category-menu > summary { display: flex; align-items: center; gap: var(--space-2); min-height: var(--tap); cursor: pointer; }
+details.category-menu > summary::marker { content: ""; }
+details.category-menu > summary::-webkit-details-marker { display: none; }
+details.category-menu > summary > .who { flex: 1 1 auto; overflow-wrap: anywhere; }
+details.category-menu > summary > .muted { font-size: 0.875rem; text-align: right; }
+.category-changes > p { margin: 0; }
+.page-links { display: flex; flex-wrap: wrap; gap: 0 var(--space-4); margin: 0 0 var(--space-3); }
+.page-links a { display: inline-flex; align-items: center; min-height: var(--tap); }
+/* The menu of Settings: one line per page and what it is for; the whole row is the link. */
+.settings-menu { list-style: none; margin: var(--space-3) 0; padding-block: var(--space-2); }
+.settings-menu li + li { border-top: 1px solid var(--line); }
+.settings-menu a { display: flex; flex-direction: column; justify-content: center; min-height: var(--tap); padding: var(--space-3) 0; text-decoration: none; }
+.settings-menu strong { text-decoration: underline; }
 details.category-menu > .category-changes { display: flex; flex-direction: column; gap: var(--space-2); padding: var(--space-1) 0 var(--space-2); }
 details.category-menu .rename { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: end; }
 details.category-menu .rename .field { margin: 0; }
@@ -1167,7 +1182,7 @@ main.sections > section { margin: var(--space-4) 0; }
 .decision-card .decision-label { display: inline-block; margin: 0 0 var(--space-2); color: var(--attention); font-weight: 700; }
 .decision-card .decision-name { margin: 0 0 var(--space-1); font-size: var(--section); font-weight: 700; line-height: 1.25; letter-spacing: -0.01em; }
 .decision-card .decision-sentence { margin: 0 0 var(--space-3); }
-.decision-card .decision-parts .part + .part::before { content: " \00b7 "; }
+.decision-card .decision-parts .part + .part::before, .reservation-standing > .amount + .muted::before { content: "\00a0\00b7\00a0"; }
 .decision-card .actions { margin-top: var(--space-3); }
 
 /* A need card: a large count or duration, what it is, one button. */
@@ -1435,11 +1450,13 @@ main > section.card { margin: var(--space-4) 0; }
 .headline-block details.help > summary, .headline-side details.help > summary, .headline-block details.help > p, .headline-side details.help > p { color: inherit; }
 .headline-block details.help > summary::before, .headline-side details.help > summary::before { border-color: currentColor; }
 .headline-side :focus-visible { outline: 3px solid var(--headline-fg); outline-offset: 2px; }
+.headline-block details > summary:focus-visible, .headline-side details > summary:focus-visible { outline-color: var(--headline-fg); }
 .scope-switch { display: flex; flex-wrap: nowrap; align-self: flex-start; max-width: 100%; gap: var(--space-1); padding: var(--space-1); border: 1px solid var(--headline-fg); border-radius: 999px; }
 .scope-switch a { display: inline-flex; flex: 0 1 auto; align-items: center; justify-content: center; min-height: var(--tap); padding: 0 var(--space-2); border-radius: 999px; font-weight: 600; text-decoration: none; white-space: nowrap; }
 .scope-switch a[aria-current="true"] { background: var(--headline-fg); color: var(--headline); }
 /* At 320 px the three options are 11 px too wide for the screen: the words stay whole and the padding shrinks (issue #839). */
 @media (max-width: 21rem) { .scope-switch a { padding: 0 var(--space-1); } }
+@media (max-width: 21rem) { .scope-switch { font-size: var(--text-table); } }
 .headline-block .headline-title { margin: var(--space-1) 0 0; font-weight: 600; color: var(--headline-fg); }
 .headline-block .headline-number { margin: 0; }
 .headline-block .headline-number.negative, .headline-block .headline-negative { color: var(--headline-over); }
@@ -1454,8 +1471,8 @@ main > section.card { margin: var(--space-4) 0; }
 .mini:first-child { border-top: 0; padding-top: 0; }
 .mini-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 0 var(--space-3); }
 .mini-amount { font-weight: 700; }
-.mini .age-line, .mini .fixed-basis, .mini .runway-age, .mini-note { font-size: 0.875rem; margin: 0; }
-.mini .fixed-basis, .mini .runway-age { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--space-2); }
+.mini .age-line, .mini .runway-age, .mini-note { font-size: 0.875rem; margin: 0; }
+.mini .runway-age, .mini-age { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--space-2); }
 .out-of-date { position: relative; color: var(--attention); font-weight: 600; }
 .headline-block .out-of-date, .headline-side .out-of-date { color: inherit; }
 @media (min-width: 64rem) {
@@ -1471,6 +1488,9 @@ main > section.card { margin: var(--space-4) 0; }
 /* The first setup list: what a step is for, its state in a word, and its one link; beside each other from 48rem, under each other on a phone. */
 .setup-steps > li { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-2); }
 .setup > h2 { margin-top: 0; }
+.setup > details.details { margin: 0; }
+.setup > details > summary { flex-wrap: wrap; gap: 0 var(--space-2); }
+.setup > details > summary h2 { margin: 0; }
 .setup-steps .setup-head .chip { color: var(--muted); font-size: 0.875rem; }
 .setup-steps .open .setup-head .chip { color: var(--accent); font-weight: 600; }
 .setup-steps .setup-body { min-width: 0; overflow-wrap: anywhere; }
@@ -1564,6 +1584,17 @@ details.payee[open] .payee-head .row-name::after { content: "\25B4"; }
 .need-card .need-sign { margin-right: var(--space-2); }
 .need-card .need-action { margin: 0; }
 .need-card .forecast-age { font-size: 0.875rem; }
+/* On a phone the cards are the rows of one card: the sentence with its button beside it. A large text that the sentence says as well is left out. */
+@media (max-width: 47.99rem) {
+  .needs-grid { gap: 0; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-card); padding: var(--space-1) var(--card-padding); }
+  .need-card, .need-card.warn { flex-flow: row wrap; align-items: center; gap: var(--space-2) var(--space-3); border: 0; border-radius: 0; box-shadow: none; padding: var(--space-3) 0; }
+  .need-card + .need-card { border-top: 1px solid var(--line); }
+  .need-card .need-body { flex: 1 1 6rem; }
+  .need-card.warn .need-body { flex-basis: 100%; }
+  .need-card .need-what { color: var(--text); }
+  .need-card .need-count { font-size: var(--section); letter-spacing: 0; }
+  .need-card .need-count.said { display: none; }
+}
 .also-label { margin: var(--space-2) 0 0; color: var(--muted); }
 .also-list { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 0 var(--space-4); }
 .also-list li { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 0 var(--space-2); }
@@ -1652,3 +1683,29 @@ table.year-categories .amount, .reservation-standing .amount { white-space: norm
 /* A plain figure (-€12.34) is never in that list: with a space or not, a browser may break after the minus of "-€12.34" (a hyphen before a currency sign), and a spending would read as income. A plain figure keeps nowrap (.amount) and only a message with words around the figure may wrap. */
 /* A budget line of the overview and its bar stay inside the card, whatever the text size. */
 .budget-rows > li > * { max-width: 100%; }
+/* Large letters on a phone (200% at 360 px, issue #871): the room goes to the words. Cards and controls have less padding, the big titles and review figures
+   shrink to the width, and what stood side by side stands under each other, so no word and no amount breaks in the middle. */
+@media (max-width: 17.99rem) {
+  :root { --card-padding: var(--space-3); }
+  h1 { font-size: min(var(--title-phone), 13vw); }
+  h2 { font-size: min(var(--section), 9vw); }
+  button, .button, fieldset.choices label.choice-box { padding-inline: var(--space-2); }
+  .one-pills button.pill, .filed-rows button.pill { padding-inline: var(--space-2); }
+  .review-number { font-size: min(var(--section), 11vw); }
+  .up-next-row, details.category-menu > summary { flex-wrap: wrap; row-gap: 0; }
+  .up-next-who { flex: 1 1 100%; }
+  details.category-menu > summary > .who { flex: 1 1 50%; }
+  details.category-menu > summary > .muted { order: 1; flex: 1 1 100%; text-align: left; }
+  .month-chart { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .tabs a { flex: 0 0 auto; max-width: 100%; padding-inline: var(--space-3); white-space: normal; text-align: center; }
+  .several-rows .tick .what, .several-rows .tick .amount { grid-column: 1 / -1; justify-self: start; padding-inline: var(--space-2); }
+  .history-groups li, .history-groups li > * { grid-template-columns: minmax(0, 1fr); grid-column: 1; }
+  .history-groups .who { row-gap: var(--space-1); }
+  .notice.warning { padding: var(--space-2) var(--space-1) var(--space-2) var(--space-5); }
+  .notice.warning::before { left: var(--space-1); }
+  .notice.warning ul { padding-left: var(--space-3); }
+  .one-pills button.pill, .filed-rows button.pill, details.category-menu > summary { column-gap: var(--space-1); }
+  .transaction-summary .transaction-meta > * + *::before { content: none; }
+  .advances-table tr, .table.year-categories tr { grid-template-columns: minmax(0, 1fr); }
+  .advances-table td.col-person, .advances-table td.col-open, .advances-table td.col-what, .advances-table td.col-since, .table.year-categories td.col-name, .table.year-categories td.col-amount { grid-column: 1; grid-row: auto; text-align: left; }
+}

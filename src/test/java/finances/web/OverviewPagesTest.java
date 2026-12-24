@@ -160,6 +160,11 @@ class OverviewPagesTest {
         return LocalDate.now(clock);
     }
 
+    /** What shows before a fold is opened: the page without the folds that hold rows. */
+    private static String inView(String html) {
+        return html.replaceAll("(?s)<details class=\"details\">.*?</details>", "");
+    }
+
     /** The html of one card: from its id to the start of the next card (or the end of the grid). */
     private static String card(String page, String id) {
         int from = page.indexOf("id=\"" + id + "\"");
@@ -466,6 +471,37 @@ class OverviewPagesTest {
     }
 
     @Test
+    void theCostsStillToComeAreFoldedUnderTheirTotalAndTheTotalIsNotInTheHeadlineBlockAsWell() throws Exception {
+        long current = account("Example Bank current", Scope.PRIVATE, Kind.CURRENT, 900_000, today());
+        deliver(current, -1_000, "F-FOLD", today());
+        fixedCosts.create("Example Landlord", Scope.PRIVATE, Money.eur(120_000), Rhythm.MONTHLY, today().plusDays(3), null, "NL10SHOP0000000101", current);
+        fixedCosts.create("Example Gym", Scope.PRIVATE, Money.eur(2_000), Rhythm.MONTHLY, today().plusDays(4), null, null, null);
+
+        String page = overview();
+        String still = card(page, "still-to-come");
+        int total = still.indexOf("Private: €1,220.00");
+        int fold = still.indexOf("<details class=\"details\">");
+        assertThat(total).as("the total is in view").isPositive().isLessThan(fold);
+        assertThat(still.substring(fold)).contains("Show 2 costs</span></summary>").contains("Example Landlord").contains("Example Gym");
+        assertThat(inView(still)).as("the age stays in view, the rows do not").contains("Matched against transactions").doesNotContain("Example Gym");
+        assertThat(count(page, "€1,220.00")).as("said once").isEqualTo(count(still, "€1,220.00"));
+    }
+
+    @Test
+    void aBudgetThatIsOnTrackIsFoldedAndOneNearItsLimitIsInView() throws Exception {
+        long current = account("Example Bank current", Scope.PRIVATE, Kind.CURRENT, 900_000, today());
+        var names = categories.categories().stream().filter(c -> c.scope() == Scope.PRIVATE).toList();
+        budget(names.get(0).id());
+        budget(names.get(1).id());
+        spend(current, 34_000, names.get(1).id(), "F-NEAR");
+
+        String budgets = card(overview(), "budgets-card");
+        int fold = budgets.indexOf("<details class=\"details\">");
+        assertThat(budgets.substring(0, fold)).contains(names.get(1).name()).contains("Near the limit").doesNotContain(names.get(0).name());
+        assertThat(budgets.substring(fold)).contains("Show 1 other budget</summary>").contains(names.get(0).name()).contains("Read from transactions");
+    }
+
+    @Test
     void moreThanFiveFixedCostsStillToComeGiveFiveRowsAndTheLinkToAllOfThem() throws Exception {
         account("Example Bank current", Scope.PRIVATE, Kind.CURRENT, 900_000, today());
         for (int i = 1; i <= 7; i++) {
@@ -684,8 +720,7 @@ class OverviewPagesTest {
 
         String budgets = card(overview(), "budgets-card");
 
-        assertThat(budgets).contains("All budgets are on track.").contains(StaleSign.SIGN).contains("Spending is read from transactions")
-                .doesNotContain("<details class=\"details\"");
+        assertThat(inView(budgets)).contains("All budgets are on track.").contains(StaleSign.SIGN).contains("Spending is read from transactions");
     }
 
     @Test
@@ -742,7 +777,7 @@ class OverviewPagesTest {
 
         String group = still.substring(still.indexOf("id=\"fixed-costs-private\""));
         assertThat(group.indexOf("class=\"date-rows\"")).as("the rows come first, then what they rest on").isLessThan(group.indexOf("Matched against transactions"));
-        assertThat(group).contains("Matched against transactions").contains(StaleSign.SIGN).contains("class=\"stale\"").doesNotContain("<details class=\"details\"");
+        assertThat(inView(group)).contains("Matched against transactions").contains(StaleSign.SIGN).contains("class=\"stale\"");
     }
 
     @Test
@@ -898,7 +933,7 @@ class OverviewPagesTest {
                 .contains("Private free to spend plus Business available").contains("id=\"yours-in-total\"");
         assertThat(privateState).as("private plus business after tax is on no other state").doesNotContain("1,334.56");
         assertThat(business).doesNotContain("1,334.56");
-        assertThat(headlineSide(privateState)).contains("€1,384.56");
+        assertThat(headlineSide(privateState)).contains("€1,384.56").as("said in its own card").doesNotContain("Still to come");
         assertThat(headlineSide(total)).as("no new sum of the fixed costs for the total").doesNotContain("id=\"headline-still-to-come\"");
     }
 

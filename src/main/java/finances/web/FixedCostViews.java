@@ -477,6 +477,11 @@ final class FixedCostViews {
             return rows.size() <= TODAY_ROWS ? rows : rows.subList(0, TODAY_ROWS);
         }
 
+        /** How many are past their date and not marked as paid. */
+        public long overdueCount() {
+            return rows.stream().filter(Row::overdue).count();
+        }
+
         /** How many rows Today does not list. */
         public int hiddenCount() {
             return Math.max(0, rows.size() - TODAY_ROWS);

@@ -57,7 +57,8 @@ class BusinessPaidIncomeTest {
         h.clock.set(Instant.parse("2026-12-01T12:00:00Z"));
         spending = new SpendingService(h.jdbc, h.income);
         BudgetService budgets = new BudgetService(h.jdbc, h.clock, h.manager, h.accounts, h.transactions, 80, spending);
-        monthly = new MonthlyReviewService(h.income, spending, budgets, h.transactions, h.accounts, h.categories);
+        monthly = new MonthlyReviewService(h.income, spending, budgets, h.transactions, h.accounts, h.categories,
+                new Bills(h.fixedCosts, new finances.accounts.ReservationService(h.jdbc, h.clock, h.accounts, h.transactions)));
         yearly = new YearlyReviewService(h.income, spending, budgets, h.accounts, h.categories, monthly);
         FreshnessService freshness = new FreshnessService(h.accounts, h.status, h.sessions, h.privateExpenses, Freshness.Limits.defaults(), h.clock);
         AfterTaxService afterTax = new AfterTaxService(new AfterTaxClient(new AfterTaxToken(h.dataFolder), "", Duration.ofSeconds(5)),

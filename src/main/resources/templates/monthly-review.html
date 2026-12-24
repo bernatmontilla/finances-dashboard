@@ -37,6 +37,7 @@
       <div class="cards review-answers">
       <section id="spending" class="card">
         <h2 th:text="#{monthlyReview.spending}"></h2>
+        <p><a th:href="@{/spending/payees(month=${view.nav.month})}" th:text="#{spending.top.link}"></a></p>
         <ul class="list rows spending-lines review-bars">
           <li th:each="line : ${view.spending.lines}" th:class="${line.colourClass}"
               th:with="averageText=${!line.hasAverage() ? '' : (view.spending.hasThrough() ? #messages.msg('monthlyReview.average.through', view.spending.through, line.average) : #messages.msg(view.spending.averageKey(), view.spending.averageMonths, line.average))}">

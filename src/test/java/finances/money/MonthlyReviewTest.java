@@ -399,4 +399,31 @@ class MonthlyReviewTest {
         AccountFacts never = new AccountFacts(2, "Savings", Optional.empty(), Optional.empty(), Optional.of(LocalDate.of(2025, 1, 3)));
         assertThat(MonthlyReview.gaps(MONTH, List.of(never), ZONE, Optional.of(LocalDate.of(2026, 11, 14)))).hasSize(1);
     }
+
+    // ----- how often, and month by month (docs/decisions/everyday-spending.md)
+
+    @Test
+    void howOftenIsAnAverageInTenthsAndSaysNothingWithoutEarlierPayments() {
+        YearMonth month = YearMonth.of(2026, 12);
+        Map<YearMonth, MonthlyReview.Paid> paid = Map.of(month, new MonthlyReview.Paid(3, 1_000), month.minusMonths(1), new MonthlyReview.Paid(1, 400),
+                month.minusMonths(3), new MonthlyReview.Paid(1, 201), month.minusMonths(4), new MonthlyReview.Paid(9, 9_999));
+
+        assertThat(MonthlyReview.often(paid, month, 3)).as("333.33 cents each; 2 times in 3 months is 0.7; the fourth month back is not asked for")
+                .isEqualTo(new MonthlyReview.Often(3, OptionalLong.of(333), OptionalLong.of(7), OptionalLong.of(301)));
+        assertThat(MonthlyReview.often(Map.of(), month, 3)).isEqualTo(new MonthlyReview.Often(0, OptionalLong.empty(), OptionalLong.empty(), OptionalLong.empty()));
+        assertThat(MonthlyReview.often(paid, month, 0).usualTimesTenths()).isEmpty();
+    }
+
+    @Test
+    void theMonthsRunFromTwelveBeforeAndAreEmptyBeforeTheHistory() {
+        YearMonth month = YearMonth.of(2026, 12);
+
+        MonthlyReview.Months months = MonthlyReview.months(month, Optional.of(YearMonth.of(2026, 10)), Map.of(YearMonth.of(2026, 10), 300L, month, 50L));
+
+        assertThat(months.months()).hasSize(13).first().isEqualTo(new MonthlyReview.MonthSpent(YearMonth.of(2025, 12), OptionalLong.empty()));
+        assertThat(months.months().subList(10, 13)).extracting(MonthlyReview.MonthSpent::spentCents)
+                .containsExactly(OptionalLong.of(300), OptionalLong.of(0), OptionalLong.of(50));
+        assertThat(months.usualCents()).as("the month itself is not in its own usual").hasValue(150);
+        assertThat(MonthlyReview.months(month, Optional.empty(), Map.of()).usualCents()).isEmpty();
+    }
 }

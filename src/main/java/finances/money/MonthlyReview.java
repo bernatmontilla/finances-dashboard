@@ -79,6 +79,34 @@ public final class MonthlyReview {
 
     /** One counterparty in one month, compared like a {@link Line}. */
     public record PayeeLine(String name, long spentCents, OptionalLong averageCents, OptionalLong differenceCents) {
+
+        /** Whether there is anything in the month or in the usual one. */
+        public boolean any() {
+            return spentCents != 0 || averageCents.orElse(0) != 0;
+        }
+    }
+
+    /** What was spent in one month of a row of months; empty for a month before the first booked payment. */
+    public record MonthSpent(YearMonth month, OptionalLong spentCents) {
+    }
+
+    /**
+     * A month and the {@value #AVERAGE_MONTHS} before it, the oldest first. {@code usualCents} is the average of the whole months before it, also
+     * when it is still running; empty without earlier months.
+     */
+    public record Months(List<MonthSpent> months, OptionalLong usualCents) {
+    }
+
+    /** The payments to one counterparty in a month: how many there were and what they add up to. */
+    public record Paid(int times, long cents) {
+    }
+
+    /**
+     * How often something was bought at a counterparty and for how much each time, against the usual. {@code eachCents} is empty when nothing was
+     * bought; {@code usualTimesTenths} is the average number of times a month in tenths (35 is 3.5 times), and it and {@code usualEachCents} are
+     * empty when nothing was bought in the months before.
+     */
+    public record Often(int times, OptionalLong eachCents, OptionalLong usualTimesTenths, OptionalLong usualEachCents) {
     }
 
     /** The days a latest delivery may lie back before the running month is called incomplete: a bank books a payment up to two days late. */
@@ -224,6 +252,33 @@ public final class MonthlyReview {
                 .sorted(Comparator.comparingLong((PayeeLine payee) -> Math.abs(payee.differenceCents().getAsLong())).reversed()
                         .thenComparing(PayeeLine::name))
                 .limit(MAX_BEHIND).toList();
+    }
+
+    /** The months up to {@code month} with what was spent in each; {@code spentByMonth} holds whole months, and a month that is not in it had no spending. */
+    public static Months months(YearMonth month, Optional<YearMonth> historyStart, Map<YearMonth, Long> spentByMonth) {
+        List<MonthSpent> months = new ArrayList<>();
+        for (int back = AVERAGE_MONTHS; back >= 0; back--) {
+            YearMonth of = month.minusMonths(back);
+            boolean known = historyStart.isPresent() && !of.isBefore(historyStart.get());
+            months.add(new MonthSpent(of, known ? OptionalLong.of(spentByMonth.getOrDefault(of, 0L)) : OptionalLong.empty()));
+        }
+        Line line = line(new CategoryFacts(null, "", false, spentByMonth), month, averageMonths(month, historyStart));
+        return new Months(List.copyOf(months), line.averageCents());
+    }
+
+    /** How often and for how much each time in {@code month}, against the {@code n} months before it. */
+    public static Often often(Map<YearMonth, Paid> paid, YearMonth month, int n) {
+        Paid now = paid.getOrDefault(month, new Paid(0, 0));
+        int times = 0;
+        long cents = 0;
+        for (int back = 1; back <= n; back++) {
+            Paid before = paid.getOrDefault(month.minusMonths(back), new Paid(0, 0));
+            times = Math.addExact(times, before.times());
+            cents = Math.addExact(cents, before.cents());
+        }
+        return new Often(now.times(), now.times() == 0 ? OptionalLong.empty() : OptionalLong.of(average(now.cents(), now.times())),
+                times == 0 ? OptionalLong.empty() : OptionalLong.of(average(Math.multiplyExact(times, 10L), n)),
+                times == 0 ? OptionalLong.empty() : OptionalLong.of(average(cents, times)));
     }
 
     /**

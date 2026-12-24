@@ -1447,7 +1447,7 @@ ul.spent-rows > li > svg.review-bar { height: 0.5rem; margin: var(--space-1) 0; 
 #incomplete::before { top: calc((var(--tap) - 1lh) / 2); }
 #incomplete > details.details { margin: 0; }
 #incomplete > details > :not(summary) { font-weight: 400; }
-#behind > h2, #payees > h2 { margin-top: 0; }
+#behind > h2, #payees > h2, .card > #months-heading, #payments > h2, .review-figure > h2:not(.visually-hidden) { margin-top: 0; }
 .changes > li > a { display: inline-flex; align-items: center; min-height: var(--tap); font-weight: 600; }
 details.payee > summary { cursor: pointer; list-style: none; min-height: var(--tap); padding: var(--space-1) 0; }
 details.payee > summary::-webkit-details-marker { display: none; }
@@ -1459,10 +1459,29 @@ details.payee > summary:focus-visible { outline: 3px solid var(--accent); outlin
 details.payee[open] .payee-head .row-name::after { content: "\25B4"; }
 .payee-detail { display: flex; flex-wrap: wrap; gap: 0 var(--space-3); font-size: 0.875rem; }
 .payee .review-bar { display: block; width: 100%; height: 0.5rem; margin: var(--space-1) 0; }
-.payee-payments > li { display: flex; justify-content: space-between; align-items: center; gap: 0 var(--space-3); padding: 0 0 0 var(--space-3); }
+.payee-payments > li { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 0 var(--space-3); padding: 0 0 0 var(--space-3); }
 .payee-payments > li:last-child { border-bottom: 0; }
 .payee-payments .amount { white-space: nowrap; }
-.payee-payments a { display: inline-flex; flex: 1; flex-wrap: wrap; align-items: center; gap: 0 var(--space-2); min-height: var(--tap); min-width: 0; overflow-wrap: anywhere; }
+.payee-payments a { display: inline-flex; flex: 1 1 10rem; flex-wrap: wrap; align-items: center; gap: 0 var(--space-2); min-height: var(--tap); min-width: 0; overflow-wrap: anywhere; }
+
+.payee-payments .amount { margin-left: auto; }
+.payee-more { margin: 0; padding-left: var(--space-3); }
+.payee-more a, .spent-payees a, .spent-bills a { display: inline-flex; align-items: center; min-height: var(--tap); }
+.spent-bills { list-style: none; padding: 0; }
+.spent-bills > li { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 0 var(--space-3); }
+.spent-bills, .spent-payees, .often { margin: var(--space-1) 0; }
+
+/* What was spent per month: one column a month with a line at the usual one. Every third month has its name, so the names never touch at 320 px. */
+.spent-months { margin: 0; }
+.spent-months > svg { display: block; width: 100%; height: 8rem; border-bottom: 1px solid var(--line); overflow: visible; }
+.spent-months .column { fill: var(--cat, var(--accent)); }
+.no-category .spent-months .column { fill: var(--muted); }
+.cat-alt .spent-months .column { fill-opacity: 0.35; stroke: var(--cat); stroke-width: 2; vector-effect: non-scaling-stroke; }
+.spent-months .average-halo { stroke: var(--surface); stroke-width: 5; }
+.spent-months .average-mark { stroke: var(--text); stroke-width: 2; stroke-dasharray: 6 4; }
+.spent-months .ticks { display: grid; grid-template-columns: repeat(13, minmax(0, 1fr)); font-size: 0.75rem; color: var(--muted); }
+.spent-months .ticks > span { display: flex; justify-content: center; white-space: nowrap; }
+.spent-months figcaption { font-size: 0.875rem; margin-top: var(--space-1); }
 
 /* What needs you: at most three cards side by side from 48rem, then one line of links. A card that makes a figure wrong has an amber border, its sign and
    its word; the first card's button is filled, the others outlined. */

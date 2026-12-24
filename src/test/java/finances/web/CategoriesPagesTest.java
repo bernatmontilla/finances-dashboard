@@ -219,10 +219,12 @@ class CategoriesPagesTest {
         long ruled = categories.add("Page line ruled", Scope.PRIVATE).id();
         long account = accounts.addManual("Line Count Account", Scope.PRIVATE, Kind.CURRENT, "").id();
         categories.setHand(deliverOne(account, "Corner Grocery", "count me", -1000, "LINE-1"), counted);
+        categories.setSplit(deliverOne(account, "Corner Grocery", "two parts", -1000, "LINE-2"),
+                List.of(new finances.categories.SplitParts.Row(String.valueOf(counted), "4.00", ""), new finances.categories.SplitParts.Row(String.valueOf(counted), "", "")));
         categories.addRule(new CategoryService.RuleInput("line rule without a match", null, null, null, null, null, ruled));
 
         String page = get("/categories").body();
-        assertThat(line(page, counted)).contains("Page line counted").contains(">1 transaction<");
+        assertThat(line(page, counted)).contains("Page line counted").as("one by hand, and one split in two parts of the same category").contains(">2 transactions<");
         assertThat(line(page, ruled)).contains("Page line ruled").contains(">no transactions<");
         assertThat(page).contains("Rules: 1.");
     }

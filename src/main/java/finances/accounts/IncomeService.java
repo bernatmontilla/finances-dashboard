@@ -116,7 +116,9 @@ public class IncomeService {
         jdbc.sql("select t.id, t.account_id, a.name as account_name, t.booking_date, " + RECEIVED_CENTS + " as amount_cents, t.currency, t.counterparty_name,"
                         + " t.counterparty_iban, t.clean_counterparty, t.clean_description, c.transaction_id as chosen, c.source_id, c.month,"
                         + " " + CATEGORISED + " as categorised " + INCOMING_ROWS
-                        + " and ((t.booking_date >= ? and t.booking_date <= ?) or c.month = ?) order by t.booking_date, t.id")
+                        + " and ((t.booking_date >= ? and t.booking_date <= ?)"
+                        // Not "or c.month = ?": a condition on the joined table makes SQLite read every transaction there is.
+                        + " or t.id in (select transaction_id from income_choice where month = ?)) order by t.booking_date, t.id")
                 .params(month.minusMonths(1).atDay(1).toString(), month.plusMonths(1).atEndOfMonth().toString(), month.toString())
                 .query(rs -> {
                     LocalDate booked = LocalDate.parse(rs.getString("booking_date"));

@@ -46,6 +46,6 @@ public class DataConfig {
         config.enforceForeignKeys(true);
         SQLiteDataSource dataSource = new SQLiteDataSource(config);
         dataSource.setUrl("jdbc:sqlite:" + dataFolder.databaseFile());
-        return new GatedDataSource(dataSource, gate);
+        return new GatedDataSource(dataSource, gate, dataFolder.databaseFile());
     }
 }

@@ -23,6 +23,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.regex.Pattern;
 import java.util.stream.Stream;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -862,10 +863,14 @@ public class TransactionService {
      */
     public Map<Long, LocalDate> firstBooked() {
         Map<Long, LocalDate> first = new HashMap<>();
-        jdbc.sql("select account_id, min(booking_date) as first from transactions where status = 'booked' and is_transfer = 0"
-                        + " and no_longer_reported_at is null group by account_id")
+        // One step into the index per account, up to its first such row; "min ... group by" reads every transaction there is.
+        jdbc.sql("select a.id, (select t.booking_date from transactions t where t.account_id = a.id and t.status = 'booked' and t.is_transfer = 0"
+                        + " and t.no_longer_reported_at is null order by t.booking_date, t.id limit 1) as first from account a")
                 .query(rs -> {
-                    first.put(rs.getLong("account_id"), LocalDate.parse(rs.getString("first")));
+                    String date = rs.getString("first");
+                    if (date != null) {
+                        first.put(rs.getLong("id"), LocalDate.parse(date));
+                    }
                 });
         return first;
     }
@@ -1243,12 +1248,15 @@ public class TransactionService {
         if (iban == null || iban.isBlank()) {
             return null;
         }
-        return iban.replaceAll("\\s+", "").toUpperCase(Locale.ROOT);
+        return WHITE_SPACE.matcher(iban).replaceAll("").toUpperCase(Locale.ROOT);
     }
+
+    /** Compiled once: a page normalises thousands of names. */
+    private static final Pattern WHITE_SPACE = Pattern.compile("\\s+");
 
     /** Lower case, white space collapsed and trimmed: the same text typed a little differently is the same. */
     static String normalise(String text) {
-        return text == null ? "" : text.strip().replaceAll("\\s+", " ").toLowerCase(Locale.ROOT);
+        return text == null ? "" : WHITE_SPACE.matcher(text.strip()).replaceAll(" ").toLowerCase(Locale.ROOT);
     }
 
     /** SHA-256 of booking date, amount, counterparty and description, after normalising the texts. */

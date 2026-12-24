@@ -15,6 +15,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.stream.Collectors;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.jdbc.core.RowCallbackHandler;
@@ -818,7 +819,9 @@ public class TransferService {
             return List.of();
         }
         List<TransferProposal> found = new ArrayList<>();
-        jdbc.sql(NO_EVIDENCE + " and t.amount_cents < 0 and t.amount_cents <> ?").param(Long.MIN_VALUE).query((RowCallbackHandler) rs -> {
+        String amounts = ins.keySet().stream().map(String::valueOf).collect(Collectors.joining(",", "[", "]"));
+        jdbc.sql(NO_EVIDENCE + " and t.amount_cents < 0 and t.amount_cents <> ? and -t.amount_cents in (select value from json_each(?))")
+                .params(Long.MIN_VALUE, amounts).query((RowCallbackHandler) rs -> {
             long cents = rs.getLong("amount_cents");
             List<Cand> matches = ins.get(-cents);
             if (matches == null) {

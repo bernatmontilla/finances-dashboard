@@ -5,6 +5,7 @@ import finances.accounts.TransactionFilter;
 import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
+import java.util.regex.Pattern;
 
 /**
  * The matching of rules against one transaction: pure, no database (issue #88). Text is compared ignoring case and the
@@ -95,13 +96,15 @@ public final class RuleMatcher {
                 && ((rule.scope() != null && rule.scope() != accountScope) || (rule.categoryScope() != null && rule.categoryScope() != accountScope));
     }
 
+    private static final Pattern WHITE_SPACE = Pattern.compile("\\s+");
+
     /** Lower case, white space collapsed and trimmed; never null. */
     static String fold(String text) {
-        return text == null ? "" : text.strip().replaceAll("\\s+", " ").toLowerCase(Locale.ROOT);
+        return text == null ? "" : WHITE_SPACE.matcher(text.strip()).replaceAll(" ").toLowerCase(Locale.ROOT);
     }
 
     /** An IBAN without spaces, in upper case; never null. */
     static String compact(String iban) {
-        return iban == null ? "" : iban.replaceAll("\\s+", "").toUpperCase(Locale.ROOT);
+        return iban == null ? "" : WHITE_SPACE.matcher(iban).replaceAll("").toUpperCase(Locale.ROOT);
     }
 }

@@ -25,7 +25,7 @@
             <span class="dot" th:classappend="${row.colourClass()}" aria-hidden="true"></span>
             <strong class="who" th:text="${row.name}"></strong>
             <span th:if="${row.archived}" class="pending" th:text="#{categories.archived}"></span>
-            <span class="muted" th:text="#{categories.count(${row.byHand + row.byRule + row.bySplit})}"></span>
+            <span class="muted" th:text="#{categories.count(${row.transactions})}"></span>
           </summary>
           <div class="category-changes">
             <p class="muted">

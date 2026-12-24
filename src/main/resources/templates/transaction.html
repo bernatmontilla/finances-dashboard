@@ -44,7 +44,7 @@
       </p>
       <p class="muted transaction-meta">
         <span th:text="${transaction.date}"></span>
-        <a th:href="@{/accounts/{id}(id=${transaction.accountId})}" th:text="${transaction.accountName}"></a>
+        <span><a th:href="@{/accounts/{id}(id=${transaction.accountId})}" th:text="${transaction.accountName}"></a></span>
         <span th:if="${transaction.pending}" class="pending" th:text="#{transactions.pending}"></span>
         <span th:unless="${transaction.pending}" th:text="#{transaction.booked}"></span>
         <span th:if="${transaction.noLongerReported}" class="pending" th:text="#{${transaction.noLongerReportedKey}}"></span>

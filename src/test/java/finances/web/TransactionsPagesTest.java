@@ -1843,7 +1843,7 @@ class TransactionsPagesTest {
         String page = get("/transactions/" + id + "/split").body();
 
         assertThat(page.split("name=\"person\"", -1)).hasSize(4);
-        assertThat(page).contains("Advanced for (name), part 1").contains("maxlength=\"100\"").contains("not your spending")
+        assertThat(page).contains("Advanced for someone else, part 1: their name").contains("maxlength=\"100\"").contains("not your spending")
                 .satisfies(PageAssertions.ONLY_THE_APP_SCRIPT).doesNotContain("style=\"");
         assertThat(get("/transactions/" + id + "/split?rows=99").body().split("name=\"person\"", -1)).hasSize(11);
     }

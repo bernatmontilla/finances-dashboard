@@ -1182,7 +1182,7 @@ main.sections > section { margin: var(--space-4) 0; }
 .decision-card .decision-label { display: inline-block; margin: 0 0 var(--space-2); color: var(--attention); font-weight: 700; }
 .decision-card .decision-name { margin: 0 0 var(--space-1); font-size: var(--section); font-weight: 700; line-height: 1.25; letter-spacing: -0.01em; }
 .decision-card .decision-sentence { margin: 0 0 var(--space-3); }
-.decision-card .decision-parts .part + .part::before { content: " \00b7 "; }
+.decision-card .decision-parts .part + .part::before, .reservation-standing > .amount + .muted::before { content: "\00a0\00b7\00a0"; }
 .decision-card .actions { margin-top: var(--space-3); }
 
 /* A need card: a large count or duration, what it is, one button. */
@@ -1667,3 +1667,28 @@ table.year-categories .amount, .reservation-standing .amount { white-space: norm
 /* A plain figure (-€12.34) is never in that list: with a space or not, a browser may break after the minus of "-€12.34" (a hyphen before a currency sign), and a spending would read as income. A plain figure keeps nowrap (.amount) and only a message with words around the figure may wrap. */
 /* A budget line of the overview and its bar stay inside the card, whatever the text size. */
 .budget-rows > li > * { max-width: 100%; }
+/* Large letters on a phone (200% at 360 px, issue #871): the room goes to the words. Cards and controls have less padding, the big titles and review figures
+   shrink to the width, and what stood side by side stands under each other, so no word and no amount breaks in the middle. */
+@media (max-width: 17.99rem) {
+  :root { --card-padding: var(--space-3); }
+  h1 { font-size: min(var(--title-phone), 13vw); }
+  h2 { font-size: min(var(--section), 9vw); }
+  button, .button, fieldset.choices label.choice-box { padding-inline: var(--space-2); }
+  .one-pills button.pill, .filed-rows button.pill { padding-inline: var(--space-2); }
+  .review-number { font-size: min(var(--section), 11vw); }
+  .up-next-row, details.category-menu > summary { flex-wrap: wrap; row-gap: 0; }
+  .up-next-who { flex: 1 1 100%; }
+  details.category-menu > summary > .who { flex: 1 1 50%; }
+  details.category-menu > summary > .muted { order: 1; flex: 1 1 100%; text-align: left; }
+  .month-chart { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .tabs a { flex: 0 0 auto; max-width: 100%; padding-inline: var(--space-3); white-space: normal; text-align: center; }
+  .several-rows .tick .what, .several-rows .tick .amount { grid-column: 1 / -1; justify-self: start; padding-inline: var(--space-2); }
+  .history-groups li, .history-groups li > * { grid-template-columns: minmax(0, 1fr); grid-column: 1; }
+  .history-groups .who { row-gap: var(--space-1); }
+  .notice.warning { padding: var(--space-2) var(--space-1) var(--space-2) var(--space-5); }
+  .notice.warning::before { left: var(--space-1); }
+  .one-pills button.pill, .filed-rows button.pill, details.category-menu > summary { column-gap: var(--space-1); }
+  .transaction-summary .transaction-meta > * + *::before { content: none; }
+  .advances-table tr, .table.year-categories tr { grid-template-columns: minmax(0, 1fr); }
+  .advances-table td.col-person, .advances-table td.col-open, .advances-table td.col-what, .advances-table td.col-since, .table.year-categories td.col-name, .table.year-categories td.col-amount { grid-column: 1; grid-row: auto; text-align: left; }
+}

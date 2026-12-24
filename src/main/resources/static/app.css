@@ -1459,15 +1459,16 @@ details.payee > summary:focus-visible { outline: 3px solid var(--accent); outlin
 details.payee[open] .payee-head .row-name::after { content: "\25B4"; }
 .payee-detail { display: flex; flex-wrap: wrap; gap: 0 var(--space-3); font-size: 0.875rem; }
 .payee .review-bar { display: block; width: 100%; height: 0.5rem; margin: var(--space-1) 0; }
-.payee-payments > li { display: flex; justify-content: space-between; align-items: center; gap: 0 var(--space-3); padding: 0 0 0 var(--space-3); }
+.payee-payments > li { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 0 var(--space-3); padding: 0 0 0 var(--space-3); }
 .payee-payments > li:last-child { border-bottom: 0; }
 .payee-payments .amount { white-space: nowrap; }
-.payee-payments a { display: inline-flex; flex: 1; flex-wrap: wrap; align-items: center; gap: 0 var(--space-2); min-height: var(--tap); min-width: 0; overflow-wrap: anywhere; }
+.payee-payments a { display: inline-flex; flex: 1 1 10rem; flex-wrap: wrap; align-items: center; gap: 0 var(--space-2); min-height: var(--tap); min-width: 0; overflow-wrap: anywhere; }
 
+.payee-payments .amount { margin-left: auto; }
 .payee-more { margin: 0; padding-left: var(--space-3); }
 .payee-more a, .spent-payees a, .spent-bills a { display: inline-flex; align-items: center; min-height: var(--tap); }
 .spent-bills { list-style: none; padding: 0; }
-.spent-bills > li { display: flex; justify-content: space-between; align-items: center; gap: 0 var(--space-3); }
+.spent-bills > li { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 0 var(--space-3); }
 .spent-bills, .spent-payees, .often { margin: var(--space-1) 0; }
 
 /* What was spent per month: one column a month with a line at the usual one. Every third month has its name, so the names never touch at 320 px. */

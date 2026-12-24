@@ -104,17 +104,17 @@ public class MonthlyReviewService {
 
         /** Whether there are bills in this month or in the usual one: without any, everyday spending is all spending. */
         public boolean hasBills() {
-            return bills.spentCents() != 0 || bills.averageCents().orElse(0) != 0;
+            return bills.any();
         }
     }
 
     /**
      * One category of one month, down to its payments. {@code categoryId} is null for "no category". {@code payees} are the counterparties
      * with a payment in the month, the largest first; {@code behind} the ones that made the difference, a missing one included.
-     * {@code billsCents} is how much of the month's spending is bills, {@code months} the whole months up to this one.
+     * {@code bills} is how much of the month and of its usual is bills, {@code months} the whole months up to this one.
      */
     public record CategoryMonth(YearMonth month, Long categoryId, String name, boolean archived, int averageMonths, MonthlyReview.Line line,
-            long billsCents, MonthlyReview.Months months, List<PayeeMonth> payees, List<MonthlyReview.PayeeLine> behind, List<SpendingService.LeftOut> leftOut, Optional<FixedCostBasis> basis,
+            MonthlyReview.PayeeLine bills, MonthlyReview.Months months, List<PayeeMonth> payees, List<MonthlyReview.PayeeLine> behind, List<SpendingService.LeftOut> leftOut, Optional<FixedCostBasis> basis,
             boolean soFar, List<MonthlyReview.Gap> gaps) {
     }
 
@@ -131,7 +131,7 @@ public class MonthlyReviewService {
     }
 
     /** One counterparty over all categories and with its bills, in one month and in the months up to it; {@code categories} are the names by id. */
-    public record OnePayee(YearMonth month, PayeeMonth payee, int averageMonths, MonthlyReview.Months months, Map<Long, String> categories,
+    public record OnePayee(YearMonth month, PayeeMonth payee, MonthlyReview.PayeeLine bills, int averageMonths, MonthlyReview.Months months, Map<Long, String> categories,
             Optional<FixedCostBasis> basis, boolean soFar, List<MonthlyReview.Gap> gaps) {
     }
 
@@ -141,7 +141,7 @@ public class MonthlyReviewService {
         Optional<YearMonth> start = historyStart();
         SpendingService.Payments payments = payments(month);
         Set<Long> billIds = billsUpTo(month);
-        return new SoFar(month, compared(month, start, payments), compared(month, start, payments.without(billIds)), billsLine(month, start, payments, billIds),
+        return new SoFar(month, compared(month, start, payments), compared(month, start, payments.without(billIds)), billsLine(month, start, payments.counted(), billIds),
                 start.isPresent(), budgets.basis(), gaps(month, budgets.basis(), stale));
     }
 
@@ -152,7 +152,7 @@ public class MonthlyReviewService {
         Set<Long> billIds = billsUpTo(month);
         SpendingService.Payments everyday = payments.without(billIds);
         MonthlyReview.Spending spent = compared(month, start, everyday);
-        return new PayeesMonth(month, spent, billsLine(month, start, payments, billIds),
+        return new PayeesMonth(month, spent, billsLine(month, start, payments.counted(), billIds),
                 largestFirst(everyday.payees().stream().map(payee -> payeeMonth(payee, month, spent.averageMonths(), billIds))
                         .filter(payee -> !payee.payments().isEmpty()).toList()),
                 budgets.basis(), month.equals(thisMonth()), gaps(month, budgets.basis(), stale));
@@ -167,7 +167,8 @@ public class MonthlyReviewService {
         SpendingService.Payee compared = through(month, whole).payee(counterparty).orElseGet(() -> new SpendingService.Payee(all.name(), List.of()));
         Map<Long, String> names = new HashMap<>();
         categories.categories().forEach(category -> names.put(category.id(), category.name()));
-        return new OnePayee(month, payeeMonth(compared, month, averageMonths, billsUpTo(month)), averageMonths,
+        Set<Long> billIds = billsUpTo(month);
+        return new OnePayee(month, payeeMonth(compared, month, averageMonths, billIds), billsLine(month, start, compared.payments(), billIds), averageMonths,
                 MonthlyReview.months(month, start, facts(all).spentByMonth()), names, budgets.basis(), month.equals(thisMonth()),
                 gaps(month, budgets.basis(), stale));
     }
@@ -197,8 +198,8 @@ public class MonthlyReviewService {
                 payees.add(compared);
             }
         }
-        long billsCents = facts(categoryId, name, archived, payments.only(billIds).spending()).spentByMonth().getOrDefault(month, 0L);
-        return Optional.of(new CategoryMonth(month, categoryId, name, archived, spent.averageMonths(), line, billsCents,
+        List<SpendingService.Payment> ofCategory = payments.counted().stream().filter(payment -> Objects.equals(payment.categoryId(), categoryId)).toList();
+        return Optional.of(new CategoryMonth(month, categoryId, name, archived, spent.averageMonths(), line, billsLine(month, start, ofCategory, billIds),
                 MonthlyReview.months(month, start, facts(categoryId, name, archived, whole.spending()).spentByMonth()), largestFirst(payees),
                 MonthlyReview.behind(line.differenceCents().orElse(0), all),
                 payments.leftOut().stream().filter(row -> YearMonth.from(row.booked()).equals(month) && Objects.equals(row.categoryId(), categoryId)).toList(),
@@ -249,9 +250,9 @@ public class MonthlyReviewService {
         return MonthlyReview.spending(month, start, categoryFacts(spent), facts(null, "", false, spent));
     }
 
-    /** What the bills of the month add up to against the usual, as one line without a name. */
-    private static MonthlyReview.PayeeLine billsLine(YearMonth month, Optional<YearMonth> start, SpendingService.Payments payments, Set<Long> billIds) {
-        MonthlyReview.PayeeFacts paid = facts(new SpendingService.Payee("", payments.only(billIds).counted()));
+    /** What the bills among some payments add up to in the month against the usual, as one line without a name. */
+    private static MonthlyReview.PayeeLine billsLine(YearMonth month, Optional<YearMonth> start, List<SpendingService.Payment> payments, Set<Long> billIds) {
+        MonthlyReview.PayeeFacts paid = facts(new SpendingService.Payee("", payments.stream().filter(payment -> billIds.contains(payment.transactionId())).toList()));
         return MonthlyReview.payees(List.of(paid), month, MonthlyReview.averageMonths(month, start)).getFirst();
     }
 

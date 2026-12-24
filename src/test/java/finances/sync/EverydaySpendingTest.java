@@ -150,6 +150,8 @@ class EverydaySpendingTest {
             assertThat(soFar.bills().spentCents()).isZero();
             assertThat(soFar.hasBills()).isTrue();
         });
+        assertThat(reviews.payees(MARCH, Map.of()).bills().any()).as("the list says the same as Today").isTrue();
+        assertThat(reviews.category(MARCH, id("Housing"), Map.of()).orElseThrow().bills().averageCents()).hasValue(95_000);
     }
 
     @Test
@@ -162,10 +164,10 @@ class EverydaySpendingTest {
         MonthlyReviewService.CategoryMonth housing = reviews.category(MARCH, id("Housing"), Map.of()).orElseThrow();
 
         assertThat(housing.line().spentCents()).isEqualTo(97_000);
-        assertThat(housing.billsCents()).isEqualTo(95_000);
+        assertThat(housing.bills().spentCents()).isEqualTo(95_000);
         assertThat(housing.payees()).extracting(payee -> payee.line().name(), MonthlyReviewService.PayeeMonth::bill)
                 .containsExactly(tuple("Example Landlord", true), tuple("Corner Grocery", false));
-        assertThat(reviews.category(MARCH, id("Groceries"), Map.of()).orElseThrow().billsCents()).isZero();
+        assertThat(reviews.category(MARCH, id("Groceries"), Map.of()).orElseThrow().bills().any()).isFalse();
     }
 
     // ----- the months of a category
@@ -257,5 +259,20 @@ class EverydaySpendingTest {
             assertThat(before.line().name()).isEqualTo("Corner Grocery");
             assertThat(before.payments()).isEmpty();
         });
+    }
+
+    @Test
+    void aCounterpartyWithABillAndAnotherPaymentSaysHowMuchIsTheBill() {
+        pay("2027-03-01", 95_000, "Example Landlord", "Housing");
+        pay("2027-03-20", 1, "Example Landlord", "Housing"); // after the window of the charge, so that only one of them is the rent
+        h.clock.set(Instant.parse("2027-03-25T12:00:00Z"));
+        rent();
+        h.fixedCosts.matchPayments();
+
+        MonthlyReviewService.OnePayee found = reviews.payee(MARCH, "Example Landlord", Map.of());
+
+        assertThat(found.payee().line().spentCents()).isEqualTo(95_001);
+        assertThat(found.payee().bill()).isFalse();
+        assertThat(found.bills().spentCents()).isEqualTo(95_000);
     }
 }

@@ -26,7 +26,7 @@
         <strong class="review-number amount" th:text="#{monthlyReview.spending.spent(${view.line.spent})}"></strong>
         <span th:if="${view.line.archived}" class="pending" th:text="#{monthlyReview.archived}"></span>
         <th:block th:replace="~{fragments :: usual(${view.usual}, ${view.through}, ${view.averageMonths})}"></th:block>
-        <p th:if="${view.hasBills()}" class="muted usual-what" th:text="#{spending.ofBills(${view.bills})}"></p>
+        <p th:if="${view.hasBills()}" class="muted usual-what" th:text="${view.bills.hasSpent()} ? #{spending.ofBills(${view.bills.spent})} : #{spending.usualBills(${view.bills.usual})}"></p>
         <th:block th:if="${view.basis != null}"><div th:replace="~{fragments :: budgetBasis(${view.basis})}"></div></th:block>
       </section>
 
@@ -50,7 +50,7 @@
                 </span>
                 <span class="payee-detail muted">
                   <span th:if="${payee.bill}" class="pending" th:text="#{spending.bill}"></span>
-                  <span th:text="#{spending.payments(${payee.payments.size()})}"></span>
+                  <span th:text="#{spending.payments(${payee.often.hasEach()} ? ${payee.often.times} : ${payee.payments.size()})}"></span>
                   <span th:if="${payee.often.several()}" th:text="#{spending.each(${payee.often.each})}"></span>
                   <span th:if="${payee.hasUsual()}" th:text="#{${payee.usual.key}(${payee.usual.difference})}"></span>
                 </span>

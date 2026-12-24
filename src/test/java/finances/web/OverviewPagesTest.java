@@ -231,6 +231,17 @@ class OverviewPagesTest {
     }
 
     @Test
+    void theUsualSaysThatItHoldsBillsWhenNoneIsPaidYetThisMonth() throws Exception {
+        long everyday = account("Example Bank current", Scope.PRIVATE, Kind.CURRENT, 123_456, today());
+        spend(everyday, today().minusMonths(1).withDayOfMonth(1), 95_000, "Example Landlord", "Housing");
+        spend(everyday, today(), 1234, "Corner Grocery", "Housing");
+        fixedCosts.create("Rent", Scope.PRIVATE, Money.parse("950.00"), Rhythm.MONTHLY, today().minusMonths(1).withDayOfMonth(1), "Example Landlord", null, null);
+
+        assertThat(page("/spending/payees")).contains("<h2>Everyday spending</h2>").contains("usually they are €950.00");
+        assertThat(page("/spending?category=" + categoryId("Housing"))).contains("Your usual includes €950.00 of bills.");
+    }
+
+    @Test
     void anAccountThatWasNotDeliveredForDaysIsNamedOnceUnderTheTotal() throws Exception {
         long everyday = account("Example Bank current", Scope.PRIVATE, Kind.CURRENT, 123_456, today());
         spend(everyday, today().minusMonths(1).withDayOfMonth(1), 1000, "Corner Grocery", "Groceries");

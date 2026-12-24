@@ -83,6 +83,19 @@ final class SpendingViews {
                 IncomeViews.basis(soFar.basis(), zone, today, stale), MonthlyReviewViews.gaps(soFar.gaps(), zone, true));
     }
 
+    /** The bills in a figure: {@code spent} is null when none was paid in the month, and then {@code usual} is what they usually are. */
+    record BillsView(String spent, String usual) {
+
+        public boolean hasSpent() {
+            return spent != null;
+        }
+    }
+
+    /** Null when there are no bills in the month or in the usual one. */
+    private static BillsView bills(MonthlyReview.PayeeLine line) {
+        return line.any() ? new BillsView(line.spentCents() == 0 ? null : Money.eur(line.spentCents()).format(), Money.eur(line.averageCents().orElse(0)).format()) : null;
+    }
+
     /** All counterparties of the everyday spending of a month. */
     static String payeesHref(YearMonth month) {
         return "/spending/payees?month=" + month;
@@ -232,11 +245,10 @@ final class SpendingViews {
 
     /**
      * The page of one category in one month. {@code previous} and {@code next} are the same category a month earlier and later ({@code next} null on
-     * the current month); {@code transactions} is the list of the same payments with its filters. {@code bills} is how much of it is bills, null when
-     * none is; {@code chart} is null without earlier months.
+     * the current month); {@code transactions} is the list of the same payments with its filters. {@code bills} is null when there are none; {@code chart} is null without earlier months.
      */
     record Page(MonthlyReviewViews.Nav nav, String category, MonthlyReviewViews.LineView line, MonthlyReviewViews.UsualView usual, String through,
-            int averageMonths, String bills, ChartView chart, List<PayeeView> payees, List<MonthlyReviewViews.PayeeChangeView> behind, String previous, String next,
+            int averageMonths, BillsView bills, ChartView chart, List<PayeeView> payees, List<MonthlyReviewViews.PayeeChangeView> behind, String previous, String next,
             String transactions, IncomeViews.Basis basis, boolean soFar, List<MonthlyReviewViews.GapView> gaps,
             List<PaymentView> leftOut) {
 
@@ -264,7 +276,7 @@ final class SpendingViews {
         MonthlyReviewViews.Nav nav = MonthlyReviewViews.nav(month, current);
         return new Page(nav, found.categoryId() == null ? "none" : String.valueOf(found.categoryId()),
                 MonthlyReviewViews.line(line, found.leftOut(), month, scale), MonthlyReviewViews.usual(line.differenceCents(), line.averageCents()),
-                MonthlyReviewViews.through(month, today), found.averageMonths(), found.billsCents() == 0 ? null : Money.eur(found.billsCents()).format(),
+                MonthlyReviewViews.through(month, today), found.averageMonths(), bills(found.bills()),
                 chart(found.months(), found.soFar(), of -> MonthlyReviewViews.categoryHref(of, found.categoryId())),
                 found.payees().stream().map(payee -> payee(payee, month, scale, today, null)).toList(), behind(found),
                 MonthlyReviewViews.categoryHref(month.minusMonths(1), found.categoryId()),
@@ -277,10 +289,10 @@ final class SpendingViews {
     }
 
     /**
-     * The counterparties of the everyday spending of a month: the largest ones, then the {@code others}. {@code bills} is what the bills left out add up
-     * to, null when there are none.
+     * The counterparties of the everyday spending of a month: the largest ones, then the {@code others}. {@code bills} are the ones left out, null when
+     * there are none.
      */
-    record PayeesPage(MonthlyReviewViews.Nav nav, String total, MonthlyReviewViews.UsualView usual, String through, int averageMonths, String bills,
+    record PayeesPage(MonthlyReviewViews.Nav nav, String total, MonthlyReviewViews.UsualView usual, String through, int averageMonths, BillsView bills,
             List<PayeeView> payees, List<PayeeView> others, IncomeViews.Basis basis, boolean soFar, List<MonthlyReviewViews.GapView> gaps) {
 
         public boolean hasBills() {
@@ -297,12 +309,12 @@ final class SpendingViews {
         return new PayeesPage(MonthlyReviewViews.nav(month, current), Money.eur(found.everyday().totalCents()).format(),
                 MonthlyReviewViews.usual(found.everyday().totalDifferenceCents(), found.everyday().totalAverageCents()),
                 MonthlyReviewViews.through(month, today), found.everyday().averageMonths(),
-                found.bills().spentCents() == 0 ? null : Money.eur(found.bills().spentCents()).format(), all.subList(0, shown), all.subList(shown, all.size()),
+                bills(found.bills()), all.subList(0, shown), all.subList(shown, all.size()),
                 IncomeViews.basis(found.basis(), zone, today, stale), found.soFar(), MonthlyReviewViews.gaps(found.gaps(), zone, found.soFar()));
     }
 
     /** One counterparty over all categories in one month; {@code previous} and {@code next} are it a month earlier and later. */
-    record PayeePage(MonthlyReviewViews.Nav nav, PayeeView payee, String through, int averageMonths, ChartView chart, String back, String previous,
+    record PayeePage(MonthlyReviewViews.Nav nav, PayeeView payee, BillsView bills, String through, int averageMonths, ChartView chart, String back, String previous,
             String next, IncomeViews.Basis basis, boolean soFar, List<MonthlyReviewViews.GapView> gaps) {
 
         public boolean hasNext() {
@@ -312,13 +324,19 @@ final class SpendingViews {
         public boolean hasThrough() {
             return through != null;
         }
+
+        /** Said unless every payment is a bill: then the mark beside the amount says it. */
+        public boolean hasBills() {
+            return bills != null && !payee.bill();
+        }
     }
 
     /** {@code of} is the transaction that names the counterparty. */
     static PayeePage payee(MonthlyReviewService.OnePayee found, long of, YearMonth current, ZoneId zone, LocalDate today, Map<Long, Freshness.Stale> stale) {
         YearMonth month = found.month();
         MonthlyReviewViews.Nav nav = MonthlyReviewViews.nav(month, current);
-        return new PayeePage(nav, payee(found.payee(), month, scale(List.of(found.payee())), today, found.categories()), MonthlyReviewViews.through(month, today),
+        return new PayeePage(nav, payee(found.payee(), month, scale(List.of(found.payee())), today, found.categories()), bills(found.bills()),
+                MonthlyReviewViews.through(month, today),
                 found.averageMonths(), chart(found.months(), found.soFar(), other -> payeeHref(other, of)), payeesHref(month),
                 payeeHref(month.minusMonths(1), of), nav.hasNext() ? payeeHref(month.plusMonths(1), of) : null,
                 IncomeViews.basis(found.basis(), zone, today, stale), found.soFar(), MonthlyReviewViews.gaps(found.gaps(), zone, found.soFar()));

@@ -25,7 +25,7 @@
         <h2 th:text="${view.hasBills()} ? #{spending.top.everyday} : #{monthlyReview.spending.total}"></h2>
         <strong class="review-number amount" th:text="${view.total}"></strong>
         <th:block th:replace="~{fragments :: usual(${view.usual}, ${view.through}, ${view.averageMonths})}"></th:block>
-        <p th:if="${view.hasBills()}" class="muted usual-what" th:text="#{spending.top.bills(${view.bills})}"></p>
+        <p th:if="${view.hasBills()}" class="muted usual-what" th:text="${view.bills.hasSpent()} ? #{spending.top.bills(${view.bills.spent})} : #{spending.top.bills.none(${view.bills.usual})}"></p>
         <th:block th:if="${view.basis != null}"><div th:replace="~{fragments :: budgetBasis(${view.basis})}"></div></th:block>
       </section>
 

@@ -79,6 +79,11 @@ public final class MonthlyReview {
 
     /** One counterparty in one month, compared like a {@link Line}. */
     public record PayeeLine(String name, long spentCents, OptionalLong averageCents, OptionalLong differenceCents) {
+
+        /** Whether there is anything in the month or in the usual one. */
+        public boolean any() {
+            return spentCents != 0 || averageCents.orElse(0) != 0;
+        }
     }
 
     /** What was spent in one month of a row of months; empty for a month before the first booked payment. */

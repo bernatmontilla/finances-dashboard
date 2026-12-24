@@ -99,11 +99,6 @@ public class SpendingService {
             return new Payments(counted.stream().filter(payment -> counts(payment.booked(), last, throughDay)).toList(), leftOut);
         }
 
-        /** Only the payments of these transactions. */
-        public Payments only(Set<Long> transactionIds) {
-            return new Payments(counted.stream().filter(payment -> transactionIds.contains(payment.transactionId())).toList(), List.of());
-        }
-
         /** Without the payments of these transactions; a split one is left out with all its parts. */
         public Payments without(Set<Long> transactionIds) {
             return new Payments(counted.stream().filter(payment -> !transactionIds.contains(payment.transactionId())).toList(), leftOut);
@@ -174,21 +169,10 @@ public class SpendingService {
     }
 
     /**
-     * The same up to a day of the month: the months before {@code to} count only what was booked up to and including day {@code throughDay}
-     * (31 is the whole month), so the running month {@code to} can be compared with the same part of the months before it.
+     * The payments behind {@link #spending(YearMonth, YearMonth)}, one by one, up to a day of the month: the months before {@code to} count only what was
+     * booked up to and including day {@code throughDay} (31 is the whole month), so the running month {@code to} can be compared with the same part of
+     * the months before it.
      */
-    public Spending spendingThrough(YearMonth from, YearMonth to, int throughDay) {
-        Map<YearMonth, Map<Long, Long>> sums = new HashMap<>();
-        List<LeftOut> leftOut = new ArrayList<>();
-        read(from, to, Set.of(), null, payment -> {
-            if (counts(payment.booked(), to, throughDay)) {
-                add(sums, payment.booked(), payment.categoryId(), payment.cents());
-            }
-        }, leftOut::add);
-        return new Spending(negated(sums), List.copyOf(leftOut));
-    }
-
-    /** The payments behind {@link #spendingThrough}, one by one. */
     public Payments payments(YearMonth from, YearMonth to, int throughDay) {
         List<Payment> counted = new ArrayList<>();
         List<LeftOut> leftOut = new ArrayList<>();

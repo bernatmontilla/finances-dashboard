@@ -105,6 +105,8 @@
         </div>
         <div th:each="group : ${fixedCostsComing}" class="fixed-costs-glance" th:id="${'fixed-costs-' + group.slug}" th:with="ageOf=#{overview.fixedCostsComing(#{${group.labelKey}}, ${group.total})}">
           <h3 th:text="#{overview.fixedCostsComing(#{${group.labelKey}}, ${group.total})}"></h3>
+          <details class="details">
+          <summary><span th:if="${group.overdueCount() gt 0}" class="fc-word attention"><span class="fc-sign" aria-hidden="true" th:text="#{overview.needsYou.sign}"></span></span><span th:text="${group.overdueCount() gt 0} ? #{today.fixedCosts.foldOverdue(${group.rows.size()}, ${group.overdueCount()})} : #{today.fixedCosts.fold(${group.rows.size()})}"></span></summary>
           <ul class="date-rows">
             <li th:each="row : ${group.visible()}" class="date-row" th:classappend="${row.overdue} ? 'overdue'">
               <span th:if="${row.overdue}" class="date-tile overdue" aria-hidden="true"><span class="tile-day" th:text="#{overview.needsYou.sign}"></span></span>
@@ -122,10 +124,13 @@
             </li>
           </ul>
           <p th:if="${group.hiddenCount() gt 0}" class="muted" th:text="#{today.fixedCostsMore(${group.hiddenCount()})}"></p>
+          </details>
           <th:block th:if="${group.hasBasis()}"><div th:replace="~{fragments :: fixedBasis(${group.basis})}"></div></th:block>
         </div>
         <div th:if="${businessComing != null}" class="fixed-costs-glance" id="business-fixed-costs-coming" th:with="ageOf=#{overview.businessFixedCostsComing(${businessComing.total})}">
           <h3 th:text="#{overview.businessFixedCostsComing(${businessComing.total})}"></h3>
+          <details class="details">
+          <summary><span th:if="${businessComing.overdueCount() gt 0}" class="fc-word attention"><span class="fc-sign" aria-hidden="true" th:text="#{overview.needsYou.sign}"></span></span><span th:text="${businessComing.overdueCount() gt 0} ? #{today.fixedCosts.foldOverdue(${businessComing.rows.size()}, ${businessComing.overdueCount()})} : #{today.fixedCosts.fold(${businessComing.rows.size()})}"></span></summary>
           <ul class="date-rows">
             <li th:each="row : ${businessComing.visible()}" class="date-row" th:classappend="${row.overdue} ? 'overdue'">
               <span th:if="${row.overdue}" class="date-tile overdue" aria-hidden="true"><span class="tile-day" th:text="#{overview.needsYou.sign}"></span></span>
@@ -143,7 +148,8 @@
             </li>
           </ul>
           <p th:if="${businessComing.hiddenCount() gt 0}" class="muted" th:text="#{today.fixedCostsMore(${businessComing.hiddenCount()})}"></p>
-          <p class="muted" th:text="#{businessfixedcosts.counted}"></p>
+          </details>
+          <p class="muted" th:text="#{today.business.counted}"></p>
           <div class="muted fixed-basis">
             <span th:replace="~{fragments :: sourceAge(${businessComing.age})}"></span>
             <th:block th:replace="~{fragments :: stale(${businessComing.stale})}"></th:block>
@@ -163,22 +169,16 @@
           <div th:if="${!budgetAttention.empty}" id="budget-attention">
             <p th:text="#{overview.budgets(${budgetAttention.size()})}"></p>
           </div>
-          <ul class="list budget-rows" th:if="${!budgetRows.empty}">
-            <li th:each="row : ${budgetRows}" th:class="${row.colourClass}" th:classappend="${row.over} ? 'over' : (${row.near} ? 'near' : (${row.wordClass == 'ahead'} ? 'ahead'))">
-              <div class="budget-line">
-                <strong class="row-name" th:text="${row.name}"></strong>
-                <span class="amount" th:text="#{${row.amountKey}(${row.amount})}"></span>
-              </div>
-              <div class="progress">
-                <progress max="100" th:value="${row.bar}" th:aria-label="${row.name}"></progress>
-                <span class="progress-words" th:text="#{today.budget.of(${row.spent}, ${row.limit})}"></span>
-              </div>
-              <p class="budget-word muted" th:classappend="${row.over or row.near} ? 'attention'">
-                <span th:if="${row.over or row.near}" aria-hidden="true" th:text="#{overview.needsYou.sign}"></span>
-                <span th:text="#{${row.wordKey}}"></span>
-              </p>
-            </li>
+          <!-- What asks for attention is in view; a budget that is on track is one tap away, because its spending is in the first card already. -->
+          <ul class="list budget-rows" th:if="${!budgetsToday.inView.empty}">
+            <li th:each="row : ${budgetsToday.inView}" th:class="${row.colourClass}" th:classappend="${row.stateClass()}"><th:block th:replace="~{fragments :: budgetRow(${row})}"></th:block></li>
           </ul>
+          <details class="details" th:if="${!budgetsToday.folded.empty}">
+            <summary th:text="${budgetsToday.inView.empty} ? #{today.budgets.fold(${budgetsToday.folded.size()})} : #{today.budgets.foldOthers(${budgetsToday.folded.size()})}"></summary>
+            <ul class="list budget-rows">
+              <li th:each="row : ${budgetsToday.folded}" th:class="${row.colourClass}" th:classappend="${row.stateClass()}"><th:block th:replace="~{fragments :: budgetRow(${row})}"></th:block></li>
+            </ul>
+          </details>
           <th:block th:if="${hasBudgets and budgetAttention.empty}">
             <div id="budgets-on-track" class="on-track-line">
               <span th:text="#{overview.budgets.onTrack}"></span>
@@ -224,7 +224,6 @@
           <form th:if="${canSync}" method="post" th:action="@{/sync}" class="sync">
             <div class="actions">
               <button type="submit" th:text="#{bank.syncNow}"></button>
-              <span class="muted" th:text="#{bank.syncNow.hint}"></span>
             </div>
           </form>
           <a th:unless="${groups.empty}" th:href="@{/accounts}" th:text="#{today.accountsAll}"></a>
@@ -235,6 +234,7 @@
         </th:block>
         <details th:unless="${groups.empty}" class="details accounts-fold">
           <summary th:text="#{today.accounts.fold(${accountCount})}"></summary>
+          <p th:if="${canSync}" class="muted" th:text="#{bank.syncNow.hint}"></p>
           <div th:each="group : ${groups}" class="account-group">
             <h3 th:text="#{${group.labelKey}}"></h3>
             <ul class="list account-rows">

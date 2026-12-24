@@ -1450,11 +1450,13 @@ main > section.card { margin: var(--space-4) 0; }
 .headline-block details.help > summary, .headline-side details.help > summary, .headline-block details.help > p, .headline-side details.help > p { color: inherit; }
 .headline-block details.help > summary::before, .headline-side details.help > summary::before { border-color: currentColor; }
 .headline-side :focus-visible { outline: 3px solid var(--headline-fg); outline-offset: 2px; }
+.headline-block details > summary:focus-visible, .headline-side details > summary:focus-visible { outline-color: var(--headline-fg); }
 .scope-switch { display: flex; flex-wrap: nowrap; align-self: flex-start; max-width: 100%; gap: var(--space-1); padding: var(--space-1); border: 1px solid var(--headline-fg); border-radius: 999px; }
 .scope-switch a { display: inline-flex; flex: 0 1 auto; align-items: center; justify-content: center; min-height: var(--tap); padding: 0 var(--space-2); border-radius: 999px; font-weight: 600; text-decoration: none; white-space: nowrap; }
 .scope-switch a[aria-current="true"] { background: var(--headline-fg); color: var(--headline); }
 /* At 320 px the three options are 11 px too wide for the screen: the words stay whole and the padding shrinks (issue #839). */
 @media (max-width: 21rem) { .scope-switch a { padding: 0 var(--space-1); } }
+@media (max-width: 21rem) { .scope-switch { font-size: var(--text-table); } }
 .headline-block .headline-title { margin: var(--space-1) 0 0; font-weight: 600; color: var(--headline-fg); }
 .headline-block .headline-number { margin: 0; }
 .headline-block .headline-number.negative, .headline-block .headline-negative { color: var(--headline-over); }
@@ -1469,8 +1471,8 @@ main > section.card { margin: var(--space-4) 0; }
 .mini:first-child { border-top: 0; padding-top: 0; }
 .mini-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 0 var(--space-3); }
 .mini-amount { font-weight: 700; }
-.mini .age-line, .mini .fixed-basis, .mini .runway-age, .mini-note { font-size: 0.875rem; margin: 0; }
-.mini .fixed-basis, .mini .runway-age { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--space-2); }
+.mini .age-line, .mini .runway-age, .mini-note { font-size: 0.875rem; margin: 0; }
+.mini .runway-age, .mini-age { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--space-2); }
 .out-of-date { position: relative; color: var(--attention); font-weight: 600; }
 .headline-block .out-of-date, .headline-side .out-of-date { color: inherit; }
 @media (min-width: 64rem) {
@@ -1486,6 +1488,9 @@ main > section.card { margin: var(--space-4) 0; }
 /* The first setup list: what a step is for, its state in a word, and its one link; beside each other from 48rem, under each other on a phone. */
 .setup-steps > li { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-2); }
 .setup > h2 { margin-top: 0; }
+.setup > details.details { margin: 0; }
+.setup > details > summary { flex-wrap: wrap; gap: 0 var(--space-2); }
+.setup > details > summary h2 { margin: 0; }
 .setup-steps .setup-head .chip { color: var(--muted); font-size: 0.875rem; }
 .setup-steps .open .setup-head .chip { color: var(--accent); font-weight: 600; }
 .setup-steps .setup-body { min-width: 0; overflow-wrap: anywhere; }
@@ -1579,6 +1584,17 @@ details.payee[open] .payee-head .row-name::after { content: "\25B4"; }
 .need-card .need-sign { margin-right: var(--space-2); }
 .need-card .need-action { margin: 0; }
 .need-card .forecast-age { font-size: 0.875rem; }
+/* On a phone the cards are the rows of one card: the sentence with its button beside it. A large text that the sentence says as well is left out. */
+@media (max-width: 47.99rem) {
+  .needs-grid { gap: 0; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-card); padding: var(--space-1) var(--card-padding); }
+  .need-card, .need-card.warn { flex-flow: row wrap; align-items: center; gap: var(--space-2) var(--space-3); border: 0; border-radius: 0; box-shadow: none; padding: var(--space-3) 0; }
+  .need-card + .need-card { border-top: 1px solid var(--line); }
+  .need-card .need-body { flex: 1 1 6rem; }
+  .need-card.warn .need-body { flex-basis: 100%; }
+  .need-card .need-what { color: var(--text); }
+  .need-card .need-count { font-size: var(--section); letter-spacing: 0; }
+  .need-card .need-count.said { display: none; }
+}
 .also-label { margin: var(--space-2) 0 0; color: var(--muted); }
 .also-list { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 0 var(--space-4); }
 .also-list li { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 0 var(--space-2); }
@@ -1687,6 +1703,7 @@ table.year-categories .amount, .reservation-standing .amount { white-space: norm
   .history-groups .who { row-gap: var(--space-1); }
   .notice.warning { padding: var(--space-2) var(--space-1) var(--space-2) var(--space-5); }
   .notice.warning::before { left: var(--space-1); }
+  .notice.warning ul { padding-left: var(--space-3); }
   .one-pills button.pill, .filed-rows button.pill, details.category-menu > summary { column-gap: var(--space-1); }
   .transaction-summary .transaction-meta > * + *::before { content: none; }
   .advances-table tr, .table.year-categories tr { grid-template-columns: minmax(0, 1fr); }

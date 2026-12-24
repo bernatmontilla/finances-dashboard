@@ -68,6 +68,16 @@ final class BudgetViews {
         public boolean hasCommittedBar() {
             return committedBar() > 0;
         }
+
+        /** Over the limit, near it, or spent ahead of the month: Today shows such a budget in view and folds the rest. */
+        public boolean needsALook() {
+            return over || near || "ahead".equals(wordClass);
+        }
+
+        /** The class of the row of Today: {@code over}, {@code near}, {@code ahead} or none. */
+        public String stateClass() {
+            return over ? "over" : near ? "near" : "ahead".equals(wordClass) ? "ahead" : "";
+        }
     }
 
     /** One fixed cost counted as committed: its name, its amount and the date it is expected (shown folded). */
@@ -167,17 +177,23 @@ final class BudgetViews {
     /** How many budgets Today lists (issue #724). */
     static final int TODAY_ROWS = 3;
 
+    /** The budgets on Today: {@code inView} asks for a look, {@code folded} opens with a tap. */
+    record TodayBudgets(List<RowView> inView, List<RowView> folded) {
+    }
+
     /**
-     * The budgets of the current month for Today: at most {@link #TODAY_ROWS}, the ones over their limit first, then the near ones, then the
-     * rest in the order of the budgets page. Nothing is worked out here: the state is {@code BudgetProgress}'s.
+     * The budgets of the current month for Today. In view are at most {@link #TODAY_ROWS}: the ones over their limit first, then the near ones, then
+     * the ones ahead of the month. Folded are the others, in the order of the budgets page; one that is near or over and did not fit is not among
+     * them, because the sentence above the rows counts it. Nothing is worked out here: the state is {@code BudgetProgress}'s.
      */
-    static List<RowView> today(BudgetService.BudgetMonth month) {
+    static TodayBudgets today(BudgetService.BudgetMonth month) {
         List<RowView> all = month.rows().stream().map(row -> row(row, true, -1)).toList();
         List<RowView> ordered = new java.util.ArrayList<>();
         all.stream().filter(RowView::over).forEach(ordered::add);
         all.stream().filter(row -> !row.over() && row.near()).forEach(ordered::add);
-        all.stream().filter(row -> !row.over() && !row.near()).forEach(ordered::add);
-        return ordered.size() <= TODAY_ROWS ? ordered : List.copyOf(ordered.subList(0, TODAY_ROWS));
+        all.stream().filter(row -> !row.over() && !row.near() && row.needsALook()).forEach(ordered::add);
+        List<RowView> inView = List.copyOf(ordered.subList(0, Math.min(TODAY_ROWS, ordered.size())));
+        return new TodayBudgets(inView, all.stream().filter(row -> !row.over() && !row.near() && !inView.contains(row)).toList());
     }
 
     static RowView row(BudgetService.BudgetRow row, boolean current, int monthMark) {

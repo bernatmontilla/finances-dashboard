@@ -23,6 +23,8 @@ a choice, so it never counts for that.
   the starter categories have no place for, such as a hotel, is suggested once the owner has a category for it.
 - **Careful with people.** A payment to an account number may go to a person, so there a brand counts only as the whole
   name. Brands that are a first name or an everyday word, or that have three letters, always need the whole name.
+  A general word (*restaurant*) counts for an account number too, also when it is somebody's surname: it is only a
+  suggestion, and one choice replaces it.
 - **Money out only**, no transfers. A refund from a new shop is asked about as before.
 - **Local.** Nothing is looked up elsewhere and nothing about a payment leaves the machine (hard rule 7). There is no new
   dependency, no migration and no property: the data are two text files in the jar (`src/main/resources/shops`).

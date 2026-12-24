@@ -79,7 +79,7 @@ public final class ShopKinds {
         }
         Optional<String> leading = toAccount ? Optional.empty() : leadingBrand(payee, 2);
         if (leading.isEmpty()) {
-            leading = ofWords(payee, false);
+            leading = ofWords(withoutExtras(payee), false);
         }
         if (leading.isEmpty() && !toAccount) {
             leading = leadingBrand(payee, 1);

@@ -2079,7 +2079,6 @@ public class CategoryService {
             return result;
         }
         boolean nameless = guesses.keySet().stream().anyMatch(id -> !keyOfRow.containsKey(id));
-        boolean typed = guesses.values().stream().anyMatch(g -> g.guess().basis() == ShopKinds.Basis.BANK);
         Set<String> kinds = guesses.values().stream().map(g -> g.guess().kind()).collect(Collectors.toSet());
         // How many payments of each kind of shop have each category, most recent first, and the kind of each name read so far.
         Map<Scope, Map<String, Map<Long, Integer>>> habits = new HashMap<>();
@@ -2098,7 +2097,7 @@ public class CategoryService {
             List<Hit> hits = new ArrayList<>();
             String[] last = new String[2];
             jdbc.sql("select t.id, t.booking_date, a.scope, " + SHOWN_COUNTERPARTY + " as counterparty, " + SUGGESTION_CATEGORY + " as category_id, "
-                            + "t.amount_cents, " + TO_ACCOUNT + " as to_account, " + (typed ? SHOP_TYPE : "null") + " as shop_type "
+                            + "t.amount_cents, " + TO_ACCOUNT + " as to_account, " + (guesses.isEmpty() ? "null" : SHOP_TYPE) + " as shop_type "
                             + "from transactions t join account a on a.id = t.account_id "
                             + "where t.status = 'booked' and t.no_longer_reported_at is null and t.is_transfer = 0 and t.booking_date >= ? "
                             + "and (t.booking_date < ? or (t.booking_date = ? and t.id < ?)) order by t.booking_date desc, t.id desc limit ?")

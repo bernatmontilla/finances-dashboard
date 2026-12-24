@@ -63,11 +63,12 @@ class ShopKindsTest {
         assertThat(card("Pharmacie Example")).isEqualTo("health");
         assertThat(card("Tankstation Example")).isEqualTo("fuel");
         assertThat(card("Parkeergarage Example")).isEqualTo("parking");
+        assertThat(card("Example Energia S.p.A.")).as("a company form is no wellness resort").isEqualTo("energy");
     }
 
     @Test
     void aNameThatSaysNothingGivesNothing() {
-        for (String name : List.of("Alex Sample", "Example Landlord", "Example Client BV", "Barbara Example", "1234", "")) {
+        for (String name : List.of("Alex Sample", "Example Landlord", "Example Client BV", "Robin Example", "1234", "")) {
             assertThat(card(name)).as(name).isNull();
         }
         assertThat(card(null)).isNull();

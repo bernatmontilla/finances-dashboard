@@ -3113,6 +3113,17 @@ class CategoryServiceTest {
     }
 
     @Test
+    void theHabitCountsTheShopTypesOfEarlierPaymentsAlsoForARowThatHasNone() {
+        long lunches = categories.add("Lunches", null).id();
+        fromBank(card(DAY.minusDays(9), -1000, "Alex Sample", "T1", "5812"), card(DAY.minusDays(8), -1000, "Robin Example", "T2", "5812"),
+                card(DAY, -1000, "Restaurant Example", "INBOX", null));
+        categories.setHand(txId("T1"), lunches);
+        categories.setHand(txId("T2"), lunches);
+
+        assertThat(suggestion("INBOX").categoryId()).isEqualTo(lunches);
+    }
+
+    @Test
     void moneyInATransferAndAKindWithoutAFittingCategoryGetNoGuess() {
         fromBank(card(DAY, 1000, "Corner Grocery", "REFUND", "5411"), card(DAY, -1000, "Corner Grocery", "XFER", "5411"),
                 card(DAY, -1000, "Hotel Example", "HOTEL", "7011"));

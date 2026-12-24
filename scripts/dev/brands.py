@@ -47,24 +47,24 @@ KINDS = [
 ]
 
 # Brands that are also a first name or an everyday word: they count only when they are the whole name of the payee, so that a payment to
-# "Alice Example" is no meal out. So does every one-word brand of three letters. Written with a "=" in front.
+# a person is no meal out. So does every one-word brand of three letters. Written with a "=" in front.
 EVERYDAY = set("""
-    adam agatha alex alice andre anker anna aurora betty bobs bosco bristol chloe christ cecil celeste claudio cora david diego didi domino
+    adam agatha alex alice andre anker anna aurora betty bosco bristol chloe christ cecil celeste claudio cora david diego didi domino
     edwin emma eva fischer florida gabor gabriels george gina hammer hoffmann hoffner julias junge jules kara keim klara konrad leon leos lili lilly
     lloyd lucy lucia luciano luna marella maria martens martinus max maes mikel morgan muller nelson nissen norah pablo paul rey roller ruth
-    sacha schafers schmidt schneider sofia stella teo teodor thomas tommy ugo valentino vera vidal vito wallis wells
+    sacha schafers schmidt schneider sofia teo teodor thomas tommy ugo valentino vera vidal vito wallis wells
     action alliance alpine api argos avanti banquet beauty beep bench best beta bite boheme bonita but camper canopy cap capi carlin casino catalonia
     change cargo classic clean clear closed coach coco coin combi comet concordia continental continente costa cosmo courtyard cultura curves cutters
     dakota deco defender delta depot diesel discovery diskont dollar dreams edition element enterprise epic escort esprit euro everest expert express
-    familia fantastico farmacia five fly folder forever fossil free fresh galeria gala game gama gas gate gemo genesis giant glitter globus going
-    guess happ hay hell hit home hooks house humana icon infiniti innovation inside insomnia joy justice kind lagerhaus libro lime lincoln logis lotus lucid
-    magenta mana mango mania marathon mark maxima mega mercator metano metro mini millennium mobil mobile motto mustang national nature natura next normal
-    nova oasis occident occidental office oil okay olymp omega one only orange orchestra orient orion outfit paprika partner pause penny penta persona petrol
-    picture pink plus pop porta power practical praxis premio primark prima primera primo prisma profi profile promod provinzial proxi public pulse puma quick quickly quiz
-    rainbow rains reale relay replay reserved ribs rolls romantik roots royal rubis salsa saturn save seat selected shell sigma simply sky skyline smart solaris
-    sonic spar sprint sprinter stadium star steps storck story subway sumo tango tempo tiger tigre tigros top topaz total trademark tribe triumph typo union
+    familia fantastico farmacia five fly folder forever fossil free fresh galeria gala game gama gas gate genesis giant glitter globus going
+    guess happ hay hell hit home hooks house humana icon infiniti innovation inside insomnia joy justice kind lagerhaus libro lime lincoln lotus lucid
+    magenta mana mania marathon mark maxima mega mercator metano mini millennium mobil mobile motto mustang national nature natura next normal
+    nova oasis occident occidental office oil okay olymp omega one only orange orchestra orient orion outfit paprika partner pause penta persona petrol
+    picture pink plus pop porta power practical praxis premio prima primera primo prisma profi profile provinzial proxi public pulse puma quick quickly quiz
+    rainbow rains reale relay replay reserved ribs rolls romantik roots royal rubis salsa save seat selected sigma simply sky skyline smart solaris
+    sonic sprint sprinter stadium star steps storck story sumo tango tempo tiger tigre top topaz total trademark tribe triumph typo union
     universa urban valero vega velo vision viva volt wash wind winners yes yours zenith zero
-""".split()) - {"shell", "primark", "spar", "subway", "mango", "saturn", "penny", "stella", "metro"}
+""".split())
 
 
 def fold(text):

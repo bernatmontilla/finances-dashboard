@@ -27,6 +27,7 @@ risk:high:
           - src/main/resources/application*
           - src/main/resources/templates/**
           - src/main/resources/static/**
+          - src/main/resources/shops/**
           - pom.xml
           - mvnw
           - mvnw.cmd

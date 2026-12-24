@@ -1778,7 +1778,7 @@ bioburger
 black sheep coffee
 block house
 bob berts
-=bobs
+bobs
 bobs brasil
 =boheme
 boojum
@@ -2717,7 +2717,7 @@ gant
 gap body
 gap kids
 =gate
-=gemo
+gemo
 geox
 gerry weber
 =giant
@@ -3220,7 +3220,7 @@ primor
 princesse tamtam
 printemps
 =profile
-=promod
+promod
 ps fashion
 =public
 pull bear
@@ -4089,7 +4089,7 @@ thiriet
 tiger mart
 =tigre
 tigre amico
-=tigros
+tigros
 todis
 =tommy
 tootn totum
@@ -4473,7 +4473,7 @@ leonardo boutique
 leonardo hotels
 leonardo royal hotel
 locke
-=logis
+logis
 logis hotels
 ltur
 =lyf

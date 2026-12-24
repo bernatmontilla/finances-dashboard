@@ -6,8 +6,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" th:with="scheme=${@theme.colorScheme()}" th:content="${scheme}" content="light dark">
   <title th:replace="${title}"></title>
-  <link rel="stylesheet" th:href="@{/app.css}">
-  <script th:src="@{/app.js}" defer></script>
+  <link rel="stylesheet" th:href="@{/app.css(v=${filesMark})}">
+  <script th:src="@{/app.js(v=${filesMark})}" defer></script>
 </head>
 <body>
 

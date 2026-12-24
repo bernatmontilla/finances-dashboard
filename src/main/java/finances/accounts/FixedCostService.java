@@ -23,6 +23,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.TreeSet;
+import java.util.regex.Pattern;
 import org.springframework.jdbc.core.RowCallbackHandler;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.jdbc.support.GeneratedKeyHolder;
@@ -1312,9 +1313,11 @@ public class FixedCostService {
         return added;
     }
 
+    private static final Pattern WHITE_SPACE = Pattern.compile("\\s+");
+
     /** A transaction's IBAN as the stored fixed cost IBAN is written: no white space, upper case. Not validated: the bank's text is used. Public for the advances (issue #156). */
     public static String compactIban(String iban) {
-        return iban == null ? null : iban.replaceAll("\\s+", "").toUpperCase(java.util.Locale.ROOT);
+        return iban == null ? null : WHITE_SPACE.matcher(iban).replaceAll("").toUpperCase(java.util.Locale.ROOT);
     }
 
     /** A booked spending transaction in the window of an occurrence that has the fixed cost's counterparty: its amount is spending, negative. */
@@ -1410,8 +1413,15 @@ public class FixedCostService {
                 + "where amount_cents is not null")
                 .query(String.class).list());
         Map<Long, LocalDate> newestBooked = new HashMap<>();
-        jdbc.sql("select account_id, max(booking_date) from transactions where status = 'booked' group by account_id")
-                .query((rs, row) -> newestBooked.put(rs.getLong(1), LocalDate.parse(rs.getString(2)))).list();
+        // One step into the index per account; "max ... group by" reads every transaction there is.
+        jdbc.sql("select a.id, (select t.booking_date from transactions t where t.account_id = a.id and t.status = 'booked'"
+                + " order by t.booking_date desc, t.id desc limit 1) from account a")
+                .query((RowCallbackHandler) rs -> {
+                    String date = rs.getString(2);
+                    if (date != null) {
+                        newestBooked.put(rs.getLong(1), LocalDate.parse(date));
+                    }
+                });
         return new Context(today, accounts.zone(), transactions.lastDelivered(), newestBooked, inUse, keysFrom("fixed_cost_paid", from),
                 keysFrom("fixed_cost_unpaid", from), keysFrom("fixed_cost_skipped", from), links, kept);
     }

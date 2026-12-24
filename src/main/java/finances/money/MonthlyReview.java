@@ -12,6 +12,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.OptionalLong;
+import java.util.Set;
 
 /**
  * The calculations of the monthly review (issue #120, {@code docs/decisions/120-monthly-review.md}): the average of the twelve months
@@ -212,10 +213,16 @@ public final class MonthlyReview {
 
     /** The {@code most} largest categories with money spent in them (one more when it is the only other one), and how many others there are with what they add up to. */
     public static Largest largest(Spending spending, int most) {
+        return largest(spending, most, Set.of());
+    }
+
+    /** The same, and the categories of {@code always} are listed too, whatever their size. */
+    public static Largest largest(Spending spending, int most, Set<Long> always) {
         List<Line> spent = spending.lines().stream().filter(line -> line.spentCents() != 0).toList();
         // A single other category is named: "1 other category" would take the same line and say less.
         int count = spent.size() == most + 1 ? most + 1 : most;
-        List<Line> shown = spent.stream().filter(line -> line.spentCents() > 0).limit(count).toList();
+        List<Line> first = spent.stream().filter(line -> line.spentCents() > 0).limit(count).toList();
+        List<Line> shown = spent.stream().filter(line -> first.contains(line) || line.spentCents() > 0 && always.contains(line.categoryId())).toList();
         List<Line> others = spending.lines().stream().filter(line -> line.spentCents() != 0 && !shown.contains(line)).toList();
         return new Largest(shown, others.size(), others.stream().mapToLong(Line::spentCents).reduce(0L, Math::addExact));
     }

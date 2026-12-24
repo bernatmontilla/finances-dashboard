@@ -484,9 +484,9 @@ class DemoDataTest {
     void theDemoHasItsSentNotificationsAndTheFakeReceivedExactlyThose() throws Exception {
         fillOnce();
         // Issue #467: the weekly digest is sent once, through the service, so the list of what was sent shows it (the test message is the other).
-        assertThat(jdbc.sql("select kind from notification_attempts order by id").query(String.class).list()).containsExactly("test", "fixed_cost_price_changed", "fixed_cost_missing", "goal_under_water", "goal_under_water", "goal_under_water", "goal_past_date", "weekly_digest");
+        assertThat(jdbc.sql("select kind from notification_attempts order by id").query(String.class).list()).containsExactly("test", "fixed_cost_price_changed", "fixed_cost_missing", "fixed_cost_found", "goal_under_water", "goal_under_water", "goal_under_water", "goal_past_date", "weekly_digest", "weekly_spending");
         assertThat(jdbc.sql("select count(*) from notification_sent where kind = 'weekly_digest'").query(Long.class).single()).isEqualTo(1);
-        assertThat(ntfy.requests(FakeNtfy.PATH)).hasSize(ntfy.requests().size()).hasSize(8);
+        assertThat(ntfy.requests(FakeNtfy.PATH)).hasSize(ntfy.requests().size()).hasSize(10);
         String settings = page("/settings/notifications");
         assertThat(settings).contains("A notification channel is configured (plain http).").contains("Last message sent").contains("Last ten sent")
                 .contains(">Test<").doesNotContain("No message has been sent yet.").doesNotContain("Last try failed");
@@ -497,7 +497,7 @@ class DemoDataTest {
     void theDemoHasAPriceChangeAMissingChargeAndAGoalUnderWater() throws Exception {
         fillOnce();
         assertThat(jdbc.sql("select kind from notification_sent where kind like 'fixed_cost_%' or kind like 'goal_%' order by id")
-                .query(String.class).list()).containsExactly("fixed_cost_price_changed", "fixed_cost_missing", "goal_under_water", "goal_under_water", "goal_under_water", "goal_past_date");
+                .query(String.class).list()).containsExactly("fixed_cost_price_changed", "fixed_cost_missing", "fixed_cost_found", "goal_under_water", "goal_under_water", "goal_under_water", "goal_past_date");
         assertThat(page("/fixed-costs")).contains("The latest charge, booked").contains("€99.00, not €85.00").contains("No payment arrived for the charge expected")
                 .contains("Contents insurance");
         assertThat(page("/goals")).contains("Car repairs").contains("Under water by €600.00");

@@ -27,6 +27,9 @@ public enum NotificationKind {
     /** A budget's spent amount plus fixed costs still to come reached the overview's near percent of its limit, not yet over it (issue #438); once per budget and month. */
     BUDGET_NEAR("budget_near", true, true),
 
+    /** A category without a budget runs well above its usual spending this month (docs/decisions/spending-messages.md); once per category and month. */
+    SPENDING_HIGH("spending_high", true, true),
+
     /** Private free to spend went below zero or below the owner's threshold (issue #320); once until it is back above. */
     FREE_TO_SPEND_LOW("free_to_spend_low", true, true),
 
@@ -42,11 +45,17 @@ public enum NotificationKind {
     /** A fixed cost's expected charge did not arrive within its window (issue #321); once per occurrence. */
     FIXED_COST_MISSING("fixed_cost_missing", true, true),
 
+    /** Repeating spending was found that may be a new fixed cost (docs/decisions/spending-messages.md); once per proposal, one message for several. */
+    FIXED_COST_FOUND("fixed_cost_found", true, true),
+
     /** The balance of a savings account is below what is assigned to its goals (issue #321); once per goal until it is back above. */
     GOAL_UNDER_WATER("goal_under_water", true, true),
 
     /** An open savings goal's target date passed and its balance does not meet the target (issue #458); once per goal and target date. */
     GOAL_PAST_DATE("goal_past_date", true, true),
+
+    /** Everyday spending of the last seven days against a usual week (docs/decisions/spending-messages.md); once per ISO week. */
+    WEEKLY_SPENDING("weekly_spending", true, true),
 
     /** How many rows wait in the inbox and how many proposals wait (issue #322); once per ISO week. */
     WEEKLY_DIGEST("weekly_digest", true, true);

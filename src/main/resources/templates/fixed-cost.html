@@ -48,7 +48,8 @@
       <h2 th:text="#{fixedcost.page.facts}"></h2>
       <dl class="fields">
         <dt th:text="#{fixedcost.page.amount}"></dt>
-        <dd><span class="amount" th:text="${row.amount}"></span> <span class="rhythm muted" th:text="#{${row.rhythmKey}}"></span></dd>
+        <dd><span class="amount" th:text="${row.amount}"></span> <span class="rhythm muted" th:text="#{${row.rhythmKey}}"></span>
+          <span class="muted per-year" th:if="${row.hasPerYear()}" th:text="#{fixedcosts.yearly(${row.perYear})}"></span></dd>
         <dt th:text="#{fixedcost.page.scope}"></dt>
         <dd th:text="#{${scopeKey}}"></dd>
         <th:block th:if="${row.hasCounterparty()}"><dt th:text="#{fixedcost.page.counterparty}"></dt><dd th:text="${row.counterparty}"></dd></th:block>

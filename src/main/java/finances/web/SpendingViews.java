@@ -4,6 +4,7 @@ import finances.categories.SpendingService;
 import finances.money.Freshness;
 import finances.money.Money;
 import finances.money.MonthlyReview;
+import finances.money.SpendingSignals;
 import finances.sync.MonthlyReviewService;
 import java.time.LocalDate;
 import java.time.YearMonth;
@@ -12,7 +13,9 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
+import java.util.OptionalLong;
 import java.util.function.Function;
+import java.util.stream.Collectors;
 
 /**
  * What Today says about the spending of the running month, and the pages below it: one category with its counterparties and payments, the
@@ -38,11 +41,17 @@ final class SpendingViews {
     /**
      * The card on Today: everyday spending, and {@code bills} apart from it with {@code all} as the two together; both null when there are no bills, and
      * then everyday spending is all spending. {@code usual} is null without earlier months; {@code others} is how many categories are not listed and
-     * {@code othersAmount} what they add up to; {@code noCategory} is null when every payment has a category.
+     * {@code othersAmount} what they add up to; {@code noCategory} is null when every payment has a category. {@code week} is what the seven days up to
+     * yesterday cost and {@code weekUsual} how that compares, null without a usual week and when that is not sure
+     * ({@code weekUnsure}: an account's data does not reach the end of yesterday).
      */
     record Card(String total, String bills, String all, MonthlyReviewViews.UsualView usual, String through, int averageMonths, List<MonthlyReviewViews.LineView> lines,
             MonthlyReviewViews.LineView noCategory, int others, String othersAmount, String href, String payeesHref, IncomeViews.Basis basis,
-            List<MonthlyReviewViews.GapView> gaps) {
+            List<MonthlyReviewViews.GapView> gaps, String week, MonthlyReviewViews.UsualView weekUsual, boolean weekUnsure) {
+
+        public boolean hasWeekUsual() {
+            return weekUsual != null;
+        }
 
         public boolean hasBills() {
             return bills != null;
@@ -71,16 +80,25 @@ final class SpendingViews {
             return null;
         }
         MonthlyReview.Spending spending = soFar.everyday();
-        MonthlyReview.Largest largest = MonthlyReview.largest(spending, TODAY_ROWS);
+        Map<Long, String> high = soFar.high().stream().collect(Collectors.toMap(SpendingSignals.High::categoryId, one -> Money.eur(one.aboveCents()).format()));
+        MonthlyReview.Largest largest = MonthlyReview.largest(spending, TODAY_ROWS, high.keySet());
         long scale = MonthlyReviewViews.scale(largest.lines(), spending.noCategory());
         return new Card(Money.eur(spending.totalCents()).format(), soFar.hasBills() ? Money.eur(soFar.bills().spentCents()).format() : null,
                 soFar.hasBills() ? Money.eur(soFar.spending().totalCents()).format() : null,
                 MonthlyReviewViews.usual(spending.totalDifferenceCents(), spending.totalAverageCents()),
                 MonthlyReviewViews.through(soFar.month(), today), spending.averageMonths(),
-                largest.lines().stream().map(line -> MonthlyReviewViews.line(line, List.of(), soFar.month(), scale)).toList(),
+                largest.lines().stream().map(line -> high.containsKey(line.categoryId()) ? MonthlyReviewViews.line(line, List.of(), soFar.month(), scale).asHigh(high.get(line.categoryId()))
+                        : MonthlyReviewViews.line(line, List.of(), soFar.month(), scale)).toList(),
                 spending.noCategory().spentCents() == 0 ? null : MonthlyReviewViews.line(spending.noCategory(), List.of(), soFar.month(), scale),
                 largest.otherCount(), Money.eur(largest.otherCents()).format(), "/monthly-review?month=" + soFar.month(), payeesHref(soFar.month()),
-                IncomeViews.basis(soFar.basis(), zone, today, stale), MonthlyReviewViews.gaps(soFar.gaps(), zone, true));
+                IncomeViews.basis(soFar.basis(), zone, today, stale), MonthlyReviewViews.gaps(soFar.gaps(), zone, true),
+                Money.eur(soFar.week().spentCents()).format(), week(soFar.week()), !soFar.week().sure() && soFar.week().level().isPresent());
+    }
+
+    /** How the week compares, with the level the weekly message uses: a difference up to a tenth of the usual week is "as usual". */
+    private static MonthlyReviewViews.UsualView week(SpendingSignals.Week week) {
+        return week.level().filter(level -> week.sure()).map(level -> MonthlyReviewViews.usual(level == SpendingSignals.Level.USUAL ? OptionalLong.of(0) : week.differenceCents(), week.usualCents()))
+                .orElse(null);
     }
 
     /** The bills in a figure: {@code spent} is null when none was paid in the month, and then {@code usual} is what they usually are. */

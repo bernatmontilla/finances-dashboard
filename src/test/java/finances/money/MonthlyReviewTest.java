@@ -355,6 +355,18 @@ class MonthlyReviewTest {
     }
 
     @Test
+    void aCategoryThatMustBeListedIsListedWhateverItsSizeAndLeavesTheOthers() {
+        MonthlyReview.Spending spending = MonthlyReview.spending(MONTH, Optional.of(MONTH), List.of(category(1, "Groceries", spent(500)), category(2, "Shopping", spent(400)),
+                category(3, "Eating out", spent(300)), category(4, "Transport", spent(200))), none());
+
+        MonthlyReview.Largest largest = MonthlyReview.largest(spending, 1, java.util.Set.of(3L));
+
+        assertThat(largest.lines()).extracting(MonthlyReview.Line::name).containsExactly("Groceries", "Eating out");
+        assertThat(largest.otherCount()).isEqualTo(2);
+        assertThat(largest.otherCents()).isEqualTo(600);
+    }
+
+    @Test
     void aSingleOtherCategoryIsNamed() {
         MonthlyReview.Spending spending = MonthlyReview.spending(MONTH, Optional.of(MONTH),
                 List.of(category(1, "Groceries", spent(500)), category(2, "Shopping", spent(400)), category(3, "Eating out", spent(300))), none());

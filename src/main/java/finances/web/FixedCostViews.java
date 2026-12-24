@@ -34,18 +34,23 @@ final class FixedCostViews {
      * One fixed cost. {@code status} is the lower-case status code (paid, still_to_come, not_this_month, paused, ended);
      * {@code expected} is this month's charge date and {@code nextDue} the first charge after this month (both null when none).
      * {@code paidOn} and {@code paidAmount} are the booking date and the amount of the transaction that marked it paid (both null
-     * unless a match did, and not when the owner ticked it). {@code flags} are the things to look at (issue #22), usually none.
+     * unless a match did, and not when the owner ticked it). {@code flags} are the things to look at (issue #22), usually none. {@code perYear} is what
+     * it adds up to in a year, null when it is charged once a year (the amount says it) and when it is paused or ended.
      */
     record Row(long id, String name, String amount, String rhythmKey, String firstDue, String counterparty, String account,
             String status, String expected, String nextDue, String endedOn, boolean overdue, String paidOn, String paidAmount,
-            List<FlagRow> flags, String category, String nextState, List<HistoryRow> history, boolean transfer) {
+            List<FlagRow> flags, String category, String nextState, List<HistoryRow> history, boolean transfer, String perYear) {
 
         /** A row that is not marked as a transfer (issue #662 adds the mark). */
         Row(long id, String name, String amount, String rhythmKey, String firstDue, String counterparty, String account,
                 String status, String expected, String nextDue, String endedOn, boolean overdue, String paidOn, String paidAmount,
                 List<FlagRow> flags, String category, String nextState, List<HistoryRow> history) {
             this(id, name, amount, rhythmKey, firstDue, counterparty, account, status, expected, nextDue, endedOn, overdue, paidOn,
-                    paidAmount, flags, category, nextState, history, false);
+                    paidAmount, flags, category, nextState, history, false, null);
+        }
+
+        public boolean hasPerYear() {
+            return perYear != null;
         }
 
         /** A row without next month's state (the overview, a paused or an ended one). */
@@ -314,7 +319,12 @@ final class FixedCostViews {
      * age (hard rule 9); {@code scopeKey} is the message key of its scope.
      */
     record ProposalRow(long id, String name, String amount, String rhythmKey, String scopeKey, int charges, String latestBooked,
-            String counterpartyIban, String proposedAccount, List<ChargeRow> chargeList) {
+            String counterpartyIban, String proposedAccount, List<ChargeRow> chargeList, String perYear) {
+
+        /** Not for one that is charged once a year: the amount says it. */
+        public boolean hasPerYear() {
+            return perYear != null;
+        }
 
         public boolean hasChargeList() {
             return !chargeList.isEmpty();
@@ -388,7 +398,8 @@ final class FixedCostViews {
         return new ProposalRow(proposal.id(), proposal.name(), proposal.amount().format(), "rhythm." + proposal.rhythm().code(),
                 "scope." + proposal.scope().code(), proposal.charges(), DateText.longDate(proposal.latestBooked()), proposal.counterpartyIban(),
                 proposedAccount,
-                charges.stream().map(c -> new ChargeRow(c.transactionId(), DateText.shortDate(c.bookingDate(), today), c.amount().format(), c.accountName())).toList());
+                charges.stream().map(c -> new ChargeRow(c.transactionId(), DateText.shortDate(c.bookingDate(), today), c.amount().format(), c.accountName())).toList(),
+                perYear(proposal.amount(), proposal.rhythm()));
     }
 
     static RejectionRow rejectionRow(finances.accounts.FixedCostRejection rejection) {
@@ -515,7 +526,13 @@ final class FixedCostViews {
                 flags.stream().map(FixedCostViews::flagRow).toList(),
                 cost.categoryId() == null ? null : categoryName.apply(cost.categoryId()),
                 next == null ? null : next.state().name().toLowerCase(Locale.ROOT),
-                history.stream().map(FixedCostViews::historyRow).toList(), transfers.contains(cost.id()));
+                history.stream().map(FixedCostViews::historyRow).toList(), transfers.contains(cost.id()),
+                month.status() == FixedCostMonth.Status.PAUSED || month.status() == FixedCostMonth.Status.ENDED ? null : perYear(cost.amount(), cost.rhythm()));
+    }
+
+    /** What an amount adds up to in a year, or null when it is charged once a year. */
+    private static String perYear(finances.money.Money amount, finances.money.Rhythm rhythm) {
+        return rhythm.perYear() == 1 ? null : finances.money.Money.eur(rhythm.yearlyCents(amount.cents())).format();
     }
 
     private static FlagRow flagRow(FixedCostFlag flag) {

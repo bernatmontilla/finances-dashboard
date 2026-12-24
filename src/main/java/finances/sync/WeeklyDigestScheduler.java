@@ -17,7 +17,7 @@ import org.springframework.context.event.EventListener;
 import org.springframework.stereotype.Component;
 
 /**
- * Runs {@link WeeklyDigestNotifier#check()} at the owner's chosen day and time (issue #322), on a thread of its own: its time is the owner's choice, so
+ * Runs {@link WeeklyDigestNotifier#check()} and {@link WeeklySpendingNotifier#check()} at the owner's chosen day and time (issue #322), on a thread of its own: its time is the owner's choice, so
  * it does not ride on the daily sync. At start-up it checks once, which makes up a week missed while the application was down (once, for the latest
  * week only); then it schedules itself at the next due moment, reading the day and time from the database each time. Every run schedules the next one,
  * whatever went wrong. A check that failed (the digest could not be sent, issue #464) is tried again within the same week, after 1, 2, 4, 8 and then
@@ -33,6 +33,7 @@ public class WeeklyDigestScheduler {
     private static final Duration RETRY = Duration.ofHours(1);
 
     private final WeeklyDigestNotifier notifier;
+    private final WeeklySpendingNotifier spending;
     private final NotificationService notifications;
     private final Clock clock;
     private final boolean enabled;
@@ -43,9 +44,10 @@ public class WeeklyDigestScheduler {
     private Duration queuedDelay;
 
     @Autowired
-    WeeklyDigestScheduler(WeeklyDigestNotifier notifier, NotificationService notifications, Clock clock,
+    WeeklyDigestScheduler(WeeklyDigestNotifier notifier, WeeklySpendingNotifier spending, NotificationService notifications, Clock clock,
             @Value("${finances.sync.enabled:true}") boolean enabled) {
         this.notifier = notifier;
+        this.spending = spending;
         this.notifications = notifications;
         this.clock = clock;
         this.enabled = enabled;
@@ -86,11 +88,11 @@ public class WeeklyDigestScheduler {
         }
     }
 
-    /** One check, then the next run is queued whatever happened: the next due moment, or sooner when the check failed. */
+    /** One check of each message, then the next run is queued whatever happened: the next due moment, or sooner when the check failed. */
     void runOnce() {
         boolean again = true;
         try {
-            again = notifier.check();
+            again = notifier.check() | spending.check(); // both, whatever the first one says
         } catch (RuntimeException e) {
             LOG.warn("The weekly digest check failed ({}).", e.getClass().getSimpleName());
         } finally {

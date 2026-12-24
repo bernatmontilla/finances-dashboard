@@ -52,6 +52,7 @@ class FixedCostGoalNotifierTest {
     static final class FakeFacts implements FixedCostGoalNotifier.Facts {
         List<FixedCostGoalNotifier.PriceChange> prices = List.of();
         List<FixedCostGoalNotifier.MissingCharge> missing = List.of();
+        List<FixedCostGoalNotifier.Found> found = List.of();
         List<FixedCostGoalNotifier.Goal> goals = List.of();
         List<FixedCostGoalNotifier.PastDateGoal> pastDates = List.of();
         boolean goalsFail;
@@ -67,6 +68,11 @@ class FixedCostGoalNotifierTest {
         public List<FixedCostGoalNotifier.MissingCharge> missingCharges() {
             reads++;
             return missing;
+        }
+
+        @Override
+        public List<FixedCostGoalNotifier.Found> found() {
+            return found;
         }
 
         @Override
@@ -224,6 +230,66 @@ class FixedCostGoalNotifierTest {
         assertThat(ntfy.requests()).as("an IBAN-shaped counterparty is left out, not the whole message").hasSize(before + 2);
         assertThat(ntfy.requests().subList(before, before + 2)).allSatisfy(request -> assertThat(request.body()).doesNotContain("NL10SHOP").doesNotContain("charge is from")
                 .contains("Example Gym was charged €1,234.56; you stored €10.00."));
+    }
+
+    // ----- repeating spending that may be a new fixed cost
+
+    private static FixedCostGoalNotifier.Found found(long id, String name) {
+        return new FixedCostGoalNotifier.Found(id, name, Money.eur(12_000));
+    }
+
+    @Test
+    void newProposalsAreOneMessageWithoutNameOrAmountAndAreToldOnce() {
+        facts.found = List.of(found(4, "Example Gym"), found(9, "Example Telecom"));
+
+        notifier.check();
+        nextDay();
+        notifier.check();
+
+        assertThat(ntfy.requests()).hasSize(1);
+        FakeNtfy.Request request = ntfy.requests().getFirst();
+        assertThat(title(request)).isEqualTo("New repeating spending was found, 2 times");
+        assertThat(request.body()).isEqualTo("It may be a subscription or another fixed cost. Say in the app whether it is one.");
+        assertThat(subjects()).containsExactly("fixed_cost_found:9");
+    }
+
+    @Test
+    void onlyAProposalNewerThanTheNewestToldIsANewEventAlsoWhenThatOneIsGone() {
+        facts.found = List.of(found(4, "Example Gym"), found(9, "Example Telecom"));
+        notifier.check();
+        facts.found = List.of(found(4, "Example Gym")); // the newest one was rejected
+        notifier.check();
+        assertThat(ntfy.requests()).hasSize(1);
+
+        facts.found = List.of(found(4, "Example Gym"), found(10, "Example Insurance"));
+        notifier.check();
+
+        assertThat(ntfy.requests()).extracting(FixedCostGoalNotifierTest::title).last().isEqualTo("New repeating spending was found");
+        assertThat(subjects()).containsExactly("fixed_cost_found:9", "fixed_cost_found:10");
+    }
+
+    @Test
+    void aFoundProposalThatCouldNotBeSentIsTriedAgain() {
+        facts.found = List.of(found(4, "Example Gym"));
+        build("http://127.0.0.1:1/closed");
+        notifier.check();
+        assertThat(sentRows()).isZero();
+        build(ntfy.url());
+
+        notifier.check();
+
+        assertThat(ntfy.requests()).hasSize(1);
+    }
+
+    @Test
+    void theFoundMessageAddsTheNewestNamesAndTheirCostAYearOnlyWhenTheOwnerAllowsIt() {
+        notifications.save(true, Map.of());
+        facts.found = List.of(found(4, "Example Gym"), found(5, "NL10SHOP0000000101"), found(6, null), found(9, "Example Telecom"));
+
+        notifier.check();
+
+        assertThat(ntfy.requests().getFirst().body())
+                .endsWith("whether it is one. Example Telecom: €120.00 a year. One is €120.00 a year. One is €120.00 a year.");
     }
 
     // ----- a fixed cost did not arrive

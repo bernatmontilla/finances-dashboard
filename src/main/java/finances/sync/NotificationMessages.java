@@ -1,8 +1,10 @@
 package finances.sync;
 
 import finances.money.Money;
+import finances.money.SpendingSignals;
 import java.text.MessageFormat;
 import java.time.LocalDate;
+import java.time.YearMonth;
 import java.util.List;
 import java.util.Locale;
 import java.util.ResourceBundle;
@@ -93,6 +95,20 @@ public final class NotificationMessages {
     }
 
     /**
+     * The message of {@link NotificationKind#SPENDING_HIGH} (docs/decisions/spending-messages.md): the title names the category as the owner typed it.
+     * What was spent and what usually is by this day are added only with the switch on and only when no part of it is {@code stale} (hard rule 9). It
+     * links to the category's page of the month, which shows the payments.
+     */
+    public static NotificationMessage spendingHigh(long categoryId, String categoryLabel, YearMonth month, Money spent, Money usual, boolean include, boolean stale) {
+        String body = text("notification.spendingHigh.text");
+        if (include && !stale) {
+            body = body + " " + format("notification.spendingHigh.figures", spent.format(), usual.format());
+        }
+        return message(NotificationKind.SPENDING_HIGH, format("notification.spendingHigh.title", categoryLabel), withStaleNote(body, stale), 3,
+                "/spending?month=" + month + "&category=" + categoryId);
+    }
+
+    /**
      * The message of {@link NotificationKind#FREE_TO_SPEND_LOW} (issue #320): the title says whether the figure is below zero or below the
      * owner's threshold. The figure is added only with the switch on and only when no part of it is {@code stale} (issue #463, hard rule 9),
      * and the threshold's amount never.
@@ -163,6 +179,25 @@ public final class NotificationMessages {
         return message(NotificationKind.FIXED_COST_MISSING, text("notification.fixedCostMissing.title"), body, 4, "/fixed-costs");
     }
 
+    /** The most found payments a message names. */
+    private static final int MOST_FOUND_NAMED = 3;
+
+    /**
+     * The message of {@link NotificationKind#FIXED_COST_FOUND} (docs/decisions/spending-messages.md): the title says how many were found. With the switch
+     * on it says what each of the newest ones adds up to in a year, with its name when there is one; a name shaped like an IBAN is left out, as in {@link #named}.
+     */
+    static NotificationMessage fixedCostFound(List<FixedCostGoalNotifier.Found> found, boolean include) {
+        String body = text("notification.fixedCostFound.text");
+        if (include) {
+            for (FixedCostGoalNotifier.Found one : found.subList(0, Math.min(MOST_FOUND_NAMED, found.size()))) {
+                boolean unnamed = one.name() == null || one.name().isBlank() || NotificationService.looksLikeIban(one.name());
+                body = body + " " + (unnamed ? format("notification.fixedCostFound.perYearOnly", one.perYear().format())
+                        : format("notification.fixedCostFound.perYear", one.name().strip(), one.perYear().format()));
+            }
+        }
+        return message(NotificationKind.FIXED_COST_FOUND, format("notification.fixedCostFound.title", found.size()), body, 3, "/fixed-costs/proposals");
+    }
+
     /**
      * The message of {@link NotificationKind#GOAL_UNDER_WATER} (issue #321, #459): the title names the savings goal as the owner typed it. The
      * shortfall of the account and the account's name are added only with the switch on.
@@ -225,6 +260,27 @@ public final class NotificationMessages {
         String body = parts.isEmpty() ? text("notification.weeklyDigest.nothing")
                 : format(parts.size() == 1 && toSort > 0 ? "notification.weeklyDigest.textToSortOnly" : "notification.weeklyDigest.text", String.join(", ", parts));
         return message(NotificationKind.WEEKLY_DIGEST, text("notification.weeklyDigest.title"), body, 3, "/review");
+    }
+
+    /**
+     * The message of {@link NotificationKind#WEEKLY_SPENDING} (docs/decisions/spending-messages.md): how the seven days up to {@code to} compare with a
+     * usual week, and the owner's label of the category furthest above its usual ({@code category}, null when none is). With the switch on it adds the
+     * amounts and the counterparty that did most of it ({@code payee}, null when none did). When the week is not complete ({@code stale}) no amount leaves (hard rule 9), and "less"
+     * or "as usual" is not said either: what is missing can only add spending, so only "more" is sure.
+     */
+    public static NotificationMessage weeklySpending(SpendingSignals.Level level, LocalDate to, Money spent, Money usual, String category, Money above,
+            String payee, boolean include, boolean stale) {
+        boolean unsure = stale && level != SpendingSignals.Level.MORE;
+        String body = format("notification.weeklySpending." + (unsure ? "unsure" : level.name().toLowerCase(Locale.ROOT)), to.toString());
+        boolean amounts = include && !stale;
+        if (amounts) {
+            body = body + " " + format("notification.weeklySpending.figures", spent.format(), usual.format());
+        }
+        if (category != null) {
+            body = body + " " + (amounts ? format("notification.weeklySpending.aboveBy", category, above.format()) + named("notification.weeklySpending.payee", payee)
+                    : format("notification.weeklySpending.above", category));
+        }
+        return message(NotificationKind.WEEKLY_SPENDING, text("notification.weeklySpending.title"), withStaleNote(body, stale), 3, "/");
     }
 
     /** Every builder ends here: the title and the text are cut to their limits, never refused. */

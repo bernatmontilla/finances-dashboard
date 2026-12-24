@@ -31,6 +31,8 @@ class WeeklyDigestSchedulerTest {
     NotificationService notifications;
     BankHarness.MovableClock clock = new BankHarness.MovableClock(Instant.parse("2026-11-29T18:00:00Z"));
     AtomicInteger checks = new AtomicInteger();
+    AtomicInteger spendingChecks = new AtomicInteger();
+    boolean spendingFails;
     boolean checkThrows;
     boolean checkFails;
     WeeklyDigestScheduler scheduler;
@@ -55,7 +57,17 @@ class WeeklyDigestSchedulerTest {
                 return checkFails;
             }
         };
-        scheduler = new WeeklyDigestScheduler(notifier, notifications, clock, true);
+        scheduler = new WeeklyDigestScheduler(notifier, spending(), notifications, clock, true);
+    }
+
+    private WeeklySpendingNotifier spending() {
+        return new WeeklySpendingNotifier(notifications, to -> null, clock) {
+            @Override
+            public boolean check() {
+                spendingChecks.incrementAndGet();
+                return spendingFails;
+            }
+        };
     }
 
     @AfterEach
@@ -80,7 +92,7 @@ class WeeklyDigestSchedulerTest {
                 checks.incrementAndGet();
                 return false;
             }
-        }, notifications, clock, false);
+        }, spending(), notifications, clock, false);
 
         off.start();
         off.reschedule();
@@ -88,6 +100,18 @@ class WeeklyDigestSchedulerTest {
 
         assertThat(checks.get()).isZero();
         assertThat(off.queuedRuns()).isZero();
+    }
+
+    @Test
+    void theSpendingMessageIsCheckedInTheSameRunAndIsTriedAgainWhenOnlyItFailed() throws Exception {
+        spendingFails = true;
+
+        scheduler.start();
+        waitFor(() -> scheduler.queuedRuns() == 1);
+
+        assertThat(checks.get()).isEqualTo(1);
+        assertThat(spendingChecks.get()).isEqualTo(1);
+        assertThat(scheduler.queuedDelay()).isEqualTo(Duration.ofHours(1));
     }
 
     @Test

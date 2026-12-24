@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<html lang="en" th:with="themeValue=${@theme.value()}" th:data-theme="${themeValue}">
+<head th:replace="~{fragments :: pageHead(~{::head/title})}">
+  <title th:text="${view != null} ? #{spending.titleOf(${view.payee.name})} : #{spending.top.title}"></title>
+</head>
+<body>
+  <nav th:replace="~{fragments :: nav('monthlyReview')}"></nav>
+  <main id="content">
+    <th:block th:if="${view == null}">
+      <h1 th:text="#{spending.top.title}"></h1>
+      <p th:replace="~{fragments :: error}"></p>
+      <p><a th:href="@{/monthly-review}" th:text="#{spending.back}"></a></p>
+    </th:block>
+
+    <th:block th:if="${view != null}">
+      <p><a class="back-link" th:href="${view.back}" th:text="#{spending.payee.back(${view.nav.monthText})}"></a></p>
+      <h1 th:text="${view.payee.name}"></h1>
+      <p class="month-nav actions">
+        <a th:href="${view.previous}" rel="prev" th:text="#{monthlyReview.previous(${view.nav.previousText})}"></a>
+        <strong th:text="${view.soFar} ? #{monthlyReview.monthSoFar(${view.nav.monthText})} : ${view.nav.monthText}"></strong>
+        <a th:if="${view.hasNext()}" th:href="${view.next}" rel="next" th:text="#{monthlyReview.next(${view.nav.nextText})}"></a>
+      </p>
+
+      <section id="summary" class="card review-figure">
+        <h2 class="visually-hidden" th:text="#{monthlyReview.summary}"></h2>
+        <strong class="review-number amount" th:text="#{monthlyReview.spending.spent(${view.payee.spent})}"></strong>
+        <span th:if="${view.payee.bill}" class="pending" th:text="#{spending.bill}"></span>
+        <th:block th:replace="~{fragments :: usual(${view.payee.usual}, ${view.through}, ${view.averageMonths})}"></th:block>
+        <p id="often" class="often" th:if="${view.payee.often.hasEach() or view.payee.often.hasUsual()}"><th:block th:replace="~{fragments :: often(${view.payee.often}, ${view.through})}"></th:block></p>
+        <th:block th:if="${view.basis != null}"><div th:replace="~{fragments :: budgetBasis(${view.basis})}"></div></th:block>
+      </section>
+
+      <th:block th:replace="~{fragments :: incomplete(${view.gaps})}"></th:block>
+
+      <th:block th:if="${view.chart != null}"><section id="months" class="card" th:insert="~{fragments :: spentMonths(${view.chart})}"></section></th:block>
+
+      <section id="payments" class="card">
+        <h2 th:text="#{spending.payee.payments}"></h2>
+        <p th:if="${view.payee.payments.empty}" th:text="#{spending.none}"></p>
+        <ul class="list payee-payments" th:unless="${view.payee.payments.empty}">
+          <li th:each="row : ${view.payee.payments}">
+            <a th:href="@{/transactions/{id}(id=${row.id})}">
+              <span th:text="${row.date}"></span>
+              <span class="payee-text" th:text="${row.category.isEmpty()} ? #{monthlyReview.noCategory} : ${row.category}"></span>
+              <span class="payee-text muted" th:if="${row.hasDescription()}" th:text="${row.description}"></span>
+            </a>
+            <span class="amount" th:text="${row.amount}"></span>
+          </li>
+        </ul>
+      </section>
+    </th:block>
+  </main>
+  <footer th:replace="~{fragments :: footer}"></footer>
+</body>
+</html>

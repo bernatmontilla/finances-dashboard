@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html lang="en" th:with="themeValue=${@theme.value()}" th:data-theme="${themeValue}">
+<head th:replace="~{fragments :: pageHead(~{::head/title})}">
+  <title th:text="#{spending.top.title}"></title>
+</head>
+<body>
+  <nav th:replace="~{fragments :: nav('monthlyReview')}"></nav>
+  <main id="content">
+    <th:block th:if="${view == null}">
+      <h1 th:text="#{spending.top.title}"></h1>
+      <p th:replace="~{fragments :: error}"></p>
+      <p><a th:href="@{/monthly-review}" th:text="#{spending.back}"></a></p>
+    </th:block>
+
+    <th:block th:if="${view != null}">
+      <p><a class="back-link" th:href="@{/monthly-review(month=${view.nav.month})}" th:text="#{spending.backTo(${view.nav.monthText})}"></a></p>
+      <h1 th:text="#{spending.top.title}"></h1>
+      <p class="month-nav actions">
+        <a th:href="@{/spending/payees(month=${view.nav.previous})}" rel="prev" th:text="#{monthlyReview.previous(${view.nav.previousText})}"></a>
+        <strong th:text="${view.soFar} ? #{monthlyReview.monthSoFar(${view.nav.monthText})} : ${view.nav.monthText}"></strong>
+        <a th:if="${view.nav.hasNext()}" th:href="@{/spending/payees(month=${view.nav.next})}" rel="next" th:text="#{monthlyReview.next(${view.nav.nextText})}"></a>
+      </p>
+
+      <section id="summary" class="card review-figure">
+        <h2 th:text="${view.hasBills()} ? #{spending.top.everyday} : #{monthlyReview.spending.total}"></h2>
+        <strong class="review-number amount" th:text="${view.total}"></strong>
+        <th:block th:replace="~{fragments :: usual(${view.usual}, ${view.through}, ${view.averageMonths})}"></th:block>
+        <p th:if="${view.hasBills()}" class="muted usual-what" th:text="#{spending.top.bills(${view.bills})}"></p>
+        <th:block th:if="${view.basis != null}"><div th:replace="~{fragments :: budgetBasis(${view.basis})}"></div></th:block>
+      </section>
+
+      <th:block th:replace="~{fragments :: incomplete(${view.gaps})}"></th:block>
+
+      <section id="payees" class="card">
+        <h2 th:text="#{spending.top.heading}"></h2>
+        <p th:if="${view.payees.empty}" th:text="#{monthlyReview.spending.none}"></p>
+        <ul class="list rows review-bars spent-rows" th:unless="${view.payees.empty}">
+          <li th:each="payee : ${view.payees}"><th:block th:replace="~{fragments :: payeeRow(${payee})}"></th:block></li>
+        </ul>
+        <details class="details" th:unless="${view.others.empty}">
+          <summary th:text="#{spending.top.others(${view.others.size()})}"></summary>
+          <ul class="list rows review-bars spent-rows">
+            <li th:each="payee : ${view.others}"><th:block th:replace="~{fragments :: payeeRow(${payee})}"></th:block></li>
+          </ul>
+        </details>
+      </section>
+    </th:block>
+  </main>
+  <footer th:replace="~{fragments :: footer}"></footer>
+</body>
+</html>

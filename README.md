@@ -151,9 +151,11 @@ backup and in the CSV export (`advances.csv`, `advance_settlements.csv`, and the
 
 ### Monthly review
 
-*Today* opens with what you spent this month on your private accounts, per category, against your usual: the average of the twelve months
-before (or as many as there are), each counted up to the same day of the month. Tap a category for its shops, largest first, and a shop for
-its payments.
+*Today* opens with your everyday spending this month on your private accounts, per category, against your usual: the average of the twelve
+months before (or as many as there are), each counted up to the same day of the month. Bills (the payments of your fixed costs, and the ones
+you closed a reservation against) are a line of their own, because they do not change with a habit. Tap a category for its shops, largest
+first, and a shop for its payments. A category and a shop each have a chart of the last months with your usual month marked, and *Where you
+spend most* lists the shops of all categories with how often you paid there and how much each time.
 
 The *Monthly review* page (`/monthly-review`) shows one month of your private accounts: the running one so far, or any earlier one with the
 links above it. It opens with the spending per category against the usual and with what changed most, naming the shops behind each change.

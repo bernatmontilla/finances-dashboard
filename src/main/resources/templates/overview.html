@@ -14,11 +14,17 @@
     <section th:if="${spent != null}" class="card spent-card" id="spent-card" aria-labelledby="spent-title">
       <div class="spent-total">
         <div class="card-head">
-          <h2 id="spent-title" th:text="#{today.spent}"></h2>
-          <a th:href="${spent.href}" th:text="#{today.spent.all}"></a>
+          <h2 id="spent-title" th:text="${spent.hasBills()} ? #{today.spent.everyday} : #{today.spent}"></h2>
+          <a th:unless="${spent.hasBills()}" th:href="${spent.href}" th:text="#{today.spent.all}"></a>
         </div>
         <p class="spent-number amount" th:text="${spent.total}"></p>
         <th:block th:replace="~{fragments :: usual(${spent.usual}, ${spent.through}, ${spent.averageMonths})}"></th:block>
+        <!-- Bills are apart (docs/decisions/everyday-spending.md): they do not change with a habit, so they do not hide what does. -->
+        <ul th:if="${spent.hasBills()}" class="spent-bills">
+          <li><a th:href="@{/fixed-costs}" th:text="#{today.spent.bills}"></a> <span class="amount" th:text="${spent.bills}"></span></li>
+          <li><a th:href="${spent.href}" th:text="#{today.spent.together}"></a> <span class="amount" th:text="${spent.all}"></span></li>
+        </ul>
+        <p class="spent-payees"><a th:href="${spent.payeesHref}" th:text="#{spending.top.link}"></a></p>
         <th:block th:if="${spent.basis != null}"><div th:replace="~{fragments :: budgetBasis(${spent.basis})}"></div></th:block>
         <th:block th:replace="~{fragments :: incomplete(${spent.gaps})}"></th:block>
       </div>

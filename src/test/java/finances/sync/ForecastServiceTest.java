@@ -75,7 +75,8 @@ class ForecastServiceTest {
 
     private ForecastService forecastWith(String threshold) {
         SpendingService spending = new SpendingService(h.jdbc, income);
-        MonthlyReviewService reviews = new MonthlyReviewService(income, spending, budgets, h.transactions, h.accounts, h.categories);
+        MonthlyReviewService reviews = new MonthlyReviewService(income, spending, budgets, h.transactions, h.accounts, h.categories,
+                new Bills(h.fixedCosts, reservations));
         return new ForecastService(headlines, h.accounts, h.fixedCosts, income, reservations, budgets, spending, reviews, h.jdbc, threshold);
     }
 

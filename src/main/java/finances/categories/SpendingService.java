@@ -12,8 +12,10 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
 import java.util.function.Consumer;
+import java.util.function.Predicate;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Service;
 
@@ -92,10 +94,40 @@ public class SpendingService {
             return new Spending(negated(sums), leftOut);
         }
 
+        /** The same up to a day of the month in every month before {@code last}, as {@link SpendingService#payments} counts them. */
+        public Payments through(YearMonth last, int throughDay) {
+            return new Payments(counted.stream().filter(payment -> counts(payment.booked(), last, throughDay)).toList(), leftOut);
+        }
+
+        /** Only the payments of these transactions. */
+        public Payments only(Set<Long> transactionIds) {
+            return new Payments(counted.stream().filter(payment -> transactionIds.contains(payment.transactionId())).toList(), List.of());
+        }
+
+        /** Without the payments of these transactions; a split one is left out with all its parts. */
+        public Payments without(Set<Long> transactionIds) {
+            return new Payments(counted.stream().filter(payment -> !transactionIds.contains(payment.transactionId())).toList(), leftOut);
+        }
+
         /** The payments of one category ({@code null}: no category) per counterparty; names that differ only in case or spaces are one. */
         public List<Payee> payees(Long categoryId) {
+            return payees(payment -> Objects.equals(payment.categoryId(), categoryId));
+        }
+
+        /** The payments of every category per counterparty. */
+        public List<Payee> payees() {
+            return payees(payment -> true);
+        }
+
+        /** The payments of one counterparty in every category; empty when there are none. */
+        public Optional<Payee> payee(String counterparty) {
+            String wanted = RuleMatcher.fold(counterparty);
+            return payees(payment -> RuleMatcher.fold(payment.counterparty()).equals(wanted)).stream().findFirst();
+        }
+
+        private List<Payee> payees(Predicate<Payment> which) {
             Map<String, List<Payment>> groups = new LinkedHashMap<>();
-            counted.stream().filter(payment -> Objects.equals(payment.categoryId(), categoryId))
+            counted.stream().filter(which)
                     .sorted(Comparator.comparing(Payment::booked).thenComparingLong(Payment::transactionId).reversed())
                     .forEach(payment -> groups.computeIfAbsent(RuleMatcher.fold(payment.counterparty()), key -> new ArrayList<>()).add(payment));
             return groups.values().stream().map(payments -> new Payee(payments.getFirst().counterparty() == null ? ""

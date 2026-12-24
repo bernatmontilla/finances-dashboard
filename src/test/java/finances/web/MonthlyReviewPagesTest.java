@@ -738,4 +738,46 @@ class MonthlyReviewPagesTest {
         assertThat(log.list).extracting(ILoggingEvent::getFormattedMessage).noneMatch(line -> line.contains("40.00") || line.contains("Corner Grocery"));
         assertThat(jdbc.sql(counts).query(String.class).single()).isEqualTo(before);
     }
+
+    // ----- month by month, and counterparties over all categories (docs/decisions/everyday-spending.md)
+
+    @Test
+    void aCategoryAndACounterpartyShowTheirMonthsWithTheUsual() throws Exception {
+        YearMonth last = lastFullMonth();
+        book(last.minusMonths(2).atDay(8), -3000, "Example Gym", null, "Eating out");
+        book(last.atDay(8), -1500, "Example Gym", null, "Eating out");
+        book(last.atDay(9), -2500, "Example Gym", null, "Shopping");
+
+        String category = get("/spending?month=" + last + "&category=" + category("Eating out")).body();
+        assertThat(category).contains(">Month by month</h2>").contains("The line is your usual month: €15.00.")
+                .contains("Highest: " + DateText.monthAndYear(last.minusMonths(2)) + ", €30.00.").contains("No data").doesNotContain("is not over yet")
+                .contains("href=\"/spending?month=" + last.minusMonths(2) + "&amp;category=" + category("Eating out") + "\"");
+        String href = "/spending/payee?month=" + last + "&amp;of=";
+        assertThat(category).contains(href).contains("Example Gym, month by month");
+
+        long of = jdbc.sql("select max(id) from transactions").query(Long.class).single();
+        String payee = get("/spending/payee?month=" + last + "&of=" + of).body();
+        assertThat(payee).contains("<h1>Example Gym</h1>").contains("Spent €40.00").contains("Paid here 2 times, €20.00 each on average.")
+                .contains("Usually less than once a month, €30.00 each.").contains("The line is your usual month: €15.00.").contains("Eating out").contains("Shopping")
+                .contains("href=\"/spending/payee?month=" + last.minusMonths(1) + "&amp;of=" + of + "\"").satisfies(PageAssertions.ONLY_THE_APP_SCRIPT);
+        assertThat(get("/spending/payee?month=" + last.minusMonths(1) + "&of=" + of).body()).as("a month without a payment keeps its name and its months")
+                .contains("<h1>Example Gym</h1>").contains("Nothing was spent here in this month.").contains(">Month by month</h2>");
+        assertThat(get("/spending/payees?month=" + last).body()).contains(">Example Gym</a>").contains("2 times, €20.00 each on average")
+                .satisfies(PageAssertions.ONLY_THE_APP_SCRIPT);
+    }
+
+    @Test
+    void aCounterpartyPageRefusesWhatItCannotShow() throws Exception {
+        history();
+        long business = accounts.addManual("Example Bank business", Scope.BUSINESS, Kind.CURRENT, "").id();
+        transactions.deliver(business, Source.CSV, List.of(new DeliveredTransaction(lastFullMonth().atDay(3), null, -9900, "EUR", "Example Telecom", null, "Fictional",
+                TransactionStatus.BOOKED, "business-1", "raw business-1")));
+        long ofBusiness = jdbc.sql("select id from transactions where reference = 'business-1'").query(Long.class).single();
+
+        for (String unknown : new String[] {"999999", "abc", "", String.valueOf(ofBusiness)}) {
+            assertThat(get("/spending/payee?of=" + unknown).statusCode()).as(unknown).isEqualTo(404);
+        }
+        assertThat(get("/spending/payees?month=2026-13").statusCode()).isEqualTo(400);
+        assertThat(get("/spending/payees?month=" + lastFullMonth().plusMonths(2)).body()).contains("This month has not started yet.");
+    }
 }

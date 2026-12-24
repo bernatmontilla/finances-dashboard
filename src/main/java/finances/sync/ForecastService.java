@@ -65,6 +65,7 @@ public class ForecastService {
     private final FixedCostService fixedCosts;
     private final IncomeService income;
     private final ReservationService reservations;
+    private final Bills bills;
     private final BudgetService budgets;
     private final SpendingService spending;
     private final MonthlyReviewService reviews;
@@ -79,6 +80,7 @@ public class ForecastService {
         this.fixedCosts = fixedCosts;
         this.income = income;
         this.reservations = reservations;
+        this.bills = new Bills(fixedCosts, reservations);
         this.budgets = budgets;
         this.spending = spending;
         this.reviews = reviews;
@@ -405,9 +407,7 @@ public class ForecastService {
         }
         // A payment that was matched, and one that only arrived in the window of a charge without a match (issue #504), is the fixed cost's.
         // So is the bill a reservation was closed against the reservation's: its next round, if any, is an event as well.
-        Set<Long> eventPayments = new HashSet<>(fixedCosts.matchedTransactions());
-        eventPayments.addAll(reservations.linkedPayments());
-        eventPayments.addAll(fixedCosts.arrivedPayments(thisMonth.minusMonths(months), thisMonth));
+        Set<Long> eventPayments = bills.between(thisMonth.minusMonths(months), thisMonth);
         SpendingService.Spending spent = spending.spending(thisMonth.minusMonths(months), thisMonth, eventPayments, countedIds);
         // The key null is spending without a category; its label is empty, which no category name is (the page says "No category").
         Map<Long, String> labels = new HashMap<>();

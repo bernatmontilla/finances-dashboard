@@ -1205,7 +1205,7 @@
             <time th:datetime="${row.date}" th:title="${row.longDate}" th:text="${row.shortDate}"></time>
           </td>
           <td role="cell" class="col-who">
-            <a class="who-link" th:href="${row.href()}" th:title="${row.hasCounterparty()} ? ${row.counterparty}">
+            <a class="who-link" th:id="${'row-' + row.id}" th:href="${row.href()}" th:title="${row.hasCounterparty()} ? ${row.counterparty}">
               <strong th:if="${row.hasCounterparty()}" th:text="${row.counterparty}"></strong>
               <strong th:unless="${row.hasCounterparty()}" class="muted" th:text="#{transactions.noCounterparty}"></strong>
             </a>
@@ -1240,12 +1240,14 @@
                   <span th:if="${row.category.splitReview}" class="pending" th:text="#{transactions.split.check}"></span>
                 </th:block>
                 <th:block th:unless="${row.category.bySplit()}">
-                  <a th:if="${row.category.hasCategory()}" class="tag cat-name" th:href="@{/transactions(category=${row.category.categoryId})}">
+                  <a th:if="${row.category.hasCategory()}" class="tag cat-name" th:href="${row.categoryHref()}" th:title="#{transactions.category.change}"
+                     th:attr="data-category=${row.category.categoryId},data-scope=${accountScopes != null ? accountScopes[row.accountId] : null}">
                     <span class="dot" th:classappend="${row.category.colourClass()}" aria-hidden="true"></span>
                     <span th:text="${row.category.name}"></span>
                   </a>
-                  <span th:unless="${row.category.hasCategory()}" class="tag warn" th:text="#{transactions.noCategory.tag}"></span>
-                  <span th:if="${row.category.hasCategory()}" class="muted" th:text="#{${row.category.howKey()}}"></span>
+                  <a th:unless="${row.category.hasCategory()}" class="tag warn" th:href="${row.categoryHref()}" th:title="#{transactions.category.change}" data-category=""
+                     th:attr="data-scope=${accountScopes != null ? accountScopes[row.accountId] : null}" th:text="#{transactions.noCategory.tag}"></a>
+                  <span th:if="${row.category.hasCategory()}" class="muted how" th:text="#{${row.category.howKey()}}"></span>
                   <span th:if="${row.category.hasCategory() and row.category.archived}" class="pending" th:text="#{categories.archived}"></span>
                 </th:block>
               </th:block>

@@ -103,6 +103,11 @@ final class PrivateExpensesViews {
 
     /** The one line of the transactions page: how old the stored list is, and whether it is stale. */
     record Line(AgeView age, AccountViews.StaleView stale, boolean sourceChanged) {
+
+        /** Out of date, or the source changed: the line stands above the list; otherwise it is only an age and stands under it. */
+        public boolean needsALook() {
+            return stale != null || sourceChanged;
+        }
     }
 
     /** Only the outcomes of the three buttons become a message: whatever else is in the address is ignored. */

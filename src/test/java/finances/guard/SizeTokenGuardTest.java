@@ -42,7 +42,9 @@ class SizeTokenGuardTest {
             ".skip-link:not(:focus)", "the skip link is a 1 px box until it has focus; with focus it is var(--tap) high",
             ".advances-table td a", "a link in a dense table row from the tablet width up: the row padding spaces the targets (WCAG 2.5.8 spacing); the hand walk of #839 looks at it",
             ".table.transactions-table th.sortable a", "a sort link in a table header from the tablet width up, same as the line above",
-            ".table.transactions-table td a:not(.tag)", "a link in a table row from the tablet width up, same as the line above");
+            ".table.transactions-table td a:not(.tag)", "a link in a table row from the tablet width up, same as the line above",
+            ".table.transactions-table td a.tag", "a category in a table row from the tablet width up, same as the line above (30 px high, WCAG 2.2 AA asks 24)",
+            ".table.transactions-table td.col-who a.who-link", "on a phone the link covers its whole row (its ::after), which is higher than any control");
 
     /** The controls that may have a {@code min-width} or {@code min-height} literal, with why: a width wider than a tap target, never a size below it. */
     static final Map<String, String> WIDE_LITERAL = Map.of(

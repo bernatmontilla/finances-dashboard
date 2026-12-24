@@ -472,6 +472,27 @@ final class CategoryViews {
         return categories.stream().map(c -> new Pill(c.id(), c.name(), CategoryColour.cssClass(c.id()))).toList();
     }
 
+    /** A category in the dialog of the transactions list: {@code scope} is the only scope it fits, null for both; the script hides what a row cannot have. */
+    record PickPill(long id, String name, String colour, String scope) {
+    }
+
+    /** The dialog of the transactions list: the active categories in the order of their names, the value of "no category", and the list to go back to. */
+    record PickView(List<PickPill> pills, String none, String back) {
+    }
+
+    static PickView pick(List<Category> categories, String none, String back) {
+        return new PickView(categories.stream().filter(c -> !c.archived())
+                .map(c -> new PickPill(c.id(), c.name(), CategoryColour.cssClass(c.id()), c.scope() == null ? null : c.scope().code())).toList(), none, back);
+    }
+
+    /** The transaction whose category was just changed from the list; {@code category} is null for "no category". */
+    record ChangedView(String who, String category, String ruleHref) {
+
+        public boolean hasCategory() {
+            return category != null;
+        }
+    }
+
     /** The group offered above the card: rows that look like transfers between own accounts, or several rows of one counterparty. */
     record QueueGroupView(boolean transfers, long count, String name, String href) {
     }

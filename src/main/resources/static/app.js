@@ -344,6 +344,61 @@
       current.focus({ preventScroll: true });
     }
   }
+  // The category of a row of the transactions list opens one dialog for the whole page: it is given the row's name, amount and address, the current category is
+  // marked, and the categories that do not fit the scope of its account are hidden. The form posts and the page comes back at the same row. Without the script (or
+  // without <dialog>) the category is a link to the page of the transaction, where it is changed the same way.
+  function pickCategory(dialog) {
+    if (typeof dialog.showModal !== "function") {
+      return;
+    }
+    var form = dialog.querySelector("form[method=post]");
+
+    function part(name) {
+      return dialog.querySelector("[data-pick=" + name + "]");
+    }
+
+    function open(chip) {
+      var row = chip.closest("tr");
+      var category = chip.getAttribute("data-category");
+      var scope = chip.getAttribute("data-scope");
+      form.action = new URL(chip.href).pathname + "/category";
+      part("who").textContent = row.querySelector(".who-link").textContent.trim();
+      part("amount").textContent = row.querySelector(".col-amount").textContent.trim();
+      part("open").href = row.querySelector(".who-link").href;
+      part("all").hidden = !category;
+      part("all").href = "/transactions?category=" + category;
+      Array.prototype.forEach.call(form.querySelectorAll("button.pill"), function (pill) {
+        var only = pill.getAttribute("data-scope");
+        pill.hidden = Boolean(only && scope && only !== scope);
+        if (category && pill.value === category) {
+          pill.setAttribute("aria-current", "true");
+        } else {
+          pill.removeAttribute("aria-current");
+        }
+      });
+      dialog.showModal();
+    }
+
+    Array.prototype.forEach.call(document.querySelectorAll(".transactions-table a.tag[data-category]"), function (chip) {
+      chip.setAttribute("aria-haspopup", "dialog");
+      chip.addEventListener("click", function (event) {
+        // A new tab or window (a modifier key) stays what the browser makes of it.
+        if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) {
+          return;
+        }
+        event.preventDefault();
+        open(chip);
+      });
+    });
+    // A tap beside the dialog closes it, as Escape and its own button do.
+    dialog.addEventListener("click", function (event) {
+      if (event.target === dialog) {
+        dialog.close();
+      }
+    });
+  }
+
+  Array.prototype.forEach.call(document.querySelectorAll("dialog.pick-category"), pickCategory);
   movedSection();
   Array.prototype.forEach.call(document.querySelectorAll(".tabs"), tabs);
   Array.prototype.forEach.call(document.querySelectorAll("form.filter-form:not([data-submit=button])"), filterForm);

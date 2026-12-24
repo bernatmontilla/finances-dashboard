@@ -52,6 +52,11 @@ final class TransactionViews {
                     : UriComponentsBuilder.fromPath("/transactions/" + id).queryParam("back", back).build().encode().toUriString();
         }
 
+        /** Where the category of the row leads: to the place where it is changed. The list opens its own dialog instead when the script runs. */
+        public String categoryHref() {
+            return href() + "#category";
+        }
+
         /** The transaction is a transfer between own accounts (issue #96): it shows that instead of a category. */
         public boolean hasTransfer() {
             return transfer != null;

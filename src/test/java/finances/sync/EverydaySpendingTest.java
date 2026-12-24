@@ -15,15 +15,18 @@ import finances.accounts.TransactionStatus;
 import finances.categories.BudgetService;
 import finances.categories.SpendingService;
 import finances.categories.SplitParts;
+import finances.money.Freshness;
 import finances.money.Money;
 import finances.money.MonthlyReview;
 import finances.money.Rhythm;
+import finances.money.SpendingSignals;
 import java.nio.file.Path;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.YearMonth;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.OptionalLong;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -274,5 +277,100 @@ class EverydaySpendingTest {
         assertThat(found.payee().line().spentCents()).isEqualTo(95_001);
         assertThat(found.payee().bill()).isFalse();
         assertThat(found.bills().spentCents()).isEqualTo(95_000);
+    }
+
+    // ----- the last seven days, and a category that runs high (docs/decisions/spending-messages.md)
+
+    @Test
+    void theWeekIsEverydaySpendingUpToYesterdayAgainstTheWeeksBeforeAndNamesTheShopThatWasPaidByCard() {
+        for (int back = 1; back <= 4; back++) {
+            pay(LocalDate.of(2027, 3, 9).minusWeeks(back).toString(), 5_000, "Corner Grocery", "Groceries");
+        }
+        pay("2027-02-03", 1, "Corner Grocery", "Groceries"); // the first day of the fourth week back: that week is whole
+        pay("2027-03-03", 4_000, "CORNER  GROCERY", "Groceries");
+        pay("2027-03-09", 5_000, "Corner Grocery", "Groceries");
+        pay("2027-03-10", 70_000, "Corner Grocery", "Groceries"); // today is not over
+        pay("2027-03-05", 95_000, "Example Landlord", "Housing");
+        rent();
+        h.fixedCosts.matchPayments();
+
+        SpendingSignals.Week week = reviews.soFar(Map.of()).week();
+
+        assertThat(week.from()).isEqualTo(LocalDate.of(2027, 3, 3));
+        assertThat(week.to()).isEqualTo(LocalDate.of(2027, 3, 9));
+        assertThat(week.weeks()).isEqualTo(4);
+        assertThat(week.spentCents()).isEqualTo(9_000);
+        assertThat(week.usualCents()).hasValue(5_000);
+        assertThat(week.above()).contains(new SpendingSignals.Above(id("Groceries"), 4_000, Optional.of("Corner Grocery")));
+        assertThat(week.complete()).isTrue();
+        assertThat(reviews.week(LocalDate.of(2027, 3, 9), Map.of())).isEqualTo(new MonthlyReviewService.NamedWeek(week, Optional.of("Groceries")));
+    }
+
+    @Test
+    void aCounterpartyWithAnAccountNumberCanBeAPersonSoItsNameIsNotHandedOn() {
+        pay("2026-11-01", 100, "Corner Grocery", "Groceries");
+        h.transactions.deliver(everyday.id(), Source.CSV, List.of(new DeliveredTransaction(LocalDate.of(2027, 3, 8), null, -5_000, "EUR", "Robin Example",
+                "NL10SHOP0000000101", "Fictional", TransactionStatus.BOOKED, "person", "raw person")));
+        h.categories.setHand(h.jdbc.sql("select id from transactions where reference = 'person'").query(Long.class).single(), id("Groceries"));
+
+        assertThat(reviews.week(LocalDate.of(2027, 3, 9), Map.of()).week().above()).contains(new SpendingSignals.Above(id("Groceries"), 5_000, Optional.empty()));
+    }
+
+    @Test
+    void aNameThatOnlyABillShowsToHaveAnAccountNumberIsNotHandedOnEither() {
+        pay("2026-11-01", 100, "Corner Grocery", "Groceries");
+        h.transactions.deliver(everyday.id(), Source.CSV, List.of(new DeliveredTransaction(LocalDate.of(2027, 3, 1), null, -95_000, "EUR", "Robin Example",
+                "NL10SHOP0000000101", "Fictional", TransactionStatus.BOOKED, "rent", "raw rent")));
+        h.fixedCosts.create("Room", Scope.PRIVATE, Money.parse("950.00"), Rhythm.MONTHLY, LocalDate.of(2027, 3, 1), "Robin Example", "NL10SHOP0000000101", null);
+        h.fixedCosts.matchPayments();
+        pay("2027-03-08", 5_000, "Robin Example", "Groceries");
+
+        assertThat(reviews.week(LocalDate.of(2027, 3, 9), Map.of()).week().above()).contains(new SpendingSignals.Above(id("Groceries"), 5_000, Optional.empty()));
+    }
+
+    @Test
+    void aWeekIsNotCompleteWhenAnAccountIsStaleOrWasLastDeliveredBeforeItsEnd() {
+        pay("2026-11-01", 100, "Corner Grocery", "Groceries");
+        assertThat(reviews.week(LocalDate.of(2027, 3, 9), Map.of()).week().complete()).as("delivered on the 10th").isTrue();
+        assertThat(reviews.week(LocalDate.of(2027, 3, 10), Map.of()).week().complete()).as("the 10th is not over").isFalse();
+        assertThat(reviews.week(LocalDate.of(2027, 3, 9), Map.of(everyday.id(), new Freshness.Stale(Freshness.Reason.values()[0], null, null))).week().complete()).isFalse();
+        assertThat(reviews.soFar(Map.of()).week().complete()).isTrue();
+
+        h.clock.set(Instant.parse("2027-03-16T12:00:00Z")); // no delivery since
+        assertThat(reviews.soFar(Map.of()).week().complete()).isFalse();
+    }
+
+    @Test
+    void anAccountThatStartsLaterMakesTheUsualStartLaterToo() {
+        for (int month = 4; month <= 12; month++) {
+            pay(String.format("2026-%02d-02", month), 100, "Example Telecom", "Groceries");
+        }
+        Account card = h.accounts.addManual("Card", Scope.PRIVATE, Kind.CURRENT, "NL24XMPL0000000002");
+        everyday = card;
+        for (String day : List.of("2027-01-02", "2027-02-02", "2027-03-01", "2027-03-02", "2027-03-03")) {
+            pay(day, 20_000, "Corner Grocery", "Groceries");
+        }
+
+        assertThat(reviews.soFar(Map.of()).everyday().totalDifferenceCents()).as("the plain usual is far too low").matches(cents -> cents.getAsLong() > 50_000);
+        assertThat(reviews.high()).as("two months with the card are not enough to say so").isEmpty();
+    }
+
+    @Test
+    void aCategoryRunsHighOnItsEverydaySpendingAloneAndTheMessageAndThePageAskTheSameRule() {
+        for (int month = 1; month <= 3; month++) {
+            LocalDate first = LocalDate.of(2026, 12, 1).plusMonths(month);
+            pay("2026-1" + (month - 1) + "-02", 3_000, "Corner Grocery", "Groceries");
+            pay(first.minusMonths(1).plusDays(1).toString(), 3_000, "Corner Grocery", "Groceries");
+        }
+        pay("2027-03-01", 4_000, "Corner Grocery", "Groceries");
+        pay("2027-03-04", 4_000, "Corner Grocery", "Groceries");
+        assertThat(reviews.high()).as("two payments are not a habit").isEmpty();
+        pay("2027-03-08", 4_000, "Corner Grocery", "Groceries");
+
+        assertThat(reviews.high()).singleElement().satisfies(high -> {
+            assertThat(high.name()).isEqualTo("Groceries");
+            assertThat(high.spentCents()).isEqualTo(12_000);
+        });
+        assertThat(reviews.soFar(Map.of()).high()).isEqualTo(reviews.high());
     }
 }

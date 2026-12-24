@@ -1075,6 +1075,7 @@
       <span class="date-row-amount">
         <span class="amount" th:text="${row.amount}"></span>
         <span class="rhythm muted" th:text="#{${row.rhythmKey}}"></span>
+        <span class="rhythm muted" th:if="${row.hasPerYear()}" th:text="#{fixedcosts.yearly(${row.perYear})}"></span>
       </span>
       <span class="arrow" aria-hidden="true" th:text="#{parts.arrow}"></span>
     </a>
@@ -1398,7 +1399,7 @@
   <th:block th:fragment="spentRow(line)">
     <a class="row-name" th:href="${line.href}" th:text="${line.hasName()} ? ${line.name} : #{monthlyReview.noCategory}"></a>
     <span class="row-amount"><strong class="amount" th:text="${line.spent}"></strong></span>
-    <span class="row-detail" th:if="${line.hasAverage()}" th:text="#{${line.differenceKey()}(${line.difference})}"></span>
+    <span class="row-detail" th:if="${line.hasAverage()}" th:classappend="${line.high()} ? 'high'" th:text="#{${line.differenceKey()}(${line.difference})}"></span>
     <svg th:replace="~{fragments :: usualBar(${line.bar}, ${line.averageMark})}"></svg>
   </th:block>
 

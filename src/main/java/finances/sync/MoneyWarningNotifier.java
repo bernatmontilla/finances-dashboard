@@ -10,7 +10,8 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
 /**
- * Tells the owner when money needs attention (issue #320, covers #195), after each daily sync run: a budget near its limit or past it, Private free to
+ * Tells the owner when money needs attention (issue #320, covers #195), after each daily sync run: a budget near its limit or past it, a category
+ * without a budget that runs well above its usual (docs/decisions/spending-messages.md), Private free to
  * spend and Business available below zero or below the owner's thresholds (issue #439), and the forecast's lowest point below the overview's warning line. Every message goes through
  * {@link NotificationService#send}, which never throws, checks the owner's switch and sends an event once. The facts, and so the rules (what
  * "over" and "warns" mean), come from the same services the budgets page and the overview use, so a page and a message cannot disagree.
@@ -42,6 +43,13 @@ public class MoneyWarningNotifier {
     }
 
     /**
+     * A category without a budget whose everyday spending runs well above its usual this month: its category (an id and the owner's label), what was
+     * spent so far and what usually is by this day. {@code stale} as for {@link PassedBudget}.
+     */
+    public record HighSpending(long categoryId, String label, Money spent, Money usual, boolean stale) {
+    }
+
+    /**
      * Private free to spend: whether there is a figure at all (it is hidden without a balance), the figure, and whether a part of it is stale
      * (issue #463).
      */
@@ -65,6 +73,9 @@ public class MoneyWarningNotifier {
 
         /** The budgets of this month that are near their limit and not over it, by the overview's rule; archived categories left out (issue #438). */
         List<NearBudget> nearBudgets();
+
+        /** The categories that run well above their usual this month; those with a budget this month left out, whose own warnings cover them. */
+        List<HighSpending> highSpending();
 
         Figure freeToSpend();
 
@@ -95,6 +106,7 @@ public class MoneyWarningNotifier {
         }
         step("budgets", this::budgets);
         step("budgets-near", this::nearBudgets);
+        step("spending-high", this::highSpending);
         step("free-to-spend", this::freeToSpend);
         step("business-available", this::businessAvailable);
         step("forecast", this::forecast);
@@ -123,6 +135,15 @@ public class MoneyWarningNotifier {
             notifications.send(NotificationKind.BUDGET_NEAR, "budget_near:" + budget.categoryId() + ":" + month,
                     NotificationMessages.budgetNear(budget.label(), budget.left(), budget.limit(), notifications.includeAmountsAndNames() && !budget.stale(),
                             budget.stale()));
+        }
+    }
+
+    private void highSpending() {
+        YearMonth month = facts.thisMonth();
+        for (HighSpending high : facts.highSpending()) {
+            notifications.send(NotificationKind.SPENDING_HIGH, "spending_high:" + high.categoryId() + ":" + month,
+                    NotificationMessages.spendingHigh(high.categoryId(), high.label(), month, high.spent(), high.usual(),
+                            notifications.includeAmountsAndNames() && !high.stale(), high.stale()));
         }
     }
 

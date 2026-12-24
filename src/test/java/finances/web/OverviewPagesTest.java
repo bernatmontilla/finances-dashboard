@@ -213,6 +213,45 @@ class OverviewPagesTest {
     }
 
     @Test
+    void theLastSevenDaysAreOneLineAgainstAUsualWeek() throws Exception {
+        long everyday = account("Example Bank current", Scope.PRIVATE, Kind.CURRENT, 123_456, today());
+        spend(everyday, today().minusDays(1), 2500, "Corner Grocery", "Groceries");
+        spend(everyday, today(), 7700, "Corner Grocery", "Groceries");
+        assertThat(overview()).as("no usual week yet").contains("<span>Last seven days, up to yesterday: €25.00</span>\n          \n");
+
+        for (int back = 1; back <= 5; back++) {
+            spend(everyday, today().minusDays(1).minusWeeks(back), 1000, "Corner Grocery", "Groceries");
+        }
+
+        assertThat(overview()).contains("<span>Last seven days, up to yesterday: €25.00</span>").contains("<span class=\"muted\">€15.00 more than usual</span>");
+    }
+
+    @Test
+    void aCategoryThatRunsWellAboveItsUsualSaysSoAndIsListedWhateverItsSize() throws Exception {
+        long everyday = account("Example Bank current", Scope.PRIVATE, Kind.CURRENT, 123_456, today());
+        YearMonth month = YearMonth.from(today());
+        String[] larger = {"Groceries", "Housing", "Shopping", "Transport", "Health"};
+        for (int back = 1; back <= 3; back++) {
+            spend(everyday, month.minusMonths(back).atDay(1), 1000, "Example Gym", "Eating out");
+            for (String category : larger) {
+                spend(everyday, month.minusMonths(back).atDay(1), 50_000, "Corner Grocery", category);
+            }
+        }
+        for (String category : larger) {
+            spend(everyday, today(), 50_000, "Corner Grocery", category);
+        }
+        for (int i = 0; i < 3; i++) {
+            spend(everyday, today(), 2000, "Example Gym", "Eating out");
+        }
+        spend(everyday, today(), 100, "Example Telecom", "Telecom");
+        spend(everyday, today(), 100, "Example Energy", "Energy");
+
+        String page = overview();
+        String card = page.substring(page.indexOf("id=\"spent-card\""), page.indexOf("id=\"headlines\""));
+        assertThat(card).contains(">Eating out</a>").contains("<span class=\"row-detail high\">Well above usual: €50.00 more</span>").containsOnlyOnce("Well above usual");
+    }
+
+    @Test
     void billsAreApartFromEverydaySpendingOnToday() throws Exception {
         long everyday = account("Example Bank current", Scope.PRIVATE, Kind.CURRENT, 123_456, today());
         YearMonth month = YearMonth.from(today());

@@ -80,7 +80,12 @@ public class WeeklyDigestNotifier {
 
     /** The event of a due moment: its ISO week, so a week is one event whatever day and time the owner chose. */
     static String subject(ZonedDateTime due) {
-        return String.format("weekly_digest:%d-W%02d", due.get(IsoFields.WEEK_BASED_YEAR), due.get(IsoFields.WEEK_OF_WEEK_BASED_YEAR));
+        return subject("weekly_digest", due);
+    }
+
+    /** The same for another message that is due at the same moment. */
+    static String subject(String what, ZonedDateTime due) {
+        return String.format("%s:%d-W%02d", what, due.get(IsoFields.WEEK_BASED_YEAR), due.get(IsoFields.WEEK_OF_WEEK_BASED_YEAR));
     }
 
     /** The latest due moment that is not after {@code now}: this week's when its day and time have come, else last week's. */

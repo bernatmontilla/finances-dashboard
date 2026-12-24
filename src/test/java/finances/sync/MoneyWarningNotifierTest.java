@@ -53,6 +53,7 @@ class MoneyWarningNotifierTest {
         YearMonth month = YearMonth.of(2026, 11);
         List<MoneyWarningNotifier.PassedBudget> budgets = List.of();
         List<MoneyWarningNotifier.NearBudget> near = List.of();
+        List<MoneyWarningNotifier.HighSpending> high = List.of();
         MoneyWarningNotifier.Figure figure = new MoneyWarningNotifier.Figure(true, Money.eur(100000), false);
         MoneyWarningNotifier.Figure business = new MoneyWarningNotifier.Figure(false, null, false);
         MoneyWarningNotifier.Forecast forecast = new MoneyWarningNotifier.Forecast(true, false, Money.eur(100000), LocalDate.parse("2026-12-18"), false);
@@ -77,6 +78,11 @@ class MoneyWarningNotifierTest {
         public List<MoneyWarningNotifier.NearBudget> nearBudgets() {
             reads++;
             return near;
+        }
+
+        @Override
+        public List<MoneyWarningNotifier.HighSpending> highSpending() {
+            return high;
         }
 
         @Override
@@ -154,6 +160,42 @@ class MoneyWarningNotifierTest {
 
     private void nextDay() {
         clock.set(clock.instant().plus(Duration.ofDays(1)));
+    }
+
+    // ----- a category without a budget that runs well above its usual
+
+    private static MoneyWarningNotifier.HighSpending high(long id, String label, boolean stale) {
+        return new MoneyWarningNotifier.HighSpending(id, label, Money.eur(9_000), Money.eur(3_000), stale);
+    }
+
+    @Test
+    void aCategoryWellAboveItsUsualSendsOneMessageAMonthThatNamesItWithoutAnAmount() {
+        facts.high = List.of(high(12, "Going out", false));
+
+        notifier.check();
+        nextDay();
+        notifier.check();
+
+        assertThat(ntfy.requests()).hasSize(1);
+        assertThat(title(ntfy.requests().getFirst())).isEqualTo("Going out is well above usual");
+        assertThat(ntfy.requests().getFirst().body()).isEqualTo("You spent clearly more on it this month than you usually do by this day.");
+        assertThat(jdbc.sql("select kind || ' ' || subject from notification_sent").query(String.class).single()).isEqualTo("spending_high spending_high:12:2026-11");
+        facts.month = YearMonth.of(2026, 12);
+
+        notifier.check();
+
+        assertThat(ntfy.requests()).as("a new month is a new event").hasSize(2);
+    }
+
+    @Test
+    void theMessageAddsWhatWasSpentOnlyWithTheSwitchOnAndNoStalePart() {
+        notifications.save(true, Map.of());
+        facts.high = List.of(high(12, "Going out", false), high(13, "Groceries", true));
+
+        notifier.check();
+
+        assertThat(ntfy.requests().get(0).body()).endsWith("So far €90.00, usually €30.00.");
+        assertThat(ntfy.requests().get(1).body()).doesNotContain("€").contains(STALE_SENTENCE);
     }
 
     // ----- a budget near its limit (issue #438)

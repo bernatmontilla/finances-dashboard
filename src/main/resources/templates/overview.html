@@ -24,6 +24,11 @@
           <li><a th:href="@{/fixed-costs}" th:text="#{today.spent.bills}"></a> <span class="amount" th:text="${spent.bills}"></span></li>
           <li><a th:href="${spent.href}" th:text="#{today.spent.together}"></a> <span class="amount" th:text="${spent.all}"></span></li>
         </ul>
+        <p class="spent-week">
+          <span th:text="#{today.spent.week(${spent.week})}"></span>
+          <span class="muted" th:if="${spent.hasWeekUsual()}" th:text="#{${spent.weekUsual.key}(${spent.weekUsual.difference})}"></span>
+          <span class="muted" th:if="${spent.weekUnsure}" th:text="#{today.spent.week.unsure}"></span>
+        </p>
         <p class="spent-payees"><a th:href="${spent.payeesHref}" th:text="#{spending.top.link}"></a></p>
         <th:block th:if="${spent.basis != null}"><div th:replace="~{fragments :: budgetBasis(${spent.basis})}"></div></th:block>
         <th:block th:replace="~{fragments :: incomplete(${spent.gaps})}"></th:block>

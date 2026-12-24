@@ -43,6 +43,7 @@ class MoneyWarningFactsTest {
     HeadlineService headlines;
     ForecastService forecast;
     MoneyWarningFacts facts;
+    MonthlyReviewService reviews;
     Account everyday;
     int references;
 
@@ -58,10 +59,10 @@ class MoneyWarningFactsTest {
         AfterTaxService afterTax = new AfterTaxService(client, new AfterTaxStore(h.jdbc), Freshness.Limits.defaults(), h.clock, h.manager);
         headlines = new HeadlineService(h.accounts, freshness, afterTax, reservations);
         SpendingService spending = new SpendingService(h.jdbc, income);
-        MonthlyReviewService reviews = new MonthlyReviewService(income, spending, budgets, h.transactions, h.accounts, h.categories,
+        reviews = new MonthlyReviewService(income, spending, budgets, h.transactions, h.accounts, h.categories,
                 new Bills(h.fixedCosts, reservations));
         forecast = new ForecastService(headlines, h.accounts, h.fixedCosts, income, reservations, budgets, spending, reviews, h.jdbc, "0");
-        facts = new MoneyWarningFacts(budgets, headlines, forecast, freshness);
+        facts = new MoneyWarningFacts(budgets, headlines, forecast, freshness, reviews);
         everyday = h.accounts.addManual("Example Bank current", Scope.PRIVATE, Kind.CURRENT, "NL51XMPL0000000001");
     }
 
@@ -97,6 +98,36 @@ class MoneyWarningFactsTest {
             assertThat(passed.overBy()).isEqualTo(Money.eur(1));
         });
         assertThat(facts.thisMonth()).isEqualTo(YearMonth.of(2027, 3));
+    }
+
+    /** Three payments of the category on the 1st, 2nd and 3rd of the month, together {@code cents} three times. */
+    private void spendInMonth(Category category, YearMonth month, long cents) {
+        for (int day = 1; day <= 3; day++) {
+            String reference = "ref-" + (++references);
+            h.transactions.deliver(everyday.id(), Source.CSV, List.of(new DeliveredTransaction(month.atDay(day), null, -cents, "EUR", "Corner Grocery", null,
+                    "Fictional", TransactionStatus.BOOKED, reference, "raw " + reference)));
+            h.categories.setHand(h.jdbc.sql("select id from transactions where reference = ?").param(reference).query(Long.class).single(), category.id());
+        }
+    }
+
+    @Test
+    void aCategoryWellAboveItsUsualIsListedUnlessItHasABudget() {
+        Category pastime = h.categories.add("Pastime", Scope.PRIVATE);
+        Category garden = budget("Garden", 100_000);
+        for (int back = 3; back >= 1; back--) {
+            spendInMonth(pastime, YearMonth.of(2027, 3).minusMonths(back), 1_000);
+            spendInMonth(garden, YearMonth.of(2027, 3).minusMonths(back), 1_000);
+        }
+        spendInMonth(pastime, YearMonth.of(2027, 3), 3_000);
+        spendInMonth(garden, YearMonth.of(2027, 3), 3_000);
+
+        assertThat(reviews.high()).hasSize(2);
+        assertThat(facts.highSpending()).singleElement().satisfies(high -> {
+            assertThat(high.categoryId()).isEqualTo(pastime.id());
+            assertThat(high.label()).isEqualTo("Pastime");
+            assertThat(high.spent()).isEqualTo(Money.eur(9_000));
+            assertThat(high.usual()).isEqualTo(Money.eur(3_000));
+        });
     }
 
     @Test
@@ -161,7 +192,7 @@ class MoneyWarningFactsTest {
             FreshnessService freshness = new FreshnessService(h.accounts, h.status, h.sessions, h.privateExpenses, Freshness.Limits.defaults(), h.clock);
             HeadlineService withSource = new HeadlineService(h.accounts, freshness, afterTax,
                     new ReservationService(h.jdbc, h.clock, h.accounts, h.transactions));
-            MoneyWarningFacts business = new MoneyWarningFacts(budgets, withSource, forecast, freshness);
+            MoneyWarningFacts business = new MoneyWarningFacts(budgets, withSource, forecast, freshness, reviews);
             assertThat(business.businessAvailable().shown()).as("a source is set, but no value was fetched yet").isFalse();
 
             source.answer(FakeAfterTaxSource.available(h.clock.instant(), -4200));

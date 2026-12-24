@@ -26,6 +26,11 @@ public enum Rhythm {
         return 12 / months;
     }
 
+    /** What an amount charged in this rhythm adds up to in a year. */
+    public long yearlyCents(long cents) {
+        return Math.multiplyExact(cents, (long) perYear());
+    }
+
     public String code() {
         return name().toLowerCase(Locale.ROOT);
     }

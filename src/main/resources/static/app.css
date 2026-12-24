@@ -1426,6 +1426,8 @@ main > section.card { margin: var(--space-4) 0; }
 ul.spent-rows { margin: 0; }
 ul.spent-rows > li { padding: var(--space-1) 0; }
 ul.spent-rows > li > .row-name { display: inline-flex; align-items: center; min-height: var(--tap); }
+.spent-week > .muted, .per-year { display: block; }
+ul.spent-rows > li > .row-detail.high { color: var(--attention); font-weight: 600; }
 ul.spent-rows > li > svg.review-bar { height: 0.5rem; margin: var(--space-1) 0; }
 .today-top .headline-block .headline-number { font-size: min(var(--key-size), 17cqi); }
 @media (min-width: 64rem) {
@@ -1469,7 +1471,7 @@ details.payee[open] .payee-head .row-name::after { content: "\25B4"; }
 .payee-more a, .spent-payees a, .spent-bills a { display: inline-flex; align-items: center; min-height: var(--tap); }
 .spent-bills { list-style: none; padding: 0; }
 .spent-bills > li { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 0 var(--space-3); }
-.spent-bills, .spent-payees, .often { margin: var(--space-1) 0; }
+.spent-bills, .spent-payees, .spent-week, .often { margin: var(--space-1) 0; }
 
 /* What was spent per month: one column a month with a line at the usual one. Every third month has its name, so the names never touch at 320 px. */
 .spent-months { margin: 0; }

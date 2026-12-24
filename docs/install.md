@@ -402,7 +402,7 @@ before.
 
 The dashboard can push a short message to your phone through ntfy when something needs you. This section sets up the
 **channel**: the address it posts to, an optional token and the address that a message links back to. The kinds of message (a budget passed, a
-bank consent ending, and so on) come with later releases and can each be switched off in *Settings*, *Notifications*. Without a channel
+bank consent ending, how your week went, and so on) can each be switched off in *Settings*, *Notifications*. Without a channel
 nothing is sent and the section says so.
 
 1. **The topic address.** Set `finances.outbound.ntfy.url` (environment variable `FINANCES_OUTBOUND_NTFY_URL`) to the topic you
@@ -410,6 +410,9 @@ nothing is sent and the section says so.
    host, with no user name, query or fragment; anything else stops the application at start with a message that names the property and not
    its value. Nothing is ever sent to any other host. On a **public** ntfy server the topic name is the only secret: anyone who knows it can read
    what is sent and write to it, so make it long and random and do not share it. A ntfy server of your own on the private network is better.
+   For an **iPhone**, a server of your own also needs its setting `upstream-base-url` pointed at ntfy's public server
+   (see *iOS instant notifications* in ntfy's documentation), or messages arrive late: only the maker of the app can wake it up. What passes through that
+   server is a sign that there is a message, not its text.
 2. **The token** (only when the server wants one). Put it in `secrets/ntfy-token` in the data folder, one line, readable by the service
    user only, exactly as for the after-tax token (`install -m 600 /dev/null ...`). It is sent as `Authorization: Bearer <token>`, read again on
    every message, never shown, never logged and never in a backup.
@@ -424,7 +427,7 @@ nothing is sent and the section says so.
 5. **What a message holds.** By default only the kind of event and the labels you typed yourself for a category, a budget or a savings goal:
    no amount, counterparty, fixed-cost or account name, and never the name of a person or an IBAN. Your labels are sent as you typed them, so
    keep amounts and names out of them. The switch *include amounts and names* adds amounts and the names of fixed costs, accounts and
-   counterparties; it is meant for a ntfy server of your own, and Settings warns when it is on and the server is not on a private network. A
+   shops (never those of a counterparty with a bank account number in the messages about spending: that can be a person); it is meant for a ntfy server of your own, and Settings warns when it is on and the server is not on a private network. A
    money warning whose figure has a stale part (an old balance, a failed source) is sent without its amount, whatever the switch says, and
    says the numbers may be out of date. A
    message is never sent twice for the same event.

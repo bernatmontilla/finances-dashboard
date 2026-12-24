@@ -35,6 +35,7 @@ import finances.money.Rhythm;
 import finances.sync.FixedCostGoalNotifier;
 import finances.sync.NotificationService;
 import finances.sync.WeeklyDigestNotifier;
+import finances.sync.WeeklySpendingNotifier;
 import java.time.Clock;
 import java.time.LocalDate;
 import java.util.ArrayList;
@@ -115,6 +116,7 @@ public final class DemoData {
     private final NotificationService notifications;
     private final FixedCostGoalNotifier fixedCostGoalNotifier;
     private final WeeklyDigestNotifier digest;
+    private final WeeklySpendingNotifier weeklySpending;
     private final LocalDate today;
     private final List<DeliveredTransaction> everyday = new ArrayList<>();
     private final List<DeliveredTransaction> savings = new ArrayList<>();
@@ -144,6 +146,7 @@ public final class DemoData {
         this.notifications = context.getBean(NotificationService.class);
         this.fixedCostGoalNotifier = context.getBean(FixedCostGoalNotifier.class);
         this.digest = context.getBean(WeeklyDigestNotifier.class);
+        this.weeklySpending = context.getBean(WeeklySpendingNotifier.class);
         this.today = LocalDate.now(context.getBean(Clock.class));
     }
 
@@ -243,6 +246,7 @@ public final class DemoData {
         // Issue #467: the weekly to-do digest, at the end, when the inbox and the proposals hold what they hold: the scheduler is off in the demo, so
         // the check is made here, through the notifier itself (it sends once per week, and nothing without a channel).
         digest.check();
+        weeklySpending.check();
     }
 
     /**

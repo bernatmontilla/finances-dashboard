@@ -76,8 +76,13 @@ public class SpendingService {
         }
     }
 
-    /** One counted payment, or one part of a split one: {@code cents} is its signed amount, {@code categoryId} null for "no category". */
-    public record Payment(long transactionId, LocalDate booked, String counterparty, String description, Long categoryId, long cents) {
+    /**
+     * One counted payment, or one part of a split one: {@code cents} is its signed amount, {@code categoryId} null for "no category".
+     * {@code toAccount}: the counterparty has a bank account number, as in a transfer or a direct debit, so its name can be a person's; a card payment has none.
+     * {@code accountId} is the owner's account it was paid from.
+     */
+    public record Payment(long transactionId, LocalDate booked, String counterparty, String description, Long categoryId, long cents, boolean toAccount,
+            long accountId) {
     }
 
     /** The payments of one counterparty: {@code name} is the newest spelling, empty when the payments name none; the newest payment first. */
@@ -212,8 +217,9 @@ public class SpendingService {
         String counted = " a.scope = 'private' and t.status = 'booked' and t.is_transfer = 0 and t.no_longer_reported_at is null"
                 + " and t.booking_date >= ? and t.booking_date <= ?";
         String columns = "t.id as id, a.id as account_id, t.booking_date as booking_date, case when t.clean_description is not null then t.clean_counterparty"
-                + " else t.counterparty_name end as counterparty, case when t.clean_description is not null then t.clean_description else t.description end as description";
-        String sql = "select id, account_id, booking_date, counterparty, description, category_id, cents from ("
+                + " else t.counterparty_name end as counterparty, case when t.clean_description is not null then t.clean_description else t.description end as description,"
+                + " coalesce(t.clean_counterparty_iban, '') || coalesce(t.counterparty_iban, '') <> '' as to_account";
+        String sql = "select id, account_id, booking_date, counterparty, description, to_account, category_id, cents from ("
                 + " select " + columns + ", p.category_id as category_id, p.amount_cents as cents from transaction_split_part p"
                 + " join transactions t on t.id = p.transaction_id join account a on a.id = t.account_id where" + counted
                 + " union all"
@@ -244,7 +250,8 @@ public class SpendingService {
                 asIncome.accept(new LeftOut(id, booked, rs.getString("counterparty"), category, cents));
                 return;
             }
-            asSpending.accept(new Payment(id, booked, rs.getString("counterparty"), rs.getString("description"), category, cents));
+            asSpending.accept(new Payment(id, booked, rs.getString("counterparty"), rs.getString("description"), category, cents, rs.getBoolean("to_account"),
+                    rs.getLong("account_id")));
         });
     }
 }

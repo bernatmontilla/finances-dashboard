@@ -19,6 +19,7 @@
           <span class="row-amount">
             <span class="amount" th:text="${proposal.amount}"></span>
             <span class="rhythm muted" th:text="#{${proposal.rhythmKey}}"></span>
+            <span class="rhythm muted" th:if="${proposal.hasPerYear()}" th:text="#{fixedcosts.yearly(${proposal.perYear})}"></span>
           </span>
           <span class="row-detail">
             <span th:text="#{fixedcosts.proposal.seen(#{${proposal.scopeKey}}, ${proposal.charges})}"></span>

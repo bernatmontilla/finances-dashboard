@@ -133,6 +133,15 @@ final class MonthlyReviewViews {
             return !leftOut.isEmpty();
         }
 
+        /** The same line for a category that runs well above its usual ({@code SpendingSignals.high}): it gets words of its own. */
+        LineView asHigh(String above) {
+            return new LineView(name, archived, spent, average, above, "high", href, leftOutAmount, leftOut, colourClass, bar, averageMark);
+        }
+
+        public boolean high() {
+            return "high".equals(differenceCode);
+        }
+
         public String differenceKey() {
             return "monthlyReview.difference." + differenceCode;
         }

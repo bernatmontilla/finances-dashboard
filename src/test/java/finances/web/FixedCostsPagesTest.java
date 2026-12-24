@@ -168,6 +168,9 @@ class FixedCostsPagesTest {
         assertThat(page).contains("Example Landlord rent").contains("€1,234.56").contains("every month").contains("Per month: €1,234.56")
                 .contains("Per year: €14,814.72").contains("id=\"still-to-come-private\"").contains("class=\"tile-day\">" + DateText.tileDay(today()) + "<");
 
+        assertThat(page).as("beside the cost itself").contains("€14,814.72 a year</span>");
+        assertThat(get("/fixed-costs/" + id).body()).contains("€14,814.72 a year</span>");
+
         String overview = get("/").body();
         assertThat(overview).contains("Fixed costs still to come this month, Private: €1,234.56").contains("Example Landlord rent")
                 .contains("expected " + DateText.longDate(today())).contains("href=\"/fixed-costs\"");

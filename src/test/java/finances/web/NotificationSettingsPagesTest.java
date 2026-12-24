@@ -227,7 +227,7 @@ class NotificationSettingsPagesTest {
     @Order(6)
     void savingWithoutTheBoxTurnsTheSwitchOff() throws Exception {
         // every kind shown and unticked: they are off, so "checked" below can only come from the include box (#436: a save no longer turns off kinds it did not show)
-        assertThat(post("/settings/notifications", "shown=consent_ending&shown=source_failed&shown=budget_near&shown=budget_passed&shown=free_to_spend_low&shown=business_available_low&shown=forecast_low&shown=fixed_cost_price_changed&shown=fixed_cost_missing&shown=goal_under_water&shown=goal_past_date&shown=weekly_digest")
+        assertThat(post("/settings/notifications", "shown=consent_ending&shown=source_failed&shown=budget_near&shown=budget_passed&shown=free_to_spend_low&shown=business_available_low&shown=forecast_low&shown=fixed_cost_price_changed&shown=fixed_cost_missing&shown=goal_under_water&shown=goal_past_date&shown=weekly_digest&shown=spending_high&shown=fixed_cost_found&shown=weekly_spending")
                 .statusCode()).isEqualTo(302);
         assertThat(post("/settings/notifications", "").statusCode()).isEqualTo(302);
 
@@ -430,7 +430,7 @@ class NotificationSettingsPagesTest {
     @Order(14)
     void theFormShowsTheDigestDayAndTimeAndSavingStoresThem() throws Exception {
         String section = section(get("/settings/notifications").body());
-        assertThat(section).contains("Weekly to-do: day").contains("Weekly to-do: time").contains("The weekly to-do digest")
+        assertThat(section).contains("Weekly messages: day").contains("Weekly messages: time").contains("The weekly to-do digest")
                 .containsPattern("<option[^>]*value=\"7\"[^>]*selected").contains("Wednesday").containsPattern("<input[^>]*name=\"digestTime\"[^>]*type=\"time\"")
                 .contains("value=\"19:00\"");
 

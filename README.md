@@ -157,6 +157,11 @@ you closed a reservation against) are a line of their own, because they do not c
 first, and a shop for its payments. A category and a shop each have a chart of the last months with your usual month marked, and *Where you
 spend most* lists the shops of all categories with how often you paid there and how much each time.
 
+Under the total is what the last seven days cost against a usual week, and a category that runs well above its usual this month says so. With a
+notification channel (`docs/install.md`) both also reach your phone: the week once a week, at the day and time chosen in *Settings*, *Notifications*, and
+a category once a month at most, unless it has a budget. A third message says when new repeating spending was found, such as a subscription. Each can be
+switched off there.
+
 The *Monthly review* page (`/monthly-review`) shows one month of your private accounts: the running one so far, or any earlier one with the
 links above it. It opens with the spending per category against the usual and with what changed most, naming the shops behind each change.
 One fold below holds the rest: income expected against received per source, the budgets, the savings rate as an amount and as a share of

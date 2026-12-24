@@ -4,6 +4,8 @@ import finances.categories.BudgetService;
 import finances.money.Money;
 import java.time.YearMonth;
 import java.util.List;
+import java.util.Set;
+import java.util.stream.Collectors;
 import org.springframework.stereotype.Component;
 
 /**
@@ -17,12 +19,14 @@ class MoneyWarningFacts implements MoneyWarningNotifier.Facts {
     private final HeadlineService headlines;
     private final ForecastService forecasts;
     private final FreshnessService freshness;
+    private final MonthlyReviewService reviews;
 
-    MoneyWarningFacts(BudgetService budgets, HeadlineService headlines, ForecastService forecasts, FreshnessService freshness) {
+    MoneyWarningFacts(BudgetService budgets, HeadlineService headlines, ForecastService forecasts, FreshnessService freshness, MonthlyReviewService reviews) {
         this.budgets = budgets;
         this.headlines = headlines;
         this.forecasts = forecasts;
         this.freshness = freshness;
+        this.reviews = reviews;
     }
 
     @Override
@@ -49,6 +53,16 @@ class MoneyWarningFacts implements MoneyWarningNotifier.Facts {
                 .filter(row -> row.progress().near() && !row.category().archived())
                 .map(row -> new MoneyWarningNotifier.NearBudget(row.category().id(), row.category().name(), Money.eur(row.progress().leftCents()),
                         Money.eur(row.progress().limitCents()), stale))
+                .toList();
+    }
+
+    @Override
+    public List<MoneyWarningNotifier.HighSpending> highSpending() {
+        BudgetService.BudgetMonth month = budgets.month(budgets.thisMonth());
+        boolean stale = FreshnessService.firstStale(month.basis(), freshness.staleOfBasis()) != null;
+        Set<Long> budgeted = month.rows().stream().map(row -> row.category().id()).collect(Collectors.toSet());
+        return reviews.high().stream().filter(high -> !budgeted.contains(high.categoryId()))
+                .map(high -> new MoneyWarningNotifier.HighSpending(high.categoryId(), high.name(), Money.eur(high.spentCents()), Money.eur(high.usualCents()), stale))
                 .toList();
     }
 

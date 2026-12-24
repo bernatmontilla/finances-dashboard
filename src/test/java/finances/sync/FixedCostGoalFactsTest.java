@@ -1,12 +1,17 @@
 package finances.sync;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.tuple;
 
 import finances.accounts.Account;
 import finances.accounts.Kind;
 import finances.accounts.SavingsGoalService;
 import finances.accounts.Scope;
 import finances.money.Money;
+import finances.accounts.DeliveredTransaction;
+import finances.accounts.Source;
+import finances.accounts.TransactionStatus;
+import java.util.List;
 import java.nio.file.Path;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -31,7 +36,7 @@ class FixedCostGoalFactsTest {
         h = new BankHarness(folder.resolve("data"), false);
         h.clock.set(Instant.parse("2026-11-01T12:00:00Z"));
         goals = new SavingsGoalService(h.jdbc, h.clock, h.accounts);
-        facts = new FixedCostGoalFacts(h.fixedCosts, goals);
+        facts = new FixedCostGoalFacts(h.fixedCosts, goals, h.proposals);
         savings = h.accounts.addManual("Example Bank savings", Scope.PRIVATE, Kind.SAVINGS, "NL24XMPL0000000002");
         h.accounts.addBalance(savings.id(), Money.eur(10000), LocalDate.parse("2026-11-01"));
     }
@@ -43,6 +48,27 @@ class FixedCostGoalFactsTest {
 
     private void daysLater() {
         h.clock.set(Instant.parse("2026-11-29T12:00:00Z"));
+    }
+
+    private void monthly(String counterparty, String iban, long cents) {
+        for (String day : List.of("2026-08-05", "2026-09-05", "2026-10-05")) {
+            String reference = counterparty + day;
+            h.transactions.deliver(savings.id(), Source.CSV, List.of(new DeliveredTransaction(LocalDate.parse(day), null, -cents, "EUR", counterparty, iban,
+                    "Fictional", TransactionStatus.BOOKED, reference, "raw " + reference)));
+        }
+    }
+
+    @Test
+    void anOpenProposalIsFoundWithItsYearlyCostAndACounterpartyWithAnAccountNumberHasNoName() {
+        monthly("Example Gym", null, 1_000);
+        monthly("Robin Example", "NL10SHOP0000000101", 2_000);
+        h.proposals.detect();
+
+        assertThat(facts.found()).extracting(FixedCostGoalNotifier.Found::name, FixedCostGoalNotifier.Found::perYear)
+                .containsExactlyInAnyOrder(tuple("Example Gym", Money.eur(12_000)), tuple(null, Money.eur(24_000)));
+
+        h.proposals.proposals().forEach(proposal -> h.proposals.reject(proposal.id()));
+        assertThat(facts.found()).isEmpty();
     }
 
     @Test

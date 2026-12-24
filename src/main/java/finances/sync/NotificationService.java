@@ -227,6 +227,12 @@ public class NotificationService {
                 .param("kind", kind.code()).param("subject", subject).query(Long.class).single() > 0;
     }
 
+    /** The highest number that was sent after {@code prefix} in the subjects of a kind, or 0 when none was. */
+    long highestSent(NotificationKind kind, String prefix) {
+        return jdbc.sql("select coalesce(max(cast(substr(subject, :from) as integer)), 0) from notification_sent where kind = :kind and substr(subject, 1, :from - 1) = :prefix")
+                .param("from", prefix.length() + 1).param("kind", kind.code()).param("prefix", prefix).query(Long.class).single();
+    }
+
     /** One short transaction: the sent event (only for a send that went well) and the record of the attempt, which keeps the newest 20. */
     private void record(NotificationKind kind, String subject, Instant at, String reason, Integer status) {
         inTransaction.executeWithoutResult(tx -> {

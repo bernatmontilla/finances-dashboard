@@ -2,9 +2,11 @@ package finances.sync;
 
 import finances.accounts.AccountGoals;
 import finances.accounts.FixedCostFlag;
+import finances.accounts.FixedCostProposalService;
 import finances.accounts.FixedCostService;
 import finances.accounts.SavingsGoal;
 import finances.accounts.SavingsGoalService;
+import finances.money.Money;
 import finances.accounts.SavingsGoalStanding;
 import java.util.ArrayList;
 import java.util.List;
@@ -20,8 +22,10 @@ class FixedCostGoalFacts implements FixedCostGoalNotifier.Facts {
 
     private final FixedCostService fixedCosts;
     private final SavingsGoalService goals;
+    private final FixedCostProposalService proposals;
 
-    FixedCostGoalFacts(FixedCostService fixedCosts, SavingsGoalService goals) {
+    FixedCostGoalFacts(FixedCostService fixedCosts, SavingsGoalService goals, FixedCostProposalService proposals) {
+        this.proposals = proposals;
         this.fixedCosts = fixedCosts;
         this.goals = goals;
     }
@@ -42,6 +46,12 @@ class FixedCostGoalFacts implements FixedCostGoalNotifier.Facts {
                 .map(flag -> new FixedCostGoalNotifier.MissingCharge(flag.cost().id(), flag.month(), flag.cost().name(), flag.cost().counterpartyName(), flag.expected(),
                         flag.cost().amount()))
                 .toList();
+    }
+
+    @Override
+    public List<FixedCostGoalNotifier.Found> found() {
+        return proposals.proposals().stream().map(proposal -> new FixedCostGoalNotifier.Found(proposal.id(), proposal.counterpartyIban() == null ? proposal.name() : null,
+                Money.eur(proposal.rhythm().yearlyCents(proposal.amount().cents())))).toList();
     }
 
     @Override

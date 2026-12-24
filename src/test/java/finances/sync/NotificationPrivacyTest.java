@@ -4,7 +4,9 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import finances.money.Money;
+import finances.money.SpendingSignals;
 import java.time.LocalDate;
+import java.time.YearMonth;
 import java.util.ArrayList;
 import java.util.EnumMap;
 import java.util.List;
@@ -62,6 +64,13 @@ class NotificationPrivacyTest {
         // Issue #458: a goal past its target date knows the owner's own label, the target amount and its date; the switch adds the amount and the date.
         FIXTURES.put(NotificationKind.GOAL_PAST_DATE,
                 include -> NotificationMessages.goalPastDate("Holiday", ACCOUNT_NAME, Money.eur(123456), LocalDate.parse("2026-11-20"), include));
+        // docs/decisions/spending-messages.md: these events know amounts, the owner's own label of the category and the counterparty; the switch adds the amounts and the counterparty.
+        FIXTURES.put(NotificationKind.SPENDING_HIGH,
+                include -> NotificationMessages.spendingHigh(12, "Going out", YearMonth.of(2026, 11), Money.eur(1234567), Money.eur(123456), include, false));
+        FIXTURES.put(NotificationKind.FIXED_COST_FOUND,
+                include -> NotificationMessages.fixedCostFound(List.of(new FixedCostGoalNotifier.Found(3, COUNTERPARTY, Money.eur(123456))), include));
+        FIXTURES.put(NotificationKind.WEEKLY_SPENDING, include -> NotificationMessages.weeklySpending(SpendingSignals.Level.MORE, LocalDate.parse("2026-11-28"),
+                Money.eur(1234567), Money.eur(123456), "Going out", Money.eur(123456), COUNTERPARTY, include, false));
         FIXTURES.put(NotificationKind.WEEKLY_DIGEST, include -> NotificationMessages.weeklyDigest(3, 1, 2));
     }
 
@@ -73,6 +82,10 @@ class NotificationPrivacyTest {
         STALE_FIXTURES.put(NotificationKind.BUDGET_NEAR, include -> NotificationMessages.budgetNear("Going out", Money.eur(123456), Money.eur(1234567), include, true));
         STALE_FIXTURES.put(NotificationKind.FREE_TO_SPEND_LOW, include -> NotificationMessages.freeToSpendLow(Money.eur(-123456), include, true));
         STALE_FIXTURES.put(NotificationKind.BUSINESS_AVAILABLE_LOW, include -> NotificationMessages.businessAvailableLow(Money.eur(-123456), include, true));
+        STALE_FIXTURES.put(NotificationKind.SPENDING_HIGH,
+                include -> NotificationMessages.spendingHigh(12, "Going out", YearMonth.of(2026, 11), Money.eur(1234567), Money.eur(123456), include, true));
+        STALE_FIXTURES.put(NotificationKind.WEEKLY_SPENDING, include -> NotificationMessages.weeklySpending(SpendingSignals.Level.LESS, LocalDate.parse("2026-11-28"),
+                Money.eur(123456), Money.eur(1234567), "Going out", Money.eur(123456), COUNTERPARTY, include, true));
         STALE_FIXTURES.put(NotificationKind.FORECAST_LOW,
                 include -> NotificationMessages.forecastLow(Money.eur(-123456), LocalDate.parse("2026-12-18"), include, true));
     }
@@ -143,7 +156,7 @@ class NotificationPrivacyTest {
     @Test
     void aMoneyWarningWithAStalePartHoldsNoAmountEvenWithTheSwitchOnAndSaysTheFigureMayBeOutOfDate() {
         assertThat(STALE_FIXTURES.keySet()).containsExactlyInAnyOrder(NotificationKind.BUDGET_NEAR, NotificationKind.BUDGET_PASSED, NotificationKind.FREE_TO_SPEND_LOW,
-                NotificationKind.BUSINESS_AVAILABLE_LOW, NotificationKind.FORECAST_LOW);
+                NotificationKind.BUSINESS_AVAILABLE_LOW, NotificationKind.FORECAST_LOW, NotificationKind.SPENDING_HIGH, NotificationKind.WEEKLY_SPENDING);
         STALE_FIXTURES.forEach((kind, build) -> {
             for (boolean include : new boolean[] {true, false}) {
                 NotificationMessage message = build.apply(include);
@@ -218,6 +231,34 @@ class NotificationPrivacyTest {
         assertThat(goalOn.text()).contains("It is short by €50.00. The account is Everyday current account.");
         for (NotificationMessage message : List.of(price, priceOn, missing, missingOn, goal, goalOn)) {
             assertThat(message.priority()).isEqualTo(4);
+        }
+    }
+
+    @Test
+    void theWeeklySpendingMessageSaysHowTheWeekWentAndOnlyWithTheSwitchOnHowMuch() {
+        LocalDate to = LocalDate.parse("2026-11-28");
+        NotificationMessage off = NotificationMessages.weeklySpending(SpendingSignals.Level.LESS, to, Money.eur(9_000), Money.eur(12_000), "Going out",
+                Money.eur(2_500), COUNTERPARTY, false, false);
+        NotificationMessage on = NotificationMessages.weeklySpending(SpendingSignals.Level.LESS, to, Money.eur(9_000), Money.eur(12_000), "Going out",
+                Money.eur(2_500), COUNTERPARTY, true, false);
+        NotificationMessage nothingAbove = NotificationMessages.weeklySpending(SpendingSignals.Level.USUAL, to, Money.eur(9_000), Money.eur(9_000), null, null, null,
+                true, false);
+
+        assertThat(off.title()).isEqualTo("Your week");
+        assertThat(off.text()).isEqualTo("You spent less than usual in the seven days up to 2026-11-28. Furthest above usual: Going out.");
+        assertThat(on.text()).isEqualTo("You spent less than usual in the seven days up to 2026-11-28. Everyday spending was €90.00, usually €120.00."
+                + " Furthest above usual: Going out, by €25.00. Most of it went to " + COUNTERPARTY + ".");
+        assertThat(nothingAbove.text()).isEqualTo("You spent about as much as usual in the seven days up to 2026-11-28. Everyday spending was €90.00, usually €90.00.");
+        assertThat(off.pagePath()).isEqualTo("/");
+    }
+
+    @Test
+    void withAStalePartTheWeekIsOnlyCalledMoreNeverLessOrAsUsual() {
+        for (SpendingSignals.Level level : SpendingSignals.Level.values()) {
+            NotificationMessage message = NotificationMessages.weeklySpending(level, LocalDate.parse("2026-11-28"), Money.eur(1), Money.eur(1), null, null, null, true, true);
+
+            assertThat(message.text()).as(level.name()).startsWith(level == SpendingSignals.Level.MORE ? "You spent more than usual in the seven days up to 2026-11-28."
+                    : "The seven days up to 2026-11-28 cannot be compared with a usual week yet.");
         }
     }
 

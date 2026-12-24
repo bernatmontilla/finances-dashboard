@@ -14,17 +14,20 @@ import finances.categories.CategoryService;
 import finances.categories.SpendingService;
 import finances.money.Freshness;
 import finances.money.MonthlyReview;
+import finances.money.SpendingSignals;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.YearMonth;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.stream.Collectors;
 import org.springframework.stereotype.Service;
 
 /**
@@ -98,9 +101,10 @@ public class MonthlyReviewService {
     /**
      * The spending of the running month, compared with the same part of the months before; {@code any} is false without a single booked row.
      * {@code spending} is all of it, {@code everyday} the same without the bills ({@link Bills}) and {@code bills} what those add up to.
+     * {@code high} are the categories whose everyday spending runs well above their usual, and {@code week} the seven days up to yesterday.
      */
     public record SoFar(YearMonth month, MonthlyReview.Spending spending, MonthlyReview.Spending everyday, MonthlyReview.PayeeLine bills, boolean any,
-            Optional<FixedCostBasis> basis, List<MonthlyReview.Gap> gaps) {
+            List<SpendingSignals.High> high, SpendingSignals.Week week, Optional<FixedCostBasis> basis, List<MonthlyReview.Gap> gaps) {
 
         /** Whether there are bills in this month or in the usual one: without any, everyday spending is all spending. */
         public boolean hasBills() {
@@ -139,10 +143,85 @@ public class MonthlyReviewService {
     public SoFar soFar(Map<Long, Freshness.Stale> stale) {
         YearMonth month = thisMonth();
         Optional<YearMonth> start = historyStart();
-        SpendingService.Payments payments = payments(month);
+        SpendingService.Payments whole = wholeMonths(month);
+        SpendingService.Payments payments = through(month, whole);
         Set<Long> billIds = billsUpTo(month);
-        return new SoFar(month, compared(month, start, payments), compared(month, start, payments.without(billIds)), billsLine(month, start, payments.counted(), billIds),
-                start.isPresent(), budgets.basis(), gaps(month, budgets.basis(), stale));
+        MonthlyReview.Spending everyday = compared(month, start, payments.without(billIds));
+        Reach reach = reach(whole.without(billIds), stale);
+        return new SoFar(month, compared(month, start, payments), everyday, billsLine(month, start, payments.counted(), billIds), start.isPresent(),
+                high(month, reach, whole.without(billIds)), week(accounts.today().minusDays(1), whole, billIds, reach), budgets.basis(),
+                gaps(month, budgets.basis(), stale));
+    }
+
+    /** A week of everyday spending, with the name of the category furthest above its usual week (empty when none is). */
+    public record NamedWeek(SpendingSignals.Week week, Optional<String> category) {
+    }
+
+    /** The everyday spending of the seven days up to and including {@code to}, against the weeks before (docs/decisions/spending-messages.md); {@code stale} as in {@link #review}. */
+    public NamedWeek week(LocalDate to, Map<Long, Freshness.Stale> stale) {
+        YearMonth month = YearMonth.from(to);
+        SpendingService.Payments whole = wholeMonths(month);
+        Set<Long> billIds = billsUpTo(month);
+        SpendingSignals.Week week = week(to, whole, billIds, reach(whole.without(billIds), stale));
+        return new NamedWeek(week, week.above().flatMap(above -> categories.categories().stream().filter(category -> category.id() == above.categoryId()).findFirst())
+                .map(Category::name));
+    }
+
+    /** The categories whose everyday spending runs well above their usual in the running month, the furthest above first. */
+    public List<SpendingSignals.High> high() {
+        YearMonth month = thisMonth();
+        SpendingService.Payments everyday = wholeMonths(month).without(billsUpTo(month));
+        return high(month, reach(everyday, Map.of()), everyday);
+    }
+
+    /**
+     * The days for which all the accounts that are paid from have data: from the first booked payment of the account that starts last, up to the last whole
+     * day before the delivery of the one that was delivered longest ago. {@code until} is empty when one of them is stale or was never delivered. An archived
+     * account has nothing to come, so it does not count for {@code until}.
+     */
+    private record Reach(Optional<LocalDate> from, Optional<LocalDate> until) {
+    }
+
+    /** An account that starts late would make the usual too low, and one that was not delivered lately the last days: see {@link Reach}. */
+    private Reach reach(SpendingService.Payments everyday, Map<Long, Freshness.Stale> stale) {
+        Set<Long> paidFrom = everyday.counted().stream().map(SpendingService.Payment::accountId).collect(Collectors.toSet());
+        List<Account> used = accounts.everyAccount().stream().filter(account -> paidFrom.contains(account.id())).toList();
+        List<Long> open = used.stream().filter(account -> !account.archived()).map(Account::id).toList();
+        Map<Long, LocalDate> first = transactions.firstBooked();
+        Map<Long, Instant> delivered = transactions.lastDelivered();
+        // The private-expenses source always delivers from January of last year on, so its first expense is the first there was.
+        Optional<LocalDate> from = used.stream().filter(account -> account.source() != Source.BOOKKEEPING).map(account -> first.get(account.id()))
+                .filter(Objects::nonNull).max(Comparator.naturalOrder()).or(this::firstBooked);
+        boolean known = open.stream().allMatch(id -> !stale.containsKey(id) && delivered.containsKey(id));
+        return new Reach(from, known ? open.stream().map(id -> delivered.get(id).atZone(accounts.zone()).toLocalDate().minusDays(1)).min(Comparator.naturalOrder())
+                : Optional.empty());
+    }
+
+    /** A counterparty with a bank account number can be a person, and a person's name never leaves in a message (hard rule 7): it counts without its name. */
+    private static SpendingSignals.Week week(LocalDate to, SpendingService.Payments whole, Set<Long> billIds, Reach reach) {
+        Set<Long> unnamed = whole.payees().stream().filter(payee -> payee.payments().stream().anyMatch(SpendingService.Payment::toAccount))
+                .flatMap(payee -> payee.payments().stream()).map(SpendingService.Payment::transactionId).collect(Collectors.toSet());
+        return SpendingSignals.week(to, reach.from(), whole.without(billIds).payees().stream().flatMap(payee -> payee.payments().stream()
+                .map(payment -> new SpendingSignals.Spent(payment.booked(), payment.categoryId(), unnamed.contains(payment.transactionId()) ? "" : payee.name(),
+                        Math.negateExact(payment.cents())))).toList(), reach.until().filter(day -> !day.isBefore(to)).isPresent());
+    }
+
+    /** {@code whole} is the everyday spending of whole months; only the months for which every account has data count as usual. */
+    private List<SpendingSignals.High> high(YearMonth month, Reach reach, SpendingService.Payments whole) {
+        Optional<YearMonth> start = reach.from().map(YearMonth::from);
+        Map<Long, Set<Long>> paid = new HashMap<>();
+        for (SpendingService.Payment payment : through(month, whole).counted()) {
+            if (payment.categoryId() != null && payment.cents() < 0 && YearMonth.from(payment.booked()).equals(month)) {
+                paid.computeIfAbsent(payment.categoryId(), id -> new HashSet<>()).add(payment.transactionId());
+            }
+        }
+        Map<YearMonth, Map<Long, Long>> perMonth = whole.spending().spent();
+        Map<Long, SpendingSignals.Use> use = new HashMap<>();
+        paid.forEach((category, transactionIds) -> use.put(category, new SpendingSignals.Use(transactionIds.size(), (int) perMonth.entrySet().stream()
+                .filter(of -> of.getKey().isBefore(month) && !of.getKey().isBefore(start.orElse(month)) && of.getValue().getOrDefault(category, 0L) > 0).count())));
+        Map<Long, Long> usualMonth = new HashMap<>();
+        compared(month, start, whole).lines().forEach(line -> usualMonth.put(line.categoryId(), line.averageCents().orElse(0)));
+        return SpendingSignals.high(compared(month, start, through(month, whole)), usualMonth, use);
     }
 
     /** The everyday spending of a month up to the current one per counterparty, whatever its category. */
@@ -333,9 +412,14 @@ public class MonthlyReviewService {
 
     /** The month of the earliest booked row of any private account, the account of the private-expenses source included. */
     Optional<YearMonth> historyStart() {
+        return firstBooked().map(YearMonth::from);
+    }
+
+    /** The day of the earliest booked row of any private account, the account of the private-expenses source included. */
+    private Optional<LocalDate> firstBooked() {
         Map<Long, LocalDate> first = transactions.firstBooked();
         return accounts.everyAccount().stream().filter(account -> account.scope() == Scope.PRIVATE).map(account -> first.get(account.id()))
-                .filter(Objects::nonNull).min(Comparator.naturalOrder()).map(YearMonth::from);
+                .filter(Objects::nonNull).min(Comparator.naturalOrder());
     }
 
     /**

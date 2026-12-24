@@ -183,7 +183,10 @@ parts, page patterns) is in [DESIGN.md](DESIGN.md), with pictures in `design/`.
     threshold the owner sets; the forecast low point goes below the threshold the overview's
     forecast warning already uses (zero unless configured); *Business available* goes below zero or
     below a threshold the owner sets;
-  - fixed costs and goals: a fixed cost changed price or did not arrive; a savings goal fell behind;
+  - spending without a budget: a category runs well above its usual this month, at most once a month per category;
+    how everyday spending of the last seven days compares with a usual week, once a week, with the category furthest above its usual;
+  - fixed costs and goals: a fixed cost changed price or did not arrive; repeating spending was found
+    that may be a new one; a savings goal fell behind;
   - a weekly digest: how many rows wait in the inbox and how many proposals wait.
 - Each kind can be switched off.
 

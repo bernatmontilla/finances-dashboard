@@ -88,7 +88,7 @@ record FixedCostSort(Column column, Order order) {
 
     /** What the cost comes to in a year, in cents: the amount of one charge times how many times it is charged. */
     private static long perYearCents(FixedCostMonth month) {
-        return Math.multiplyExact(month.cost().amount().cents(), (long) month.cost().rhythm().perYear());
+        return month.cost().rhythm().yearlyCents(month.cost().amount().cents());
     }
 
     /** This month's charge date, else the next one; null for neither. */

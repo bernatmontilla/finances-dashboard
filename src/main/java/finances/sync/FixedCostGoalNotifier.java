@@ -3,6 +3,7 @@ package finances.sync;
 import finances.money.Money;
 import java.time.LocalDate;
 import java.time.YearMonth;
+import java.util.Comparator;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
@@ -13,7 +14,7 @@ import org.springframework.stereotype.Component;
 
 /**
  * Tells the owner when a fixed cost or a savings goal needs them (issue #321), after each daily sync run: a confirmed fixed cost whose latest charge
- * changed price, one whose charge did not arrive, a savings goal that is under water and one that is past its target date. Every message goes through {@link NotificationService#send},
+ * changed price, one whose charge did not arrive, repeating spending that may be a new one, a savings goal that is under water and one that is past its target date. Every message goes through {@link NotificationService#send},
  * which never throws, checks the owner's switch and sends an event once. The facts, and so the rules (the flags of a fixed cost, what "under water"
  * means), come from the same services the fixed costs page and the goals page use, so a page and a message cannot disagree.
  *
@@ -29,12 +30,21 @@ public class FixedCostGoalNotifier {
 
     private static final Logger LOG = LoggerFactory.getLogger(FixedCostGoalNotifier.class);
 
+    private static final String FOUND = "fixed_cost_found:";
+
     /** A running, confirmed fixed cost whose latest charge differs from its stored amount and was not kept: the charge (a transaction id) and the amounts. */
     public record PriceChange(long fixedCostId, long transactionId, String name, String counterparty, Money charged, Money stored) {
     }
 
     /** A running, confirmed fixed cost whose expected charge did not arrive: the month and date of the occurrence. */
     public record MissingCharge(long fixedCostId, YearMonth month, String name, String counterparty, LocalDate expected, Money stored) {
+    }
+
+    /**
+     * An open fixed-cost proposal: its id, the name of the counterparty and what it adds up to in a year. {@code name} is null for a counterparty with a
+     * bank account number: that can be a person, and a person's name never leaves (hard rule 7).
+     */
+    public record Found(long proposalId, String name, Money perYear) {
     }
 
     /** Where a goal stands: under water, covered, or not known (no balance, paused, no share, on an archived account). */
@@ -56,6 +66,9 @@ public class FixedCostGoalNotifier {
         List<PriceChange> priceChanges();
 
         List<MissingCharge> missingCharges();
+
+        /** Every open proposal of the fixed costs page; one the owner rejected is not in it. */
+        List<Found> found();
 
         /** Every open goal of every account, reached ones left out. */
         List<Goal> goals();
@@ -85,6 +98,7 @@ public class FixedCostGoalNotifier {
         }
         step("price", this::prices);
         step("missing", this::missing);
+        step("found", this::found);
         step("goals", this::goals);
         step("pastDate", this::pastDates);
     }
@@ -108,6 +122,19 @@ public class FixedCostGoalNotifier {
         for (MissingCharge charge : facts.missingCharges()) {
             notifications.send(NotificationKind.FIXED_COST_MISSING, "fixed_cost_missing:" + charge.fixedCostId() + ":" + charge.month(),
                     NotificationMessages.fixedCostMissing(charge.name(), charge.counterparty(), charge.expected(), charge.stored(), notifications.includeAmountsAndNames()));
+        }
+    }
+
+    /**
+     * One message for all the proposals that are newer than the newest one already told, with that newest one's id as the subject: ids only go up, so
+     * a proposal is told once, also after the newest one was rejected or added.
+     */
+    private void found() {
+        long told = notifications.highestSent(NotificationKind.FIXED_COST_FOUND, FOUND);
+        List<Found> fresh = facts.found().stream().filter(found -> found.proposalId() > told).sorted(Comparator.comparingLong(Found::proposalId).reversed()).toList();
+        if (!fresh.isEmpty()) {
+            notifications.send(NotificationKind.FIXED_COST_FOUND, FOUND + fresh.getFirst().proposalId(),
+                    NotificationMessages.fixedCostFound(fresh, notifications.includeAmountsAndNames()));
         }
     }
 

@@ -1157,7 +1157,7 @@
     <table th:unless="${view.empty}" class="table transactions-table" th:classappend="${showAccount} ? '' : 'no-account'" role="table" th:attr="aria-labelledby=${labelledBy}">
       <thead role="rowgroup">
         <tr role="row">
-          <th role="columnheader" scope="col" class="col-pick" th:if="${selecting}" th:text="#{transactions.select.column}"></th>
+          <th role="columnheader" scope="col" class="col-pick" th:if="${selecting}"><span class="visually-hidden" th:text="#{transactions.select.column}"></span></th>
           <th role="columnheader" scope="col" class="col-date sortable" th:if="${view.hasSort()}" th:attr="aria-sort=${view.sort.date.ariaSort}">
             <a th:href="${view.sort.date.href}" th:text="#{transactions.column.date}"></a>
             <span th:if="${view.sort.date.current}" class="sort-order" th:text="#{${view.sort.date.orderKey}}"></span>
@@ -1205,6 +1205,7 @@
             <time th:datetime="${row.date}" th:title="${row.longDate}" th:text="${row.shortDate}"></time>
           </td>
           <td role="cell" class="col-who">
+            <span th:if="${goneRow == row.id}" class="gone" th:id="${'row-' + changedId}"></span>
             <a class="who-link" th:id="${'row-' + row.id}" th:href="${row.href()}" th:title="${row.hasCounterparty()} ? ${row.counterparty}">
               <strong th:if="${row.hasCounterparty()}" th:text="${row.counterparty}"></strong>
               <strong th:unless="${row.hasCounterparty()}" class="muted" th:text="#{transactions.noCounterparty}"></strong>
@@ -1240,12 +1241,12 @@
                   <span th:if="${row.category.splitReview}" class="pending" th:text="#{transactions.split.check}"></span>
                 </th:block>
                 <th:block th:unless="${row.category.bySplit()}">
-                  <a th:if="${row.category.hasCategory()}" class="tag cat-name" th:href="${row.categoryHref()}" th:title="#{transactions.category.change}"
+                  <a th:if="${row.category.hasCategory()}" class="tag cat-name" th:href="${selecting} ? null : ${row.categoryHref()}" th:title="${selecting} ? null : #{transactions.category.change}"
                      th:attr="data-category=${row.category.categoryId},data-scope=${accountScopes != null ? accountScopes[row.accountId] : null}">
                     <span class="dot" th:classappend="${row.category.colourClass()}" aria-hidden="true"></span>
                     <span th:text="${row.category.name}"></span>
                   </a>
-                  <a th:unless="${row.category.hasCategory()}" class="tag warn" th:href="${row.categoryHref()}" th:title="#{transactions.category.change}" data-category=""
+                  <a th:unless="${row.category.hasCategory()}" class="tag warn" th:href="${selecting} ? null : ${row.categoryHref()}" th:title="${selecting} ? null : #{transactions.category.change}" data-category=""
                      th:attr="data-scope=${accountScopes != null ? accountScopes[row.accountId] : null}" th:text="#{transactions.noCategory.tag}"></a>
                   <span th:if="${row.category.hasCategory()}" class="muted how" th:text="#{${row.category.howKey()}}"></span>
                   <span th:if="${row.category.hasCategory() and row.category.archived}" class="pending" th:text="#{categories.archived}"></span>

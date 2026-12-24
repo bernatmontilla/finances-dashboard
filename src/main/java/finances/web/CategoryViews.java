@@ -485,7 +485,7 @@ final class CategoryViews {
                 .map(c -> new PickPill(c.id(), c.name(), CategoryColour.cssClass(c.id()), c.scope() == null ? null : c.scope().code())).toList(), none, back);
     }
 
-    /** The transaction whose category was just changed from the list; {@code category} is null for "no category". */
+    /** The transaction whose category was just changed from the list; {@code category} is null for "no category", {@code ruleHref} when there is no rule to offer. */
     record ChangedView(String who, String category, String ruleHref) {
 
         public boolean hasCategory() {

@@ -1214,8 +1214,8 @@ main.sections > section { margin: var(--space-4) 0; }
    a second target above it, so a row is as low as its three lines of text. The roles in the markup keep the table semantics. */
 .transactions-table { margin: var(--space-2) 0; }
 /* After a category is changed from the list the page comes back at its row: not under the top of the screen, and marked. */
-.transactions-table .who-link { scroll-margin-top: 40vh; }
-.transactions-table tr:has(:target) { background: var(--soft); }
+.transactions-table .who-link, .transactions-table .gone { scroll-margin-top: 40vh; }
+.transactions-table tr:has(.who-link:target) { background: var(--soft); }
 .transactions-table .who-link { display: flex; min-width: 0; }
 .transactions-table .who-link strong { display: block; min-width: 0; max-width: 30rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .transactions-table .who-sub { display: flex; flex-wrap: wrap; min-width: 0; max-width: 30rem; font-size: 0.875rem; }
@@ -1261,9 +1261,14 @@ main.sections > section { margin: var(--space-4) 0; }
   .transactions-table .how, .transactions-table .name-completed { display: none; }
   /* The category looks as low as a line of text; what is tapped is as high as any other control. */
   .transactions-table .category .tag { min-height: 0; padding: 0 var(--space-2); font-size: 0.8125rem; }
-  .transactions-table .category a::after { content: ""; position: absolute; inset: 50% 0 auto; min-height: var(--tap); transform: translateY(-50%); }
+  .transactions-table .category a[href]::after { content: ""; position: absolute; inset: 50% 0 auto; min-height: var(--tap); transform: translateY(-50%); }
   .table.transactions-table td.col-pick { grid-column: 1 / -1; grid-row: 4; color: var(--text); }
   .table.transactions-table td.col-date, .table.transactions-table td.col-account { display: none; }
+  /* While choosing rows a tap on the row ticks it and only the name leads away, so no tick is lost by a tap beside it. */
+  .several-form .transactions-table .who-link::after { content: none; }
+  .several-form .transactions-table .who-link { position: relative; z-index: 1; }
+  .several-form .table.transactions-table td.col-pick { position: static; }
+  .several-form .transactions-table label.check::after { content: ""; position: absolute; inset: 0; }
 }
 /* A phone with large letters: nothing stands beside the name any more, so no name is cut to a few letters and no category breaks inside a word. */
 @media (max-width: 17.99rem) {
@@ -1288,7 +1293,7 @@ main.sections > section { margin: var(--space-4) 0; }
   .table.transactions-table td.col-who a.who-link { display: flex; }
   /* Fixed column widths: the counterparty takes what is left and cuts its text to one line, so no long name or tag can push the table wider than the screen. */
   .table.transactions-table { table-layout: fixed; }
-  .table.transactions-table th.col-pick { width: 4.5rem; }
+  .table.transactions-table th.col-pick { width: 3rem; }
   .table.transactions-table th.col-date { width: 8.5rem; }
   .table.transactions-table th.col-amount { width: 7.5rem; }
   .table.transactions-table th.col-category { width: 30%; }
@@ -1298,6 +1303,13 @@ main.sections > section { margin: var(--space-4) 0; }
   .transactions-table .who-link strong, .transactions-table .who-sub { max-width: none; }
   /* The column head already says "Choose": the word beside the box is only for the phone block. */
   .transactions-table td.col-pick label span { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+}
+/* On a tablet the name gets the room: the other columns are narrower, and how the category was set is on the page of the transaction. */
+@media (min-width: 43.75rem) and (max-width: 63.99rem) {
+  .table.transactions-table th.col-date { width: 6rem; }
+  .table.transactions-table th.col-category { width: 24%; }
+  .table.transactions-table th.col-account { width: 18%; }
+  .table.transactions-table .how { display: none; }
 }
 
 /* To do, the card and "Up next" (issue #742): one column, side by side from 64rem. */

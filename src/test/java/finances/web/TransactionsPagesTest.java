@@ -376,6 +376,37 @@ class TransactionsPagesTest {
     }
 
     @Test
+    void aRowThatLeavesTheListWithItsNewCategoryBringsThePageBackToTheRowBesideIt() throws Exception {
+        long id = accounts.addManual("Beside Account", Scope.PRIVATE, Kind.CURRENT, "").id();
+        transactions.deliver(id, Source.CSV, List.of(bookedWithout(null, -500, "Beside Shop", "one", "BS-1"), bookedWithout(null, -600, "Beside Gym", "two", "BS-2")));
+        long row = idOf(id, "BS-1");
+        long beside = idOf(id, "BS-2");
+        String list = "category=none&account=" + id;
+
+        HttpResponse<String> saved = post("/transactions/" + row + "/category",
+                Map.of("category", String.valueOf(categoryByName("Groceries")), "return", "list", "back", list, "near", String.valueOf(beside)));
+
+        String location = saved.headers().firstValue("Location").orElse("");
+        assertThat(location).contains("&changed=" + row + "&near=" + beside).endsWith("#row-" + row);
+        String page = get(location.substring(location.indexOf("/transactions"), location.indexOf('#'))).body();
+        assertThat(page).contains("Beside Shop: Groceries").contains("<span class=\"gone\" id=\"row-" + row + "\"></span>").contains("id=\"row-" + beside + "\"");
+        assertThat(get("/transactions?account=" + id + "&changed=" + row + "&near=" + beside).body()).as("the row itself is there").doesNotContain("class=\"gone\"");
+        assertThat(get("/transactions?" + list + "&changed=" + row + "&near=x").body()).doesNotContain("class=\"gone\"");
+    }
+
+    @Test
+    void aRowWithoutACounterpartyOffersNoRuleAndWhileChoosingRowsACategoryLeadsNowhere() throws Exception {
+        long id = accounts.addManual("Nameless Account", Scope.PRIVATE, Kind.CURRENT, "").id();
+        transactions.deliver(id, Source.CSV, List.of(bookedWithout(null, -500, null, "one", "NL-1")));
+        long row = idOf(id, "NL-1");
+        categories.setHand(row, categoryByName("Groceries"));
+
+        assertThat(get("/transactions?changed=" + row).body()).contains("(no counterparty): Groceries").doesNotContain("Make it a rule");
+        assertThat(get("/transactions?account=" + id).body()).contains("/transactions/" + row + "?back=account%3D" + id + "#category");
+        assertThat(get("/transactions?select=1&account=" + id).body()).as("a tap would lose the ticks").contains("class=\"tag cat-name\"").doesNotContain("#category");
+    }
+
+    @Test
     void aCategoryThatDoesNotFitIsRefusedFromTheListWithItsReasonAndNothingChanges() throws Exception {
         long id = accounts.addManual("Refuse Account", Scope.PRIVATE, Kind.CURRENT, "").id();
         transactions.deliver(id, Source.CSV, List.of(bookedWithout(null, -500, "Refuse Shop", "one", "RF-1")));

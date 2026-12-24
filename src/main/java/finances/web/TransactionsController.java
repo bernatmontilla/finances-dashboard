@@ -164,6 +164,10 @@ class TransactionsController {
             List<Long> shownIds = found.items().stream().map(Transaction::id).toList();
             Map<Long, Transfer> transferViews = transfers.transfers(shownIds);
             model.addAttribute("transactions", TransactionViews.page(found, PATH, form, sorted, assignments, transferViews, transfers.inProposals(shownIds), selecting, today));
+            rowId("changed").filter(id -> !shownIds.contains(id)).ifPresent(id -> rowId("near").filter(shownIds::contains).ifPresent(near -> {
+                model.addAttribute("changedId", id);
+                model.addAttribute("goneRow", near);
+            }));
             if (allTicked) {
                 // Every box that is not disabled: a transfer between own accounts cannot be given a category.
                 model.addAttribute("tickedIds", ((TransactionViews.PageView) model.getAttribute("transactions")).rows().stream()
@@ -571,17 +575,25 @@ class TransactionsController {
     /** The list the row stands in, at that row; the address is rebuilt from the known filters, so nothing else a request carried survives. */
     private static String backToList(long id) {
         String href = TransactionViews.listContext(currentBack()).href(PATH);
-        return "redirect:" + href + (href.contains("?") ? "&" : "?") + "changed=" + id + "#row-" + id;
+        // The row beside it: a row that leaves the list with its new category (the list of rows without one) still brings the page back to its place.
+        String near = rowId("near").map(row -> "&near=" + row).orElse("");
+        return "redirect:" + href + (href.contains("?") ? "&" : "?") + "changed=" + id + near + "#row-" + id;
+    }
+
+    /** The id of a row in a parameter of the current request; empty for anything that is not a number. */
+    private static java.util.Optional<Long> rowId(String name) {
+        String text = requestParameter(name);
+        return text == null || !text.matches("[0-9]{1,18}") ? java.util.Optional.empty() : java.util.Optional.of(Long.parseLong(text));
     }
 
     /** What was just changed from the list ({@code changed} in the address), read again from the stored row; empty for anything that is not such a row. */
     private java.util.Optional<CategoryViews.ChangedView> changed(TransactionViews.FilterForm form, TransactionSort sort, int page) {
-        String id = requestParameter("changed");
-        if (id == null || !id.matches("[0-9]{1,18}")) {
+        Long id = rowId("changed").orElse(null);
+        if (id == null) {
             return java.util.Optional.empty();
         }
         try {
-            Transaction one = transactions.get(Long.parseLong(id));
+            Transaction one = transactions.get(id);
             CategoryViews.Label label = CategoryViews.label(categories.assignment(one.id()));
             String back = TransactionViews.backQuery(form, sort, page);
             UriComponentsBuilder rule = UriComponentsBuilder.fromPath(PATH + "/" + one.id()).queryParam("offer", "1");
@@ -589,7 +601,7 @@ class TransactionsController {
                 rule.queryParam("back", back);
             }
             return java.util.Optional.of(new CategoryViews.ChangedView(one.shownCounterparty(), label.hasCategory() ? label.name() : null,
-                    rule.build().encode().toUriString() + "#category"));
+                    !label.hasCategory() || categories.offer(id).isEmpty() ? null : rule.build().encode().toUriString() + "#category"));
         } catch (TransactionException e) {
             return java.util.Optional.empty();
         }

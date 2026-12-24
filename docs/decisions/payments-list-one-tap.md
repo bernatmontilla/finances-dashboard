@@ -27,6 +27,11 @@ In the order of names and not of use, because that needs no count over every tra
 then keeps its place. The script hides the categories that do not fit the scope of the row's account;
 the server refuses them whatever the page shows.
 
+A row can leave the list with its new category (the list of transactions without one): the script posts
+the row beside it as `near`, and the page comes back there. While choosing several rows a category is
+plain text and a tap on a row ticks it, so no tick is lost. The table of an account page has no dialog:
+a category there opens the transaction at its category.
+
 **The transaction page** offers the most used categories as buttons on every transaction (before: only
 on one that was filed automatically) and folds the complete list under "All categories".
 

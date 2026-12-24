@@ -365,6 +365,8 @@
       part("who").textContent = row.querySelector(".who-link").textContent.trim();
       part("amount").textContent = row.querySelector(".col-amount").textContent.trim();
       part("open").href = row.querySelector(".who-link").href;
+      var beside = row.nextElementSibling || row.previousElementSibling;
+      form.elements.near.value = beside ? beside.querySelector(".who-link").id.replace("row-", "") : "";
       part("all").hidden = !category;
       part("all").href = "/transactions?category=" + category;
       Array.prototype.forEach.call(form.querySelectorAll("button.pill"), function (pill) {
@@ -379,7 +381,7 @@
       dialog.showModal();
     }
 
-    Array.prototype.forEach.call(document.querySelectorAll(".transactions-table a.tag[data-category]"), function (chip) {
+    Array.prototype.forEach.call(document.querySelectorAll(".transactions-table a.tag[href][data-category]"), function (chip) {
       chip.setAttribute("aria-haspopup", "dialog");
       chip.addEventListener("click", function (event) {
         // A new tab or window (a modifier key) stays what the browser makes of it.

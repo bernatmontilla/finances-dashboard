@@ -148,7 +148,7 @@
       <p id="set" th:if="${setCount != null}" class="notice" role="status" th:text="#{transactions.select.done(${setCount})}"></p>
       <p id="changed" th:if="${changed != null}" class="notice" role="status" th:with="who=${changed.who} ?: #{transactions.noCounterparty}">
         <span th:text="${changed.hasCategory()} ? #{review.one.done(${who}, ${changed.category})} : #{review.one.doneNone(${who})}"></span>
-        <a th:if="${changed.hasCategory()}" th:href="${changed.ruleHref}" th:text="#{review.one.rule}"></a>
+        <a th:if="${changed.ruleHref != null}" th:href="${changed.ruleHref}" th:text="#{review.one.rule}"></a>
       </p>
       <p th:if="${selectError != null}" class="error" role="alert" th:text="#{${selectError}}"></p>
       <p th:if="${selecting}" class="muted" th:text="#{transactions.select.intro}"></p>
@@ -208,6 +208,7 @@
       <form method="post" action="">
         <input type="hidden" name="return" th:value="'list'">
         <input type="hidden" name="back" th:value="${pick.back}">
+        <input type="hidden" name="near" value="">
         <div class="pills">
           <button th:each="p : ${pick.pills}" type="submit" name="category" th:value="${p.id}" class="pill" th:attr="data-scope=${p.scope}">
             <span class="dot" th:classappend="${p.colour}" aria-hidden="true"></span>

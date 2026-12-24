@@ -315,10 +315,10 @@
     }
   }
 
-  // An old link to a section of /settings (a bookmark, a notification already sent): the address of /settings answers with the first Settings page and the browser keeps the
-  // fragment, so the tabs name where that section lives now (data-moved-<section>, written by the server, issue #730). Without the script the first page opens.
+  // An old link to a section of /settings (a bookmark, a notification already sent): the menu of Settings names where that section lives now
+  // (data-moved-<section>, written by the server, issue #730). Without the script the menu opens.
   function movedSection() {
-    var row = document.querySelector(".tabs[data-moved-bank]");
+    var row = document.querySelector("[data-moved-bank]");
     var section = window.location.hash.slice(1);
     if (!row || !/^[a-z-]+$/.test(section)) {
       return;

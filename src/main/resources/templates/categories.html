@@ -10,35 +10,32 @@
     <div th:replace="~{fragments :: settingsTabs('categories')}"></div>
     <p class="purpose" th:text="#{categories.purpose}"></p>
     <details th:replace="~{fragments :: help('categories.title', 'categories.intro')}"></details>
-    <p>
+    <p class="page-links">
       <a th:href="@{/rules}" th:text="#{categories.rules(${ruleCount})}"></a>
-    </p>
-    <p>
       <a th:href="@{/history-cleanup}" th:text="#{nav.settings.historyCleanup}"></a>
-    </p>
-    <p>
       <a th:href="@{/review}" th:text="#{review.link}"></a>
+      <a href="#add-category" th:text="#{categories.add}"></a>
     </p>
     <p th:replace="~{fragments :: error}"></p>
 
     <ul class="list categories">
       <li th:each="row : ${categories}" th:id="${'category-' + row.id}">
-        <span class="row-head">
-          <span class="dot" th:classappend="${row.colourClass()}" aria-hidden="true"></span>
-          <span class="who">
-            <strong th:text="${row.name}"></strong>
-            <span class="muted">
-              <span th:text="#{${row.scopeKey}}"></span>
-              <span th:if="${row.archived}" class="pending" th:text="#{categories.archived}"></span>
-            </span>
-            <span class="muted" th:text="#{categories.usage(${row.rules}, ${row.byHand}, ${row.byRule})}"></span>
-            <span th:if="${row.hasSplits()}" class="muted" th:text="#{categories.usage.split(${row.bySplit})}"></span>
-            <span th:if="${row.hasFixedCosts()}" class="muted" th:text="#{categories.usage.fixedcosts(${row.fixedCosts})}"></span>
-          </span>
-        </span>
         <details class="details category-menu fold-marker">
-          <summary><span th:text="#{categories.menu}"></span><span class="visually-hidden" th:text="${' ' + row.name}"></span></summary>
+          <summary>
+            <span class="dot" th:classappend="${row.colourClass()}" aria-hidden="true"></span>
+            <strong class="who" th:text="${row.name}"></strong>
+            <span th:if="${row.archived}" class="pending" th:text="#{categories.archived}"></span>
+            <span class="muted" th:text="#{categories.count(${row.byHand + row.byRule + row.bySplit})}"></span>
+          </summary>
           <div class="category-changes">
+            <p class="muted">
+              <span th:text="#{categories.usage.scope(#{${row.scopeKey}})}"></span>
+              <span th:if="${row.hasRules()}" th:text="#{categories.usage.rules(${row.rules})}"></span>
+              <span th:if="${row.byHand gt 0}" th:text="#{categories.usage.byHand(${row.byHand})}"></span>
+              <span th:if="${row.byRule gt 0}" th:text="#{categories.usage.byRule(${row.byRule})}"></span>
+              <span th:if="${row.hasSplits()}" th:text="#{categories.usage.split(${row.bySplit})}"></span>
+              <span th:if="${row.hasFixedCosts()}" th:text="#{categories.usage.fixedcosts(${row.fixedCosts})}"></span>
+            </p>
             <form method="post" th:action="@{/categories/{id}/rename(id=${row.id})}" class="rename">
               <div class="field">
                 <label th:for="${'name-' + row.id}" th:text="#{categories.rename.label}"></label>

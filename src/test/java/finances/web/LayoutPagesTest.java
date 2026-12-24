@@ -285,10 +285,32 @@ class LayoutPagesTest {
     }
 
     @Test
-    void settingsOpensItsFirstTabAndTheTabsAreOneRowOfSixOnEveryPageThatIsATab() throws Exception {
+    void everyPageNamesTheIconOfTheAppAndEachIsServedFromTheApp() throws Exception {
+        String head = get("/").body().split("</head>")[0];
+        assertThat(head).contains("rel=\"icon\" type=\"image/png\" sizes=\"192x192\" href=\"/icon-192.png\"").contains("rel=\"apple-touch-icon\" href=\"/apple-touch-icon.png\"")
+                .contains("rel=\"manifest\" href=\"/manifest.json\"");
+        Map<String, String> served = Map.of("/icon-192.png", "image/png", "/icon-512.png", "image/png", "/apple-touch-icon.png", "image/png",
+                "/manifest.json", "application/json");
+        for (Map.Entry<String, String> file : served.entrySet()) {
+            HttpResponse<String> answer = get(file.getKey());
+            assertThat(answer.statusCode()).as(file.getKey()).isEqualTo(200);
+            assertThat(answer.headers().firstValue("Content-Type").orElse("")).as(file.getKey()).startsWith(file.getValue());
+        }
+        Matcher icons = Pattern.compile("\"src\": \"([^\"]+)\"").matcher(get("/manifest.json").body());
+        while (icons.find()) {
+            assertThat(served).as("an icon the manifest names").containsKey(icons.group(1));
+        }
+    }
+
+    @Test
+    void settingsOpensAShortMenuOfItsPagesAndTheTabsAreOneRowOfSixOnEveryPageThatIsATab() throws Exception {
         HttpResponse<String> settings = get("/settings");
-        assertThat(settings.statusCode()).isEqualTo(302);
-        assertThat(settings.headers().firstValue("Location").orElseThrow()).endsWith("/categories");
+        assertThat(settings.statusCode()).as("a page of its own again: the menu, not the first tab").isEqualTo(200);
+        String menu = settings.body().substring(settings.body().indexOf("<ul class=\"settings-menu"), settings.body().indexOf("</ul>", settings.body().indexOf("<ul class=\"settings-menu")));
+        assertThat(menu).containsSubsequence("href=\"/categories\"", "href=\"/transfers/own-ibans\"", "href=\"/settings/sources\"", "href=\"/settings/notifications\"",
+                "href=\"/settings/backup\"", "href=\"/settings/appearance\"");
+        assertThat(count(menu, "class=\"muted\"")).as("one line about each").isEqualTo(6);
+        assertThat(settings.body()).containsPattern("href=\"/settings\" aria-current=\"true\">Settings</a>");
         String page = get("/categories").body();
         assertThat(page).contains("aria-label=\"Pages of Settings\"").containsPattern("aria-current=\"page\">Categories and rules</a>");
         int tabs = page.indexOf("aria-label=\"Pages of Settings\"");
@@ -297,7 +319,7 @@ class LayoutPagesTest {
             assertThat(row).contains("href=\"" + href + "\"");
         }
         // The map of the old sections: the script sends an old /settings#section link to the page that holds the section now.
-        assertThat(row).contains("data-moved-bank=\"/settings/sources#bank\"").contains("data-moved-after-tax=\"/settings/sources#after-tax\"")
+        assertThat(menu).contains("data-moved-bank=\"/settings/sources#bank\"").contains("data-moved-after-tax=\"/settings/sources#after-tax\"")
                 .contains("data-moved-private-expenses=\"/settings/sources#private-expenses\"").contains("data-moved-business-fixed-costs=\"/settings/sources#business-fixed-costs\"")
                 .contains("data-moved-forecast=\"/settings/sources#forecast\"").contains("data-moved-notifications=\"/settings/notifications\"")
                 .contains("data-moved-backup=\"/settings/backup\"").contains("data-moved-theme=\"/settings/appearance\"");

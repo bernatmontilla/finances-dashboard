@@ -1009,7 +1009,22 @@ form.card details.details > .field:first-of-type { margin-top: var(--space-2); }
 .categories .row-head, .rules .row-head { display: flex; gap: var(--space-2); align-items: baseline; min-width: 0; }
 .categories .row-head > .dot, .rules .dot { align-self: center; }
 .categories .who, .rules .who { display: flex; flex-direction: column; min-width: 0; }
-details.category-menu > summary { display: inline-flex; align-items: center; min-height: var(--tap); cursor: pointer; }
+/* A category is one line: its dot, its name and how much stands on it; the whole line opens its changes. */
+ul.categories > li { padding: 0; }
+ul.categories details.category-menu { margin: 0; }
+details.category-menu > summary { display: flex; align-items: center; gap: var(--space-2); min-height: var(--tap); cursor: pointer; }
+details.category-menu > summary::marker { content: ""; }
+details.category-menu > summary::-webkit-details-marker { display: none; }
+details.category-menu > summary > .who { flex: 1 1 auto; overflow-wrap: anywhere; }
+details.category-menu > summary > .muted { font-size: 0.875rem; text-align: right; }
+.category-changes > p { margin: 0; }
+.page-links { display: flex; flex-wrap: wrap; gap: 0 var(--space-4); margin: 0 0 var(--space-3); }
+.page-links a { display: inline-flex; align-items: center; min-height: var(--tap); }
+/* The menu of Settings: one line per page and what it is for; the whole row is the link. */
+.settings-menu { list-style: none; margin: var(--space-3) 0; padding-block: var(--space-2); }
+.settings-menu li + li { border-top: 1px solid var(--line); }
+.settings-menu a { display: flex; flex-direction: column; justify-content: center; min-height: var(--tap); padding: var(--space-3) 0; text-decoration: none; }
+.settings-menu strong { text-decoration: underline; }
 details.category-menu > .category-changes { display: flex; flex-direction: column; gap: var(--space-2); padding: var(--space-1) 0 var(--space-2); }
 details.category-menu .rename { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: end; }
 details.category-menu .rename .field { margin: 0; }

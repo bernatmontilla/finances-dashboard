@@ -173,6 +173,8 @@ class PrivateExpensesPagesTest {
         assertThat(transactions).contains("Private expenses from the bookkeeping tool:").contains("Corner Grocery").contains("Example Gym")
                 .contains("Private expenses (bookkeeping)").contains("\u2212 \u20ac12.34").contains("€5.00").contains("Out: -€16.34").contains("In: €0.00")
                 .doesNotContain(StaleSign.SIGN);
+        assertThat(transactions).containsOnlyOnce("class=\"source-line\"");
+        assertThat(transactions.indexOf("class=\"source-line\"")).as("on time: the age stands under the list").isGreaterThan(transactions.indexOf("</table>"));
         assertThat(get("/transactions?q=gym").body()).contains("Example Gym").doesNotContain("\u2212 \u20ac12.34");
         assertThat(get("/transactions?account=" + bookkeepingAccountId()).body()).contains("Corner Grocery").contains("Example Gym");
         assertThat(get("/transactions?scope=private&direction=in").body()).as("a refund is listed but is no income").contains("€5.00");
@@ -282,7 +284,9 @@ class PrivateExpensesPagesTest {
                 .contains(StaleSign.SIGN).contains("the source could not be used: the source answered with a status other than 200")
                 .doesNotContain("leaky-secret");
         assertNoSecretsIn(failed);
-        assertThat(get("/transactions").body()).contains(StaleSign.SIGN).contains("Corner Grocery");
+        String list = get("/transactions").body();
+        assertThat(list).contains(StaleSign.SIGN).contains("Corner Grocery").containsOnlyOnce("class=\"source-line\"");
+        assertThat(list.indexOf("class=\"source-line\"")).as("out of date: the age stands above the list").isLessThan(list.indexOf("<table"));
         assertThat(get("/").body()).as("the Needs you card names the stale source and links to its settings (issue #379)")
                 .contains("id=\"stale-private-expenses\"").contains("The private-expenses source is out of date.").contains("href=\"/settings/sources#private-expenses\"")
                 .doesNotContain("leaky-secret");

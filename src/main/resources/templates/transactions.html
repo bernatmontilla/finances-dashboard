@@ -12,8 +12,8 @@
     <form method="get" th:action="@{/transactions}" class="filter-form card" role="search">
       <div class="filter-main">
         <div class="field filter-q">
-          <label for="q" th:text="#{transactions.filter.q}"></label>
-          <input id="q" name="q" type="search" maxlength="100" autocomplete="off" th:value="${form.q}">
+          <label for="q" th:text="#{transactions.filter.q.label}"></label>
+          <input id="q" name="q" type="search" th:aria-label="#{transactions.filter.q}" th:placeholder="#{transactions.filter.q.hint}" maxlength="100" autocomplete="off" th:value="${form.q}">
         </div>
         <div class="field">
           <label for="month" th:text="#{transactions.filter.month}"></label>
@@ -117,40 +117,40 @@
       <p th:if="${form.category == 'transfers'}" class="muted transfer-proposals-link"><a th:href="@{/transfers/proposals}" th:text="#{transactions.transferProposals}"></a></p>
       <p class="actions">
         <button type="submit" th:text="#{transactions.filter.apply}"></button>
-        <a th:href="${clearPath}" th:text="#{transactions.filter.clear}"></a>
+        <a th:if="${applied == null or !applied.empty}" th:href="${clearPath}" th:text="#{transactions.filter.clear}"></a>
       </p>
     </form>
-    <div th:if="${privateExpenses != null}" class="source-line">
-      <span th:text="#{privateexpenses.line}"></span>
-      <span th:replace="~{fragments :: sourceAge(${privateExpenses.age})}"></span>
-      <th:block th:replace="~{fragments :: stale(${privateExpenses.stale})}"></th:block>
-      <a th:if="${privateExpenses.sourceChanged}" th:href="@{/settings/sources#private-expenses}" th:text="#{privateexpenses.sourceChanged.inSettings}"></a>
-    </div>
+    <th:block th:if="${privateExpenses != null and privateExpenses.needsALook()}"><div th:replace="~{:: privateExpensesLine}"></div></th:block>
     <th:block th:if="${errors.empty}">
-      <section class="totals" aria-live="polite">
-        <div class="list-line muted">
-          <strong th:text="#{${totals.countKey}(${totals.count})}"></strong>
-          <span th:if="${totals.hasPending()}" th:text="#{transactions.totals.pending(${totals.pending})}"></span>
-          <span th:if="${totals.hasTransfers()}" th:text="#{${totals.transfersKey}(${totals.transfers})}"></span>
-          <span th:replace="~{fragments :: delivered(${listAge})}"></span>
-          <th:block th:replace="~{fragments :: stale(${listStale})}"></th:block>
-        </div>
-        <p th:unless="${totals.onlyTransfers}">
-          <span th:text="#{transactions.totals.in(${totals.incoming})}"></span>
-          <span th:text="#{transactions.totals.out(${totals.outgoing})}"></span>
+      <div class="list-head">
+        <section class="totals" aria-live="polite">
+          <p class="list-sums">
+            <strong th:text="#{${totals.countKey}(${totals.count})}"></strong>
+            <span th:unless="${totals.onlyTransfers}" th:text="#{transactions.totals.in(${totals.incoming})}"></span>
+            <span th:unless="${totals.onlyTransfers}" th:text="#{transactions.totals.out(${totals.outgoing})}"></span>
+          </p>
+          <div class="list-line muted">
+            <span th:if="${totals.hasPending()}" th:text="#{transactions.totals.pending(${totals.pending})}"></span>
+            <span th:if="${totals.hasTransfers()}" th:text="#{${totals.transfersKey}(${totals.transfers})}"></span>
+            <span th:replace="~{fragments :: delivered(${listAge})}"></span>
+            <th:block th:replace="~{fragments :: stale(${listStale})}"></th:block>
+          </div>
+          <p th:unless="${applied.empty}" class="applied">
+            <span class="muted" th:text="#{transactions.filter.summary.intro}"></span>
+            <a th:each="one : ${applied}" class="tag" th:href="${one.withoutHref}"><span th:text="#{${one.chip.key}(${one.chip.value})}"></span><span aria-hidden="true" th:text="#{transactions.filter.takeOff.sign}"></span><span class="visually-hidden" th:text="#{transactions.filter.takeOff}"></span></a>
+          </p>
+        </section>
+        <p th:unless="${transactions.empty}" class="muted select-toggle">
+          <a th:href="${selectHref}" th:text="${selecting} ? #{transactions.select.stop} : #{transactions.select.start}"></a>
         </p>
-        <p th:if="${applied.empty}" class="muted" th:text="#{transactions.filter.summary.none}"></p>
-        <p th:unless="${applied.empty}" class="applied">
-          <span class="muted" th:text="#{transactions.filter.summary.intro}"></span>
-          <a th:each="one : ${applied}" class="tag" th:href="${one.withoutHref}"><span th:text="#{${one.chip.key}(${one.chip.value})}"></span><span aria-hidden="true" th:text="#{transactions.filter.takeOff.sign}"></span><span class="visually-hidden" th:text="#{transactions.filter.takeOff}"></span></a>
-        </p>
-      </section>
+      </div>
       <p th:if="${form.category == 'none'}" class="review-link"><a th:href="@{/review}" th:text="#{review.link}"></a></p>
       <p id="set" th:if="${setCount != null}" class="notice" role="status" th:text="#{transactions.select.done(${setCount})}"></p>
-      <p th:if="${selectError != null}" class="error" role="alert" th:text="#{${selectError}}"></p>
-      <p th:unless="${transactions.empty}" class="muted select-toggle">
-        <a th:href="${selectHref}" th:text="${selecting} ? #{transactions.select.stop} : #{transactions.select.start}"></a>
+      <p id="changed" th:if="${changed != null}" class="notice" role="status" th:with="who=${changed.who} ?: #{transactions.noCounterparty}">
+        <span th:text="${changed.hasCategory()} ? #{review.one.done(${who}, ${changed.category})} : #{review.one.doneNone(${who})}"></span>
+        <a th:if="${changed.ruleHref != null}" th:href="${changed.ruleHref}" th:text="#{review.one.rule}"></a>
       </p>
+      <p th:if="${selectError != null}" class="error" role="alert" th:text="#{${selectError}}"></p>
       <p th:if="${selecting}" class="muted" th:text="#{transactions.select.intro}"></p>
       <p th:if="${selecting and !transactions.empty}" class="muted select-all">
         <a th:unless="${allTicked}" th:href="${allHref}" th:text="#{transactions.select.all}"></a>
@@ -200,6 +200,36 @@
         <button type="submit" class="secondary" th:text="#{transactions.export}"></button>
         <span class="muted" th:text="#{transactions.export.hint}"></span>
       </form>
+    </th:block>
+    <!-- One dialog for the whole list: the script fills in the row whose category was tapped. Without the script a category leads to the page of the transaction. -->
+    <dialog th:if="${pick != null and transactions != null and !transactions.empty}" id="pick-category" class="pick-category" aria-labelledby="pick-category-heading">
+      <h2 id="pick-category-heading" th:text="#{transactions.pick.title}"></h2>
+      <p class="pick-what"><strong data-pick="who"></strong> <span class="amount" data-pick="amount"></span></p>
+      <form method="post" action="">
+        <input type="hidden" name="return" th:value="'list'">
+        <input type="hidden" name="back" th:value="${pick.back}">
+        <input type="hidden" name="near" value="">
+        <div class="pills">
+          <button th:each="p : ${pick.pills}" type="submit" name="category" th:value="${p.id}" class="pill" th:attr="data-scope=${p.scope}">
+            <span class="dot" th:classappend="${p.colour}" aria-hidden="true"></span>
+            <span th:text="${p.name}"></span>
+          </button>
+          <button type="submit" name="category" th:value="${pick.none}" class="pill secondary" th:text="#{transaction.category.noneOption}"></button>
+        </div>
+      </form>
+      <p class="pick-links">
+        <a data-pick="all" th:href="@{/transactions}" th:text="#{transactions.pick.all}"></a>
+        <a data-pick="open" th:href="@{/transactions}" th:text="#{transactions.pick.open}"></a>
+      </p>
+      <form method="dialog"><button type="submit" class="outlined" th:text="#{transactions.pick.close}"></button></form>
+    </dialog>
+    <th:block th:if="${privateExpenses != null and !privateExpenses.needsALook()}">
+      <div th:fragment="privateExpensesLine" class="source-line">
+        <span th:text="#{privateexpenses.line}"></span>
+        <span th:replace="~{fragments :: sourceAge(${privateExpenses.age})}"></span>
+        <th:block th:replace="~{fragments :: stale(${privateExpenses.stale})}"></th:block>
+        <a th:if="${privateExpenses.sourceChanged}" th:href="@{/settings/sources#private-expenses}" th:text="#{privateexpenses.sourceChanged.inSettings}"></a>
+      </div>
     </th:block>
     <details class="details deliveries" th:unless="${groups.empty}">
       <summary th:text="#{transactions.deliveries}"></summary>

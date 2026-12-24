@@ -503,6 +503,16 @@ form.sync { margin: var(--space-2) 0; }
 .filter-main .field input, .filter-main .field select { max-width: none; min-width: 0; width: 100%; }
 .filter-main .filter-q { grid-column: 1 / -1; }
 @media (min-width: 43.75rem) { .filter-main { grid-template-columns: minmax(0, 2fr) repeat(2, minmax(0, 1fr)); } .filter-main .filter-q { grid-column: auto; } }
+/* On a phone the search keeps its label beside it; the month and the account say themselves what they are, so their labels are for a screen reader only. */
+@media (max-width: 43.74rem) {
+  .filter-form.card { padding: var(--space-3); }
+  .filter-main .filter-q { display: flex; align-items: center; gap: var(--space-3); margin-top: 0; }
+  .filter-main .filter-q label { margin: 0; }
+  .filter-main .filter-q input { flex: 1 1 0; }
+  .filter-main .field:not(.filter-q) label { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .filter-form details.filters { margin: 0; }
+}
+.filter-form > .actions:not(:has(> :not([hidden]))) { display: none; }
 .filter-form > .actions { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--space-4); margin: 0; }
 /* The local script hides the buttons it makes unnecessary (issue #373); a button's own display would otherwise win over the hidden attribute. */
 .filter-form button[hidden] { display: none; }
@@ -516,7 +526,10 @@ details.filters .quick a, .filter-form .actions a, dl.fields a { display: inline
 .applied { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); margin: var(--space-2) 0; }
 .applied a.tag { min-height: var(--tap); text-decoration: none; white-space: normal; max-width: 100%; }
 .applied a.tag:hover, .applied a.tag:focus-visible { text-decoration: underline; }
-.list-line > span::before { content: "\00a0\00b7\00a0"; }
+.list-sums { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--space-3); }
+.list-line { font-size: 0.875rem; }
+.list-line > span + span::before { content: "\00a0\00b7\00a0"; }
+.filter-live { margin: var(--space-1) 0; font-size: 0.875rem; }
 .list-line .delivered { display: inline-flex; align-items: center; gap: var(--space-1); }
 .list-line strong { color: var(--text); }
 form.export-form { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--space-1) var(--space-3); margin: var(--space-2) 0; }
@@ -607,6 +620,21 @@ form.undo button { min-height: var(--tap); }
 .several-rows .tick .meta { grid-column: 2 / -1; font-size: 0.875rem; }
 .several-rows .tick .what { grid-column: 2; min-width: 0; overflow-wrap: anywhere; }
 .several-rows .tick .amount { grid-column: 3; }
+.list-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 var(--space-4); }
+.list-head .totals { flex: 1 1 18rem; min-width: 0; }
+.list-head .select-toggle { margin: 0; }
+/* The dialog that changes the category of a row of the list. */
+.pick-category { width: min(32rem, calc(100vw - 2 * var(--space-4))); max-height: calc(100dvh - 2 * var(--space-4)); overflow-y: auto; padding: var(--space-4); border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); color: var(--text); overflow-wrap: anywhere; }
+.pick-category::backdrop { background: rgb(0 0 0 / 0.5); }
+.pick-category h2 { margin: 0; }
+.pick-category .pick-what { margin: var(--space-1) 0 var(--space-3); }
+.pick-category .pills { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.pick-category button.pill { display: inline-flex; gap: var(--space-2); align-items: center; max-width: 100%; }
+.pick-category button.pill.secondary { color: var(--text); border-color: var(--control-line); }
+.pick-category button.pill[hidden], .pick-category [data-pick][hidden] { display: none; }
+.pick-category button.pill[aria-current]::after { content: "\2713"; }
+.pick-category .pick-links { display: flex; flex-wrap: wrap; gap: 0 var(--space-4); margin: var(--space-2) 0; }
+.pick-category .pick-links a { display: inline-flex; align-items: center; min-height: var(--tap); }
 .select-toggle a { display: inline-flex; align-items: center; min-height: var(--tap); }
 .several-form .pick { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: stretch; margin-top: var(--space-3); }
 .several-form .pick select { flex: 1 1 100%; width: auto; min-width: 0; min-height: var(--tap); }
@@ -1182,8 +1210,12 @@ main.sections > section { margin: var(--space-4) 0; }
 
 /* The transactions list (issues #308, #726) is a .table: date, counterparty with its description under it, amount, category as a tag, account. Below 700 px
    (43.75rem) each row is a block: the counterparty and the amount, the description with the date and account after it, then the tags. Long text is cut to one
-   line (the whole is in its title and on the transaction page); no row holds a fold. The roles in the markup keep the table semantics. */
+   line (the whole is in its title and on the transaction page); no row holds a fold. On a phone the whole row is the link to the transaction and its category
+   a second target above it, so a row is as low as its three lines of text. The roles in the markup keep the table semantics. */
 .transactions-table { margin: var(--space-2) 0; }
+/* After a category is changed from the list the page comes back at its row: not under the top of the screen, and marked. */
+.transactions-table .who-link, .transactions-table .gone { scroll-margin-top: 40vh; }
+.transactions-table tr:has(.who-link:target) { background: var(--soft); }
 .transactions-table .who-link { display: flex; min-width: 0; }
 .transactions-table .who-link strong { display: block; min-width: 0; max-width: 30rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .transactions-table .who-sub { display: flex; flex-wrap: wrap; min-width: 0; max-width: 30rem; font-size: 0.875rem; }
@@ -1209,19 +1241,44 @@ main.sections > section { margin: var(--space-4) 0; }
   .table.transactions-table thead:has(th.sortable) tr { display: flex; flex-wrap: wrap; gap: 0 var(--space-4); padding: 0; border: 0; }
   .table.transactions-table thead:has(th.sortable) th { display: block; padding: 0; border: 0; font-size: 0.875rem; }
   .table.transactions-table thead:has(th.sortable) th:not(.sortable) { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-  .table.transactions-table tr { padding: var(--space-3) 0 var(--space-3) var(--space-2); border-left: 3px solid transparent; }
+  .table.transactions-table thead:has(th.sortable) :is(.col-category, .col-account):not(:has(.sort-order)) { display: none; }
+  .table.transactions-table thead:has(th.sortable) .col-who a + a:not(:has(+ .sort-order)), .table.transactions-table thead:has(th.sortable) .col-who .sort-order + a:not(:has(+ .sort-order)) { display: none; }
+  .table.transactions-table tr { position: relative; padding: var(--space-2) 0 var(--space-2) var(--space-2); border-left: 3px solid transparent; }
   .table.transactions-table tr.incoming { border-left-color: var(--in); }
-  .table.transactions-table td.col-who { grid-column: 1; grid-row: 1 / span 2; color: var(--text); font-size: var(--text-base); }
-  .table.transactions-table td.col-who .who-sub { color: var(--muted); }
+  /* The cell of the counterparty gives its three lines to the row: the name beside the amount, the description beside the category, the date and account under both. */
+  .table.transactions-table td.col-who, .transactions-table .who-sub { display: contents; }
+  .table.transactions-table td.col-who a.who-link { grid-column: 1; grid-row: 1; min-height: 0; max-width: none; font-size: var(--text-base); }
+  .transactions-table .who-link strong { max-width: none; }
+  .transactions-table .who-link::after { content: ""; position: absolute; inset: 0; }
+  .transactions-table .sub-text { grid-column: 1; grid-row: 2; }
+  .transactions-table .only-phone { display: block; grid-column: 1 / -1; grid-row: 3; }
+  .transactions-table .only-phone > .sep:first-child { display: none; }
+  .transactions-table .sub-text, .transactions-table .only-phone { color: var(--muted); font-size: 0.875rem; }
   .table.transactions-table td.col-amount { grid-column: 2; grid-row: 1; white-space: nowrap; color: var(--text); }
-  .table.transactions-table td.col-category { grid-column: 1 / -1; grid-row: 3; color: var(--text); padding-top: var(--space-1); }
+  .table.transactions-table td.col-category { grid-column: 2; grid-row: 2; justify-self: end; max-width: min(12rem, 48vw); color: var(--text); }
+  .transactions-table .category { justify-content: flex-end; }
+  .transactions-table .category > *, .table.transactions-table td.col-pick { position: relative; z-index: 1; }
+  .transactions-table .how, .transactions-table .name-completed { display: none; }
+  /* The category looks as low as a line of text; what is tapped is as high as any other control. */
+  .transactions-table .category .tag { min-height: 0; padding: 0 var(--space-2); font-size: 0.8125rem; }
+  .transactions-table .category a[href]::after { content: ""; position: absolute; inset: 50% 0 auto; min-height: var(--tap); transform: translateY(-50%); }
   .table.transactions-table td.col-pick { grid-column: 1 / -1; grid-row: 4; color: var(--text); }
   .table.transactions-table td.col-date, .table.transactions-table td.col-account { display: none; }
-  .transactions-table .only-phone { display: block; }
-  .transactions-table .who-link, .transactions-table .who-sub { max-width: none; }
-  .transactions-table .who-link { align-items: center; min-height: var(--tap); }
-  .transactions-table .tag, .transactions-table .possible-transfer { min-height: var(--tap); }
-  .transactions-table .who-link strong { max-width: none; }
+  /* While choosing rows a tap on the row ticks it and only the name leads away, so no tick is lost by a tap beside it. */
+  .several-form .transactions-table .who-link::after { content: none; }
+  .several-form .transactions-table .who-link { position: relative; z-index: 1; }
+  .several-form .table.transactions-table td.col-pick { position: static; }
+  .several-form .transactions-table label.check::after { content: ""; position: absolute; inset: 0; }
+}
+/* A phone with large letters: nothing stands beside the name any more, so no name is cut to a few letters and no category breaks inside a word. */
+@media (max-width: 17.99rem) {
+  .table.transactions-table tr { grid-template-columns: minmax(0, 1fr); }
+  .table.transactions-table td.col-who a.who-link { grid-row: auto; }
+  .transactions-table .who-link strong, .transactions-table .sub-text { white-space: normal; }
+  .table.transactions-table td.col-amount, .table.transactions-table td.col-category, .transactions-table .sub-text, .transactions-table .only-phone, .table.transactions-table td.col-pick { grid-column: 1; grid-row: auto; justify-self: start; max-width: 100%; }
+  .transactions-table .category { justify-content: flex-start; }
+  .pick-category { width: calc(100vw - 2 * var(--space-2)); max-width: none; padding: var(--space-2); }
+  .pick-category button.pill { gap: var(--space-1); padding-inline: var(--space-2); }
 }
 @media (min-width: 64rem) { .table.transactions-table th.col-date { white-space: nowrap; } }
 @media (min-width: 43.75rem) {
@@ -1230,11 +1287,13 @@ main.sections > section { margin: var(--space-4) 0; }
   .table.transactions-table tr.incoming td:first-child { border-left-color: var(--in); }
   .table.transactions-table td.col-date { white-space: nowrap; color: var(--muted); }
   .table.transactions-table td.col-amount, .table.transactions-table th.col-amount { white-space: nowrap; }
-  .table.transactions-table td a:not(.tag) { display: inline-flex; min-height: 0; padding: var(--space-1) 0; }
+  .table.transactions-table td { padding-block: var(--space-2); }
+  .table.transactions-table td a:not(.tag) { display: inline-flex; min-height: 0; }
+  .table.transactions-table td a.tag { min-height: 0; }
   .table.transactions-table td.col-who a.who-link { display: flex; }
   /* Fixed column widths: the counterparty takes what is left and cuts its text to one line, so no long name or tag can push the table wider than the screen. */
   .table.transactions-table { table-layout: fixed; }
-  .table.transactions-table th.col-pick { width: 4.5rem; }
+  .table.transactions-table th.col-pick { width: 3rem; }
   .table.transactions-table th.col-date { width: 8.5rem; }
   .table.transactions-table th.col-amount { width: 7.5rem; }
   .table.transactions-table th.col-category { width: 30%; }
@@ -1244,6 +1303,13 @@ main.sections > section { margin: var(--space-4) 0; }
   .transactions-table .who-link strong, .transactions-table .who-sub { max-width: none; }
   /* The column head already says "Choose": the word beside the box is only for the phone block. */
   .transactions-table td.col-pick label span { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+}
+/* On a tablet the name gets the room: the other columns are narrower, and how the category was set is on the page of the transaction. */
+@media (min-width: 43.75rem) and (max-width: 63.99rem) {
+  .table.transactions-table th.col-date { width: 6rem; }
+  .table.transactions-table th.col-category { width: 24%; }
+  .table.transactions-table th.col-account { width: 18%; }
+  .table.transactions-table .how { display: none; }
 }
 
 /* To do, the card and "Up next" (issue #742): one column, side by side from 64rem. */

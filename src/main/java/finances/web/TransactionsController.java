@@ -152,6 +152,7 @@ class TransactionsController {
         if (set.matches("[0-9]{1,4}") && Integer.parseInt(set) > 0) {
             model.addAttribute("setCount", Integer.parseInt(set));
         }
+        changed(form, sorted, TransactionViews.pageNumber(page)).ifPresent(view -> model.addAttribute("changed", view));
         Map<Long, Instant> delivered = transactions.lastDelivered();
         List<AccountSummary> activeAccounts = accounts.list(false);
         if (parsed.valid()) {
@@ -163,10 +164,19 @@ class TransactionsController {
             List<Long> shownIds = found.items().stream().map(Transaction::id).toList();
             Map<Long, Transfer> transferViews = transfers.transfers(shownIds);
             model.addAttribute("transactions", TransactionViews.page(found, PATH, form, sorted, assignments, transferViews, transfers.inProposals(shownIds), selecting, today));
+            rowId("changed").filter(id -> !shownIds.contains(id)).ifPresent(id -> rowId("near").filter(shownIds::contains).ifPresent(near -> {
+                model.addAttribute("changedId", id);
+                model.addAttribute("goneRow", near);
+            }));
             if (allTicked) {
                 // Every box that is not disabled: a transfer between own accounts cannot be given a category.
                 model.addAttribute("tickedIds", ((TransactionViews.PageView) model.getAttribute("transactions")).rows().stream()
                         .filter(row -> !(row.hasTransfer() && !row.transfer().notTransfer())).map(TransactionViews.Row::id).toList());
+            }
+            if (!selecting) {
+                // One dialog for the whole list, not a form per row: the script opens it on the row whose category was tapped.
+                model.addAttribute("pick", CategoryViews.pick(everyCategory, NO_CATEGORY, TransactionViews.backQuery(form, sorted, TransactionViews.pageNumber(page))));
+                model.addAttribute("accountScopes", everyAccount.stream().collect(java.util.stream.Collectors.toMap(Account::id, one -> one.scope().code())));
             }
             if (selecting) {
                 // The categories a row can be given by hand: active ones (a row of another scope is refused with its reason).
@@ -310,7 +320,7 @@ class TransactionsController {
             if (NO_CATEGORY.equals(category.strip())) {
                 // "No category" chosen by hand (issue #144): there is no category to offer a rule for.
                 categories.setNone(id);
-                return redirectOne(id, "", "#category");
+                return fromList() ? backToList(id) : redirectOne(id, "", "#category");
             }
             categories.setHand(id, Long.parseLong(category.strip()));
         } catch (NumberFormatException e) {
@@ -323,7 +333,7 @@ class TransactionsController {
             showOne(id, model, null, null, CategoryViews.errorKey(e));
             return "transaction";
         }
-        return redirectOne(id, "offer=1", "#category");
+        return fromList() ? backToList(id) : redirectOne(id, "offer=1", "#category");
     }
 
     @PostMapping(PATH + "/{id}/category/remove")
@@ -557,6 +567,46 @@ class TransactionsController {
         return attributes.getRequest().getParameter(name);
     }
 
+    /** Whether the category was changed from the list itself: then the answer is that list again, at the row, and not the page of the transaction. */
+    private static boolean fromList() {
+        return "list".equals(requestParameter("return"));
+    }
+
+    /** The list the row stands in, at that row; the address is rebuilt from the known filters, so nothing else a request carried survives. */
+    private static String backToList(long id) {
+        String href = TransactionViews.listContext(currentBack()).href(PATH);
+        // The row beside it: a row that leaves the list with its new category (the list of rows without one) still brings the page back to its place.
+        String near = rowId("near").map(row -> "&near=" + row).orElse("");
+        return "redirect:" + href + (href.contains("?") ? "&" : "?") + "changed=" + id + near + "#row-" + id;
+    }
+
+    /** The id of a row in a parameter of the current request; empty for anything that is not a number. */
+    private static java.util.Optional<Long> rowId(String name) {
+        String text = requestParameter(name);
+        return text == null || !text.matches("[0-9]{1,18}") ? java.util.Optional.empty() : java.util.Optional.of(Long.parseLong(text));
+    }
+
+    /** What was just changed from the list ({@code changed} in the address), read again from the stored row; empty for anything that is not such a row. */
+    private java.util.Optional<CategoryViews.ChangedView> changed(TransactionViews.FilterForm form, TransactionSort sort, int page) {
+        Long id = rowId("changed").orElse(null);
+        if (id == null) {
+            return java.util.Optional.empty();
+        }
+        try {
+            Transaction one = transactions.get(id);
+            CategoryViews.Label label = CategoryViews.label(categories.assignment(one.id()));
+            String back = TransactionViews.backQuery(form, sort, page);
+            UriComponentsBuilder rule = UriComponentsBuilder.fromPath(PATH + "/" + one.id()).queryParam("offer", "1");
+            if (back != null) {
+                rule.queryParam("back", back);
+            }
+            return java.util.Optional.of(new CategoryViews.ChangedView(one.shownCounterparty(), label.hasCategory() ? label.name() : null,
+                    !label.hasCategory() || categories.offer(id).isEmpty() ? null : rule.build().encode().toUriString() + "#category"));
+        } catch (TransactionException e) {
+            return java.util.Optional.empty();
+        }
+    }
+
     /** Whether the current request came from the To do card ({@code from=todo}, issue #744); any other value is no marker. */
     private static boolean fromToDo() {
         return "todo".equals(requestParameter("from"));
@@ -622,8 +672,8 @@ class TransactionsController {
         model.addAttribute("ruleParts", label.hasRule() ? ruleParts(assignment.ruleId()) : List.of());
         model.addAttribute("categoryOptions", CategoryViews.optionsFor(categories.categories(), accounts.get(transaction.accountId()).scope(),
                 assignment.how() == Assignment.How.HAND ? assignment.categoryId() : null));
-        // A payment filed automatically offers the most used other categories as buttons: one tap corrects it.
-        model.addAttribute("filedPills", !label.filed() ? List.of() : CategoryViews.pills(MostUsed.buttons(categories.categories(),
+        // The most used other categories as buttons: one tap changes it. A split has its own categories, a transfer none.
+        model.addAttribute("categoryPills", categories.split(id).isPresent() ? List.of() : CategoryViews.pills(MostUsed.buttons(categories.categories(),
                 categories.rowsPerCategory(), accounts.get(transaction.accountId()).scope(), assignment.categoryId())));
         model.addAttribute("categoryError", categoryError);
         model.addAttribute("skipped", categories.skipped(id));

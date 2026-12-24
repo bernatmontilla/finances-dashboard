@@ -321,7 +321,118 @@ class TransactionsPagesTest {
         categories.setHand(idOf(id, "TG-1"), groceries);
 
         String body = get("/transactions?account=" + id).body();
-        assertThat(body).contains("<span class=\"tag warn\">\u26a0 no category</span>").contains("class=\"tag cat-name\" href=\"/transactions?category=" + groceries + "\"");
+        // The category of a row leads to where it is changed (one tap), no longer to the list of that category; that list is a link in the dialog.
+        String back = java.util.regex.Pattern.quote("?back=account%3D" + id + "#category\"");
+        assertThat(body).containsPattern("<a class=\"tag warn\" href=\"/transactions/" + idOf(id, "TG-2") + back + "[^>]*data-category=\"\"[^>]*>\u26a0 no category</a>")
+                .containsPattern("<a class=\"tag cat-name\" href=\"/transactions/" + idOf(id, "TG-1") + back + "[^>]*data-category=\"" + groceries + "\"[^>]*data-scope=\"private\"");
+    }
+
+    // ----- the category changed from the list itself (docs/decisions/payments-list-one-tap.md)
+
+    private static String dialogOf(String page) {
+        return page.substring(page.indexOf("<dialog"), page.indexOf("</dialog>"));
+    }
+
+    @Test
+    void theListHasOneDialogWithEveryActiveCategoryAndTheScopeEachFits() throws Exception {
+        long id = accounts.addManual("Dialog Account", Scope.PRIVATE, Kind.CURRENT, "").id();
+        transactions.deliver(id, Source.CSV, List.of(booked(LocalDate.now(), -500, "Dialog Shop", "one", "DG-1"), booked(LocalDate.now(), -600, "Dialog Shop", "two", "DG-2")));
+        long business = categories.add("Dialog business only", Scope.BUSINESS).id();
+        long archived = categories.add("Dialog archived", null).id();
+        categories.archive(archived);
+
+        String page = get("/transactions?account=" + id).body();
+        assertThat(page).containsOnlyOnce("<dialog");
+        String dialog = dialogOf(page);
+        assertThat(dialog).contains("name=\"category\" value=\"" + categoryByName("Groceries") + "\"").contains("value=\"none\"")
+                .containsPattern("value=\"" + business + "\" class=\"pill\" data-scope=\"business\"").doesNotContain("value=\"" + archived + "\"")
+                .contains("name=\"return\" value=\"list\"").contains("name=\"back\" value=\"account=" + id + "\"");
+        assertThat(get("/transactions?select=1&account=" + id).body()).as("choosing several rows has its own way to set a category").doesNotContain("<dialog");
+        assertThat(get("/transactions?q=nothing-like-this").body()).as("no row, no dialog").doesNotContain("<dialog");
+        categories.archive(business);
+    }
+
+    @Test
+    void aCategoryChangedFromTheListComesBackToTheSameListAtTheRowAndSaysWhatChanged() throws Exception {
+        long id = accounts.addManual("Tap Account", Scope.PRIVATE, Kind.CURRENT, "").id();
+        transactions.deliver(id, Source.CSV, List.of(bookedWithout(null, -500, "Tap Shop", "one", "TP-1")));
+        long row = idOf(id, "TP-1");
+        long groceries = categoryByName("Groceries");
+
+        HttpResponse<String> saved = post("/transactions/" + row + "/category", Map.of("category", String.valueOf(groceries), "return", "list", "back", "account=" + id + "&evil=//example.com"));
+
+        assertThat(saved.statusCode()).isEqualTo(302);
+        assertThat(saved.headers().firstValue("Location").orElse("")).endsWith("/transactions?account=" + id + "&changed=" + row + "#row-" + row).doesNotContain("evil");
+        assertThat(categories.assignment(row).how()).isEqualTo(Assignment.How.HAND);
+        String page = get("/transactions?account=" + id + "&changed=" + row).body();
+        assertThat(page).contains("class=\"who-link\" id=\"row-" + row + "\"").contains("Tap Shop: Groceries")
+                .contains("href=\"/transactions/" + row + "?offer=1&amp;back=account%3D" + id + "#category\"").contains("Make it a rule");
+
+        HttpResponse<String> none = post("/transactions/" + row + "/category", Map.of("category", "none", "return", "list", "back", ""));
+        assertThat(none.headers().firstValue("Location").orElse("")).endsWith("/transactions?changed=" + row + "#row-" + row);
+        assertThat(get("/transactions?changed=" + row).body()).contains("Tap Shop: no category").doesNotContain("Make it a rule");
+        assertThat(get("/transactions?changed=999999999").body()).doesNotContain("id=\"changed\"");
+        assertThat(get("/transactions?changed=abc").body()).doesNotContain("id=\"changed\"");
+    }
+
+    @Test
+    void aRowThatLeavesTheListWithItsNewCategoryBringsThePageBackToTheRowBesideIt() throws Exception {
+        long id = accounts.addManual("Beside Account", Scope.PRIVATE, Kind.CURRENT, "").id();
+        transactions.deliver(id, Source.CSV, List.of(bookedWithout(null, -500, "Beside Shop", "one", "BS-1"), bookedWithout(null, -600, "Beside Gym", "two", "BS-2")));
+        long row = idOf(id, "BS-1");
+        long beside = idOf(id, "BS-2");
+        String list = "category=none&account=" + id;
+
+        HttpResponse<String> saved = post("/transactions/" + row + "/category",
+                Map.of("category", String.valueOf(categoryByName("Groceries")), "return", "list", "back", list, "near", String.valueOf(beside)));
+
+        String location = saved.headers().firstValue("Location").orElse("");
+        assertThat(location).contains("&changed=" + row + "&near=" + beside).endsWith("#row-" + row);
+        String page = get(location.substring(location.indexOf("/transactions"), location.indexOf('#'))).body();
+        assertThat(page).contains("Beside Shop: Groceries").contains("<span class=\"gone\" id=\"row-" + row + "\"></span>").contains("id=\"row-" + beside + "\"");
+        assertThat(get("/transactions?account=" + id + "&changed=" + row + "&near=" + beside).body()).as("the row itself is there").doesNotContain("class=\"gone\"");
+        assertThat(get("/transactions?" + list + "&changed=" + row + "&near=x").body()).doesNotContain("class=\"gone\"");
+    }
+
+    @Test
+    void aRowWithoutACounterpartyOffersNoRuleAndWhileChoosingRowsACategoryLeadsNowhere() throws Exception {
+        long id = accounts.addManual("Nameless Account", Scope.PRIVATE, Kind.CURRENT, "").id();
+        transactions.deliver(id, Source.CSV, List.of( // long ago, so it is not on the first page the other tests read
+                new DeliveredTransaction(LocalDate.of(2020, 1, 5), null, -500, "EUR", null, null, "one", TransactionStatus.BOOKED, "NL-1", "raw")));
+        long row = idOf(id, "NL-1");
+        categories.setHand(row, categoryByName("Groceries"));
+
+        assertThat(get("/transactions?changed=" + row).body()).contains("(no counterparty): Groceries").doesNotContain("Make it a rule");
+        assertThat(get("/transactions?account=" + id).body()).contains("/transactions/" + row + "?back=account%3D" + id + "#category");
+        assertThat(get("/transactions?select=1&account=" + id).body()).as("a tap would lose the ticks").contains("class=\"tag cat-name\"").doesNotContain("#category");
+    }
+
+    @Test
+    void aCategoryThatDoesNotFitIsRefusedFromTheListWithItsReasonAndNothingChanges() throws Exception {
+        long id = accounts.addManual("Refuse Account", Scope.PRIVATE, Kind.CURRENT, "").id();
+        transactions.deliver(id, Source.CSV, List.of(bookedWithout(null, -500, "Refuse Shop", "one", "RF-1")));
+        long row = idOf(id, "RF-1");
+        long business = categories.add("Refuse business only", Scope.BUSINESS).id();
+
+        HttpResponse<String> refused = post("/transactions/" + row + "/category", Map.of("category", String.valueOf(business), "return", "list", "back", ""));
+
+        assertThat(refused.statusCode()).isEqualTo(200);
+        assertThat(refused.body()).contains("class=\"error\" role=\"alert\"");
+        assertThat(categories.assignment(row).how()).isEqualTo(Assignment.How.NONE);
+        categories.archive(business);
+    }
+
+    @Test
+    void theTransactionPageOffersTheMostUsedCategoriesAsButtonsAndFoldsTheWholeList() throws Exception {
+        long id = accounts.addManual("Quick Account", Scope.PRIVATE, Kind.CURRENT, "").id();
+        transactions.deliver(id, Source.CSV, List.of(bookedWithout(null, -500, "Quick Shop", "one", "QK-1")));
+        long row = idOf(id, "QK-1");
+
+        String page = get("/transactions/" + row).body();
+        assertThat(page).contains("One tap files it under").containsPattern("name=\"category\" value=\"[0-9]+\" class=\"pill\"")
+                .containsPattern("(?s)<details class=\"one-all\">\\s*<summary>All categories\u2026</summary>.*id=\"categoryChoice\"");
+        assertThat(post("/transactions/" + row + "/category", Map.of("category", "abc")).body()).as("a refusal opens the list it is about")
+                .contains("<details class=\"one-all\" open=\"open\">");
     }
 
     @Test
@@ -802,10 +913,11 @@ class TransactionsPagesTest {
     }
 
     @Test
-    void withoutFiltersThePageSaysSoAndTheOtherFiltersAreFolded() throws Exception {
+    void withoutFiltersThePageHasNoChipAndNothingToClearAndTheOtherFiltersAreFolded() throws Exception {
         String page = get("/transactions").body();
 
-        assertThat(page).contains("All transactions, no filter.").contains("<details class=\"filters\">").doesNotContain("open=\"open\"");
+        assertThat(page).as("nothing to say when nothing is filtered").doesNotContain("class=\"applied\"").doesNotContain("Clear filters");
+        assertThat(page).contains("<details class=\"filters\">").doesNotContain("open=\"open\"");
         assertThat(get("/transactions?q=only+the+search").body()).contains("<details class=\"filters\">").doesNotContain("open=\"open\"");
     }
 
@@ -1203,7 +1315,8 @@ class TransactionsPagesTest {
         long groceries = categoryByName("Groceries");
         categories.setHand(idOf(account, "DOT-1"), groceries);
 
-        String page = get("/transactions?account=" + account).body();
+        String whole = get("/transactions?account=" + account).body();
+        String page = whole.substring(whole.indexOf("<table"), whole.indexOf("</table>")); // the dialog under it has a dot per category
 
         String colour = finances.categories.CategoryColour.cssClass(groceries);
         assertThat(page).containsOnlyOnce("class=\"dot " + colour + "\" aria-hidden=\"true\"").doesNotContain("style=\"");

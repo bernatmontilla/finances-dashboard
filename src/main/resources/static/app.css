@@ -185,15 +185,24 @@ a { color: var(--accent); }
 /* Below 64rem the menu is the bar at the bottom: a focused skip link goes to the top of the screen instead of covering the bar. */
 @media (max-width: 63.999rem) { .skip-link:focus { position: fixed; top: var(--space-2); left: var(--space-2); } }
 
-/* Phone: the bar shows Today, To do, Transactions, Plan and More; Wealth, Reports and Settings wait in the sheet. Labels may wrap and the count sits in the
-   corner of its cell, so nothing is cut off at 360 px. With large text a label keeps its width and the bar scrolls inside itself (issue #871). */
-.menu-list { display: grid; grid-template-columns: repeat(5, minmax(max-content, 1fr)); overflow-x: auto; }
-.menu-list > li { position: relative; min-width: 0; }
+/* Phone: the bar shows Today, To do, Transactions, Plan and More; Wealth, Reports and Settings wait in the sheet. The count sits above its label. A label
+   keeps its width, and the entries that do not fit beside each other take a second row, so every one is on the screen at any text size (issue #871). */
+.menu-list { display: flex; flex-wrap: wrap; container-type: inline-size; }
+.menu-list > li { position: relative; flex: 1 0 auto; }
 .menu-list > li:not(.menu-bar):not(.menu-more) { display: none; }
 .menu-group > ul { display: none; }
 .menu-list a { min-width: 0; padding: 0 2px var(--space-1); align-items: flex-end; font-size: 0.8125rem; line-height: 1.25; overflow-wrap: normal; }
 .menu-list .menu-count { position: absolute; top: 2px; left: 50%; transform: translateX(-50%); min-width: 1rem; padding: 0 var(--space-1); font-size: 0.6875rem; line-height: 1rem; }
 html { scroll-padding-bottom: var(--menu-clearance); }
+/* Large text or a zoomed page: two rows. A row is as low as a finger allows (44 px, not more with larger text) and the count goes beside its label, so
+   the bar takes no more of the screen than one row did. The basis keeps More from standing alone on the second row. Zoom also shrinks the screen itself, so
+   there the page keeps more room under it. */
+@container (max-width: 15.25rem) {
+  .menu-list > li { flex-basis: 22%; }
+  .menu-list > li > a { min-height: min(var(--tap), 44px); padding: 0 3px; align-items: center; white-space: nowrap; }
+  .menu-list > li > a > .menu-count { position: static; transform: none; }
+}
+@media (max-width: 15.25rem) { :root { --menu-clearance: 6rem; } }
 
 /* The sheet: More in the bar opens Wealth, Reports and Settings with their pages over the page, through :target, below 64rem only. */
 @media (max-width: 63.999rem) {
@@ -216,8 +225,8 @@ html { scroll-padding-bottom: var(--menu-clearance); }
   body { padding-top: calc(var(--tap) + 2 * var(--space-1) + 1px); }
   .menu:target { outline: none; }
   .menu { top: 0; bottom: auto; padding: var(--space-1) var(--space-4); border-top: 0; border-bottom: 1px solid var(--line); }
-  .menu-list { display: flex; overflow-x: visible; align-items: center; gap: var(--space-1); max-width: calc(var(--page-width) - 2 * var(--space-4)); margin: 0 auto; }
-  .menu-list > li { display: block !important; }
+  .menu-list { container-type: normal; flex-wrap: nowrap; align-items: center; gap: var(--space-1); max-width: calc(var(--page-width) - 2 * var(--space-4)); margin: 0 auto; }
+  .menu-list > li { display: block !important; flex: 0 1 auto; }
   .menu-list a { justify-content: flex-start; padding: 0 var(--space-3); font-size: 1rem; align-items: center; line-height: 1.5; }
   .menu-list .menu-count { position: static; transform: none; min-width: 1.5rem; padding: 0 var(--space-2); font-size: 0.875rem; line-height: 1.5rem; }
   .menu-group > ul, .menu-list > .menu-more, .menu-close { display: none !important; }

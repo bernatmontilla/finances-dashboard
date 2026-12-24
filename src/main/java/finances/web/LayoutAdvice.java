@@ -5,18 +5,18 @@ import org.springframework.web.bind.annotation.ControllerAdvice;
 import org.springframework.web.bind.annotation.ModelAttribute;
 
 /**
- * What every page's shared layout needs: the version for the footer (issue #78) and the mark of the stylesheet and the script in their
- * addresses ({@link StaticFiles}). The error page gets them too.
+ * What every page's shared layout needs: the version for the footer (issue #78) and the mark of the stylesheet in its address
+ * ({@link StylesheetCaching}). The error page gets them too.
  */
 @ControllerAdvice
 class LayoutAdvice {
 
     private final BuildProperties build;
-    private final StaticFiles files;
+    private final StylesheetCaching stylesheet;
 
-    LayoutAdvice(BuildProperties build, StaticFiles files) {
+    LayoutAdvice(BuildProperties build, StylesheetCaching stylesheet) {
         this.build = build;
-        this.files = files;
+        this.stylesheet = stylesheet;
     }
 
     @ModelAttribute("version")
@@ -24,8 +24,8 @@ class LayoutAdvice {
         return build.getVersion();
     }
 
-    @ModelAttribute("filesMark")
-    String filesMark() {
-        return files.mark();
+    @ModelAttribute("stylesheetMark")
+    String stylesheetMark() {
+        return stylesheet.mark();
     }
 }

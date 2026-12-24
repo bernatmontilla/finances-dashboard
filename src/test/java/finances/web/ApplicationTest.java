@@ -78,19 +78,16 @@ class ApplicationTest {
         assertThat(response.body()).contains("prefers-color-scheme: dark");
     }
 
-    /** The address of a page's stylesheet and script changes with their content, so the browser keeps them without asking. */
+    /** The address of a page's stylesheet changes with its content, so the browser keeps it without asking. */
     @Test
-    void theStylesheetAndTheScriptAreKeptByTheBrowserUntilTheyChange() throws Exception {
-        String page = get("/").body();
-        for (String file : new String[] {"/app.css", "/app.js"}) {
-            Matcher address = Pattern.compile("\"(" + Pattern.quote(file) + "\\?v=[0-9a-f]{16})\"").matcher(page);
-            assertThat(address.find()).as(file + " on the page with its mark").isTrue();
-            HttpResponse<String> marked = get(address.group(1));
-            assertThat(marked.statusCode()).isEqualTo(200);
-            assertThat(marked.headers().allValues("Cache-Control")).containsExactly("max-age=31536000, immutable");
-            assertThat(get(file).headers().allValues("Cache-Control")).containsExactly("no-cache");
-            assertThat(get(file + "?v=an-older-one").headers().allValues("Cache-Control")).containsExactly("no-cache");
-        }
+    void theStylesheetIsKeptByTheBrowserUntilItChanges() throws Exception {
+        Matcher address = Pattern.compile("href=\"(/app\\.css\\?v=[0-9a-f]{16})\"").matcher(get("/").body());
+        assertThat(address.find()).as("the stylesheet on the page with its mark").isTrue();
+        HttpResponse<String> marked = get(address.group(1));
+        assertThat(marked.statusCode()).isEqualTo(200);
+        assertThat(marked.headers().allValues("Cache-Control")).containsExactly("max-age=31536000, immutable");
+        assertThat(get("/app.css").headers().allValues("Cache-Control")).containsExactly("no-cache");
+        assertThat(get("/app.css?v=an-older-one").headers().allValues("Cache-Control")).containsExactly("no-cache");
     }
 
     @Test

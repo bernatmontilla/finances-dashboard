@@ -31,7 +31,8 @@ class GatedDataSourceTest {
     private GatedDataSource source;
 
     @BeforeEach
-    void open() throws SQLException {
+    void open() throws Exception {
+        Files.createFile(folder.resolve("finances.db")); // or the second use would find another file than the first
         SQLiteConfig config = new SQLiteConfig();
         config.setJournalMode(SQLiteConfig.JournalMode.WAL);
         config.enforceForeignKeys(true);
@@ -44,7 +45,7 @@ class GatedDataSourceTest {
                 opened.add(connection);
                 return connection;
             }
-        }, gate);
+        }, gate, folder.resolve("finances.db"));
         run("create table item (id integer primary key, name text)");
         run("insert into item (name) values ('first')");
     }
@@ -137,6 +138,19 @@ class GatedDataSourceTest {
             }
             return null;
         });
+        assertThat(count()).isZero();
+    }
+
+    /** Somebody moves the file by hand: nothing may be read from or written to the old one any more, as when every use opened it anew. */
+    @Test
+    void aFileThatIsReplacedWhileTheApplicationRunsIsNoticedByTheNextUse() throws Exception {
+        assertThat(count()).isEqualTo(1);
+        Connection inUse = source.getConnection();
+        Files.move(folder.resolve("finances.db"), folder.resolve("aside.db"));
+        assertThatThrownBy(this::count).isInstanceOf(SQLException.class).hasMessageContaining("no such table");
+        inUse.close(); // it still has the old file open, so it is not kept
+        assertThatThrownBy(this::count).isInstanceOf(SQLException.class).hasMessageContaining("no such table");
+        run("create table item (id integer primary key, name text)");
         assertThat(count()).isZero();
     }
 

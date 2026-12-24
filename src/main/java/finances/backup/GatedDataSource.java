@@ -1,8 +1,12 @@
 package finances.backup;
 
+import java.io.IOException;
 import java.lang.reflect.InvocationHandler;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Proxy;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.attribute.BasicFileAttributes;
 import java.sql.Connection;
 import java.sql.SQLException;
 import java.sql.Statement;
@@ -10,6 +14,7 @@ import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Deque;
 import java.util.List;
+import java.util.Objects;
 import java.util.concurrent.atomic.AtomicBoolean;
 import javax.sql.DataSource;
 import org.springframework.jdbc.datasource.DelegatingDataSource;
@@ -20,7 +25,7 @@ import org.springframework.jdbc.datasource.DelegatingDataSource;
  * <p>A closed connection is kept open for the next caller, a few at most: a page reads the database hundreds of times, and opening the file
  * anew for each read (SQLite then reads the whole schema again) was most of the time a page took. A kept connection holds no permit; a
  * restore closes them all once it has the gate to itself, so none ever points at the file that was replaced
- * ({@code docs/decisions/reuse-database-connections.md}).
+ * ({@code docs/decisions/faster-pages.md}).
  */
 public final class GatedDataSource extends DelegatingDataSource implements AutoCloseable {
 
@@ -31,10 +36,23 @@ public final class GatedDataSource extends DelegatingDataSource implements AutoC
     /** The connections nobody uses, the one used last first (its cache is the warmest). Guarded by itself, as is {@link #closed}. */
     private final Deque<Connection> idle = new ArrayDeque<>();
     private boolean closed;
+    /** The database file, or null when the caller does not say which it is. */
+    private final Path file;
+    /** Which file the kept connections have open (its inode); null when there was none. Guarded by {@link #idle}. */
+    private Object openedFile;
 
     public GatedDataSource(DataSource target, DatabaseGate gate) {
+        this(target, gate, null);
+    }
+
+    /**
+     * @param file the database file: when somebody deletes or replaces it while the application runs, the kept connections are not used
+     *             again. They would go on reading and writing the file that is gone, and what the owner enters would be lost with it.
+     */
+    public GatedDataSource(DataSource target, DatabaseGate gate, Path file) {
         super(target);
         this.gate = gate;
+        this.file = file;
         gate.beforeExclusive(this::closeIdle);
     }
 
@@ -46,11 +64,18 @@ public final class GatedDataSource extends DelegatingDataSource implements AutoC
     public Connection getConnection() throws SQLException {
         gate.enter();
         try {
+            Object current = fileKey();
+            boolean replaced;
             Connection kept;
             synchronized (idle) {
-                kept = idle.pollFirst();
+                replaced = !Objects.equals(current, openedFile);
+                openedFile = current;
+                kept = replaced ? null : idle.pollFirst();
             }
-            return guarded(kept != null ? kept : super.getConnection(), true);
+            if (replaced) {
+                closeIdle();
+            }
+            return guarded(kept != null ? kept : super.getConnection(), true, current);
         } catch (SQLException | RuntimeException e) {
             gate.leave();
             throw e;
@@ -61,10 +86,22 @@ public final class GatedDataSource extends DelegatingDataSource implements AutoC
     public Connection getConnection(String username, String password) throws SQLException {
         gate.enter();
         try {
-            return guarded(super.getConnection(username, password), false);
+            return guarded(super.getConnection(username, password), false, null);
         } catch (SQLException | RuntimeException e) {
             gate.leave();
             throw e;
+        }
+    }
+
+    /** Says which file is there now; null when there is none, or when the file is not known. */
+    private Object fileKey() {
+        if (file == null) {
+            return null;
+        }
+        try {
+            return Files.readAttributes(file, BasicFileAttributes.class).fileKey();
+        } catch (IOException e) {
+            return null;
         }
     }
 
@@ -97,7 +134,7 @@ public final class GatedDataSource extends DelegatingDataSource implements AutoC
     }
 
     /** Takes a connection back: as good as new and kept, or closed. */
-    private void release(Connection connection, List<Statement> statements, boolean keep) throws SQLException {
+    private void release(Connection connection, List<Statement> statements, boolean keep, Object opened) throws SQLException {
         boolean kept = false;
         try {
             if (keep) {
@@ -109,7 +146,7 @@ public final class GatedDataSource extends DelegatingDataSource implements AutoC
                     connection.setAutoCommit(true);
                 }
                 synchronized (idle) {
-                    if (!closed && idle.size() < KEPT_OPEN && !connection.isClosed()) {
+                    if (!closed && idle.size() < KEPT_OPEN && Objects.equals(opened, openedFile) && !connection.isClosed()) {
                         idle.addFirst(connection);
                         kept = true;
                     }
@@ -122,14 +159,14 @@ public final class GatedDataSource extends DelegatingDataSource implements AutoC
         }
     }
 
-    private Connection guarded(Connection connection, boolean keep) {
+    private Connection guarded(Connection connection, boolean keep, Object opened) {
         AtomicBoolean open = new AtomicBoolean(true);
         List<Statement> statements = new ArrayList<>(1);
         InvocationHandler handler = (proxy, method, args) -> {
             if (method.getName().equals("close") && method.getParameterCount() == 0) {
                 if (open.getAndSet(false)) {
                     try {
-                        release(connection, statements, keep);
+                        release(connection, statements, keep, opened);
                     } finally {
                         gate.leave(); // last: a restore that has the gate finds every connection kept or closed
                     }

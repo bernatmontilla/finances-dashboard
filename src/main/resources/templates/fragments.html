@@ -1341,6 +1341,59 @@
     <line class="average-mark" th:if="${mark gt 0}" th:attr="x1=${mark},x2=${mark},y1=0,y2=4" vector-effect="non-scaling-stroke"></line>
   </svg>
 
+  <!--
+    What was spent per month: a column for each of the last months and a line at the usual one. `chart` is a ChartView. The columns are hidden from a screen
+    reader: the sentence under them and the table in the fold say the same.
+  -->
+  <th:block th:fragment="spentMonths(chart)">
+    <h2 id="months-heading" th:text="#{spending.months}"></h2>
+    <figure class="spent-months" aria-labelledby="months-heading">
+      <svg th:attr="viewBox=|0 0 ${chart.width} 100|" width="100%" preserveAspectRatio="none" aria-hidden="true" focusable="false">
+        <rect class="column" th:each="column : ${chart.columns}" width="6" th:attr="x=${column.x},y=${column.y},height=${column.height}"><title th:text="#{yearlyReview.bar.title(${column.month}, ${column.amount})}"></title></rect>
+        <line class="average-halo" x1="0" x2="100%" th:attr="y1=${chart.usualY},y2=${chart.usualY}" vector-effect="non-scaling-stroke"></line>
+        <line class="average-mark" x1="0" x2="100%" th:attr="y1=${chart.usualY},y2=${chart.usualY}" vector-effect="non-scaling-stroke"></line>
+      </svg>
+      <div class="ticks" aria-hidden="true"><span th:each="tick : ${chart.ticks}"><th:block th:if="${tick.shown}" th:text="#{${tick.shortKey}}"></th:block></span></div>
+      <figcaption class="muted">
+        <span th:text="#{spending.months.usual(${chart.usual})}"></span>
+        <span th:text="#{spending.months.highest(${chart.highestMonth}, ${chart.highest})}"></span>
+        <span th:if="${chart.hasRunning()}" th:text="#{spending.months.running(${chart.runningMonth})}"></span>
+      </figcaption>
+    </figure>
+    <details class="details">
+      <summary th:text="#{spending.months.figures}"></summary>
+      <table class="chart-details month-figures">
+        <thead><tr><th scope="col" th:text="#{yearlyReview.table.month}"></th><th scope="col" class="amount" th:text="#{yearlyReview.table.spent}"></th></tr></thead>
+        <tbody>
+          <tr th:each="row : ${chart.rows}">
+            <th scope="row"><a th:if="${row.hasAmount()}" th:href="${row.href}" th:text="${row.month}"></a><span th:unless="${row.hasAmount()}" th:text="${row.month}"></span></th>
+            <td class="amount" th:if="${row.hasAmount()}" th:text="${row.amount}"></td>
+            <td class="muted" th:unless="${row.hasAmount()}" th:text="#{yearlyReview.month.noData}"></td>
+          </tr>
+        </tbody>
+      </table>
+    </details>
+  </th:block>
+
+  <!-- How often something was bought and for how much each time, then the usual; `often` is an OftenView, `through` the day of a running month (null: a whole one). -->
+  <th:block th:fragment="often(often, through)">
+    <span th:if="${often.hasEach()}" th:text="#{spending.often(${often.times}, ${often.each})}"></span>
+    <span th:if="${often.hasUsual() and through != null}" th:text="#{spending.often.usual.through(${often.usualTenths}, ${often.usualTimes}, ${often.usualEach}, ${through})}"></span>
+    <span th:if="${often.hasUsual() and through == null}" th:text="#{spending.often.usual(${often.usualTenths}, ${often.usualTimes}, ${often.usualEach})}"></span>
+  </th:block>
+
+  <!-- One counterparty of the list over all categories: its name leads to its own page. -->
+  <th:block th:fragment="payeeRow(payee)">
+    <a th:if="${payee.hasHref()}" class="row-name" th:href="${payee.href}" th:text="${payee.name}"></a>
+    <span th:unless="${payee.hasHref()}" class="row-name" th:text="#{spending.noName}"></span>
+    <span class="row-amount"><strong class="amount" th:text="${payee.spent}"></strong></span>
+    <span class="row-detail">
+      <span th:if="${payee.often.hasEach()}" th:text="#{spending.often.short(${payee.often.times}, ${payee.often.each})}"></span>
+      <span th:if="${payee.hasUsual()}" th:text="#{${payee.usual.key}(${payee.usual.difference})}"></span>
+    </span>
+    <svg th:replace="~{fragments :: usualBar(${payee.bar}, ${payee.averageMark})}"></svg>
+  </th:block>
+
   <!-- One category of the card on Today: its name leads to its counterparties and payments. -->
   <th:block th:fragment="spentRow(line)">
     <a class="row-name" th:href="${line.href}" th:text="${line.hasName()} ? ${line.name} : #{monthlyReview.noCategory}"></a>

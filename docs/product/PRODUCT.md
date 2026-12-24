@@ -141,8 +141,10 @@ parts, page patterns) is in [DESIGN.md](DESIGN.md), with pictures in `design/`.
   amount expected in a given month. The review shows expected against what arrived.
 - An optional monthly budget per private category, with progress during the month. What is left is
   not carried over.
-- What was spent this month so far, per category and compared with the usual by the same day, on
-  *Today*; a category leads to its counterparties and their payments.
+- Everyday spending this month so far, apart from the bills, per category and compared with the usual
+  by the same day, on *Today*; a category leads to its counterparties and their payments.
+- The months of a category and of a counterparty side by side with the usual month, the counterparties
+  of all categories with the largest first, and how often something was bought there and for how much.
 - A monthly and a yearly review: spending per category compared with the average, the biggest
   changes with the counterparties behind them, income and the savings rate.
 - A forecast of private balances to the end of the month and the next three months, from income
@@ -243,8 +245,10 @@ parts, page patterns) is in [DESIGN.md](DESIGN.md), with pictures in `design/`.
   transfers, fixed costs that need a decision and possible income sources.
 - **Review inbox** (*Categorise* on the *To do* page): the transactions without a category from the
   inbox start date on.
-- **Today**: the first page (the overview): what was spent this month, the headline numbers, what
+- **Today**: the first page (the overview): everyday spending this month, the headline numbers, what
   needs the owner and what is still to come.
+- **Bills**: the payments of the fixed costs, and the ones a reservation was closed against.
+  **Everyday spending** is all other spending: what a habit can change.
 - **Usual**: the average of the twelve months before (or as many as there are). For the month that
   is still running, each of them counts up to the same day of the month.
 - **Setup list**: the few steps before the dashboard sees all spending (link the banks, own IBANs,

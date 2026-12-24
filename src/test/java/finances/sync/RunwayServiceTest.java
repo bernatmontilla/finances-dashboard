@@ -56,7 +56,8 @@ class RunwayServiceTest {
         income = new IncomeService(h.jdbc, h.clock, h.accounts, h.transactions);
         SpendingService spending = new SpendingService(h.jdbc, income);
         BudgetService budgets = new BudgetService(h.jdbc, h.clock, h.manager, h.accounts, h.transactions, 80, spending);
-        MonthlyReviewService reviews = new MonthlyReviewService(income, spending, budgets, h.transactions, h.accounts, h.categories);
+        MonthlyReviewService reviews = new MonthlyReviewService(income, spending, budgets, h.transactions, h.accounts, h.categories,
+                new Bills(h.fixedCosts, new finances.accounts.ReservationService(h.jdbc, h.clock, h.accounts, h.transactions)));
         FreshnessService freshness = new FreshnessService(h.accounts, h.status, h.sessions, h.privateExpenses, Freshness.Limits.defaults(), h.clock);
         goals = new SavingsGoalService(h.jdbc, h.clock, h.accounts);
         runway = new RunwayService(h.accounts, spending, reviews, freshness, goals, budgets);

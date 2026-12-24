@@ -213,6 +213,35 @@ class OverviewPagesTest {
     }
 
     @Test
+    void billsAreApartFromEverydaySpendingOnToday() throws Exception {
+        long everyday = account("Example Bank current", Scope.PRIVATE, Kind.CURRENT, 123_456, today());
+        YearMonth month = YearMonth.from(today());
+        spend(everyday, today(), 95_000, "Example Landlord", "Housing");
+        spend(everyday, today(), 1234, "Corner Grocery", "Groceries");
+        fixedCosts.create("Rent", Scope.PRIVATE, Money.parse("950.00"), Rhythm.MONTHLY, today(), "Example Landlord", null, null);
+
+        String page = overview();
+        String card = page.substring(page.indexOf("id=\"spent-card\""), page.indexOf("id=\"headlines\""));
+        assertThat(card).contains("Everyday spending this month").contains("<p class=\"spent-number amount\">€12.34</p>").contains(">Bills</a>").contains("€950.00")
+                .contains(">All spending</a>").contains("€962.34").contains("href=\"/spending/payees?month=" + month + "\"")
+                .as("only the rent was in it").doesNotContain(">Housing</a>");
+        assertThat(page("/spending?category=" + categoryId("Housing"))).contains("€950.00 of it is bills").contains(">Bill</span>");
+        assertThat(page("/spending/payees")).contains("<h2>Everyday spending</h2>").contains(">€12.34</strong>").contains("Without €950.00 of bills").contains(">Corner Grocery</a>")
+                .doesNotContain("Example Landlord");
+    }
+
+    @Test
+    void theUsualSaysThatItHoldsBillsWhenNoneIsPaidYetThisMonth() throws Exception {
+        long everyday = account("Example Bank current", Scope.PRIVATE, Kind.CURRENT, 123_456, today());
+        spend(everyday, today().minusMonths(1).withDayOfMonth(1), 95_000, "Example Landlord", "Housing");
+        spend(everyday, today(), 1234, "Corner Grocery", "Housing");
+        fixedCosts.create("Rent", Scope.PRIVATE, Money.parse("950.00"), Rhythm.MONTHLY, today().minusMonths(1).withDayOfMonth(1), "Example Landlord", null, null);
+
+        assertThat(page("/spending/payees")).contains("<h2>Everyday spending</h2>").contains("usually they are €950.00");
+        assertThat(page("/spending?category=" + categoryId("Housing"))).contains("Your usual includes €950.00 of bills.");
+    }
+
+    @Test
     void anAccountThatWasNotDeliveredForDaysIsNamedOnceUnderTheTotal() throws Exception {
         long everyday = account("Example Bank current", Scope.PRIVATE, Kind.CURRENT, 123_456, today());
         spend(everyday, today().minusMonths(1).withDayOfMonth(1), 1000, "Corner Grocery", "Groceries");
@@ -220,7 +249,7 @@ class OverviewPagesTest {
 
         jdbc.sql("update account set transactions_delivered_at = ?").param(clock.instant().minus(java.time.Duration.ofDays(5)).toString()).update();
 
-        for (String path : new String[] {"/", "/monthly-review", "/spending?category=none"}) {
+        for (String path : new String[] {"/", "/monthly-review", "/spending?category=none", "/spending/payees"}) {
             assertThat(page(path)).as(path).containsOnlyOnce("Part of this month may be missing").contains("Example Bank current: its latest delivery was on");
         }
     }

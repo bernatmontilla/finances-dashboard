@@ -40,6 +40,5 @@ newest ones with one-tap buttons to correct them, and so does the page of the pa
 
 ## Left out
 
-- **A category for a shop never seen before, from the bank's shop type** (`merchant_category_code`). Not every bank fills
-  it in: count on real data how often it is there first.
+- A category for a shop never seen before: suggested, never filed ([suggest-new-shops.md](suggest-new-shops.md)).
 - A switch to turn it off, and correcting all earlier filed payments of a payee at once: add them when they are missed.

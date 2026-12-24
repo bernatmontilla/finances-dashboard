@@ -74,6 +74,7 @@
             <span th:text="${group.suggestion.name}"></span>
           </button>
           <span th:if="${group.suggestion.hasAlso()}" class="muted" th:text="#{review.suggestion.also(${group.suggestion.alsoName})}"></span>
+          <span th:if="${group.suggestion.guess}" class="muted" th:text="#{${group.suggestion.whyKey}(#{${group.suggestion.kindKey}})}"></span>
         </form>
         <form method="post" th:action="@{/history-cleanup/category}" class="pick">
           <input type="hidden" name="scope" th:value="${group.scopeCode}">

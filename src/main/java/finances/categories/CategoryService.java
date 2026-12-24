@@ -2019,6 +2019,11 @@ public class CategoryService {
     /** How far back a suggestion looks, counted from the oldest booking date of the page: a yearly payment keeps two earlier rows. */
     static final int SUGGESTION_HISTORY_YEARS = 2;
 
+    /** The shop type a bank sent with a payment (a merchant category code), read from its stored record; null when there is none. */
+    private static final String SHOP_TYPE = "case when t.source = 'bank' and json_valid(t.raw) then json_extract(t.raw, '$.merchant_category_code') end";
+
+    private static final String TO_ACCOUNT = "coalesce(t.clean_counterparty_iban, t.counterparty_iban, '') <> ''";
+
     private static String suggestionKey(String scope, String counterparty) {
         String folded = counterparty == null ? "" : RuleMatcher.fold(counterparty);
         return folded.isEmpty() ? null : scope + "|" + folded;
@@ -2027,7 +2032,9 @@ public class CategoryService {
     /**
      * What to suggest for each of these review-inbox rows: the category the newest earlier row of the same counterparty (equal after
      * {@link RuleMatcher#fold}, never empty) on an account of the same scope has, see {@link Suggestions}. A row that has no suggestion is not in
-     * the result: a transfer between own accounts, a row without a counterparty, a counterparty with no usable categorised row. History is every
+     * the result: a transfer between own accounts, a counterparty with no usable categorised row whose kind of shop is not known either. For money
+     * out to a counterparty without history, {@link ShopKinds} says what kind of shop it looks like, and the category is the one the owner gives
+     * that kind, else the one named like it (docs/decisions/suggest-new-shops.md). History is every
      * booked row still reported and booked on or after {@link #SUGGESTION_HISTORY_YEARS} years before the oldest booking date of the page rows that
      * have a counterparty; a category that is archived, or does not fit the scope, is passed over. Read in batches of newest first (each row's
      * category worked out once, rows without one skipped), outside any write transaction, until every counterparty of the page has two usable rows
@@ -2041,22 +2048,41 @@ public class CategoryService {
         Map<Long, String> keyOfRow = new HashMap<>();
         Map<String, Scope> scopeOfKey = new HashMap<>();
         LocalDate[] oldest = new LocalDate[1];
-        jdbc.sql("select t.id, t.booking_date, a.scope, " + SHOWN_COUNTERPARTY + " as counterparty, t.is_transfer from transactions t join account a on a.id = t.account_id where t.id in (:ids)")
+        record Guessed(Scope scope, ShopKinds.Guess guess) {
+        }
+        Map<Long, Guessed> guesses = new HashMap<>();
+        jdbc.sql("select t.id, t.booking_date, a.scope, " + SHOWN_COUNTERPARTY + " as counterparty, t.is_transfer, t.amount_cents, "
+                        + "coalesce(t.clean_description, t.description) as description, " + TO_ACCOUNT + " as to_account, " + SHOP_TYPE + " as shop_type "
+                        + "from transactions t join account a on a.id = t.account_id where t.id in (:ids)")
                 .param("ids", inboxIds)
                 .query((RowCallbackHandler) rs -> {
-                    String key = rs.getInt("is_transfer") == 1 ? null : suggestionKey(rs.getString("scope"), rs.getString("counterparty"));
+                    boolean transfer = rs.getInt("is_transfer") == 1;
+                    if (!transfer && rs.getLong("amount_cents") < 0) {
+                        Scope scope = Scope.parse(rs.getString("scope"));
+                        long id = rs.getLong("id");
+                        ShopKinds.guess(rs.getString("shop_type"), rs.getString("counterparty"), rs.getBoolean("to_account"), rs.getString("description"))
+                                .ifPresent(guess -> guesses.put(id, new Guessed(scope, guess)));
+                    }
+                    String key = transfer ? null : suggestionKey(rs.getString("scope"), rs.getString("counterparty"));
                     if (key != null) {
                         keyOfRow.put(rs.getLong("id"), key);
                         scopeOfKey.put(key, Scope.parse(rs.getString("scope")));
+                    }
+                    if (key != null || guesses.containsKey(rs.getLong("id"))) {
                         LocalDate booked = LocalDate.parse(rs.getString("booking_date"));
                         if (oldest[0] == null || booked.isBefore(oldest[0])) {
                             oldest[0] = booked;
                         }
                     }
                 });
-        if (keyOfRow.isEmpty()) {
+        if (keyOfRow.isEmpty() && guesses.isEmpty()) {
             return result;
         }
+        boolean nameless = guesses.keySet().stream().anyMatch(id -> !keyOfRow.containsKey(id));
+        Set<String> kinds = guesses.values().stream().map(g -> g.guess().kind()).collect(Collectors.toSet());
+        // How many payments of each kind of shop have each category, most recent first, and the kind of each name read so far.
+        Map<Scope, Map<String, Map<Long, Integer>>> habits = new HashMap<>();
+        Map<String, Optional<ShopKinds.Guess>> kindOfName = new HashMap<>();
         Map<Long, Category> byId = new HashMap<>();
         categories().forEach(c -> byId.put(c.id(), c));
         Map<String, List<Suggestions.Candidate>> candidates = new HashMap<>();
@@ -2070,7 +2096,8 @@ public class CategoryService {
             }
             List<Hit> hits = new ArrayList<>();
             String[] last = new String[2];
-            jdbc.sql("select t.id, t.booking_date, a.scope, " + SHOWN_COUNTERPARTY + " as counterparty, " + SUGGESTION_CATEGORY + " as category_id "
+            jdbc.sql("select t.id, t.booking_date, a.scope, " + SHOWN_COUNTERPARTY + " as counterparty, " + SUGGESTION_CATEGORY + " as category_id, "
+                            + "t.amount_cents, " + TO_ACCOUNT + " as to_account, " + (guesses.isEmpty() ? "null" : SHOP_TYPE) + " as shop_type "
                             + "from transactions t join account a on a.id = t.account_id "
                             + "where t.status = 'booked' and t.no_longer_reported_at is null and t.is_transfer = 0 and t.booking_date >= ? "
                             + "and (t.booking_date < ? or (t.booking_date = ? and t.id < ?)) order by t.booking_date desc, t.id desc limit ?")
@@ -2080,8 +2107,21 @@ public class CategoryService {
                         last[1] = rs.getString("id");
                         String key = suggestionKey(rs.getString("scope"), rs.getString("counterparty"));
                         long categoryId = rs.getLong("category_id");
-                        if (key != null && scopeOfKey.containsKey(key) && !rs.wasNull()) {
+                        if (rs.wasNull()) {
+                            return;
+                        }
+                        if (key != null && scopeOfKey.containsKey(key)) {
                             hits.add(new Hit(key, categoryId));
+                        }
+                        if (!kinds.isEmpty() && rs.getLong("amount_cents") < 0) {
+                            String type = rs.getString("shop_type");
+                            String name = rs.getString("counterparty");
+                            boolean toAccount = rs.getBoolean("to_account");
+                            Scope scope = Scope.parse(rs.getString("scope"));
+                            kindOfName.computeIfAbsent(type + "|" + toAccount + "|" + name, k -> ShopKinds.guess(type, name, toAccount, null))
+                                    .filter(guess -> kinds.contains(guess.kind()))
+                                    .ifPresent(guess -> habits.computeIfAbsent(scope, s -> new HashMap<>())
+                                            .computeIfAbsent(guess.kind(), k -> new LinkedHashMap<>()).merge(categoryId, 1, Integer::sum));
                         }
                     });
             more = last[0] != null;
@@ -2100,15 +2140,24 @@ public class CategoryService {
                     usable.merge(hit.key(), 1, Integer::sum);
                 }
             }
-            if (scopeOfKey.keySet().stream().allMatch(k -> usable.getOrDefault(k, 0) >= 2)) {
+            if (!nameless && scopeOfKey.keySet().stream().allMatch(k -> usable.getOrDefault(k, 0) >= 2)) {
                 break;
             }
         }
         Map<String, Optional<Suggestions.Suggestion>> picked = new HashMap<>();
         keyOfRow.forEach((id, key) -> picked.computeIfAbsent(key, k -> Suggestions.pick(candidates.getOrDefault(k, List.of())))
                 .ifPresent(s -> result.put(id, s)));
+        guesses.forEach((id, guessed) -> {
+            if (!result.containsKey(id)) {
+                List<Category> offered = byId.values().stream().filter(c -> !c.archived() && c.appliesTo(guessed.scope())).toList();
+                String kind = guessed.guess().kind();
+                ShopKinds.category(kind, habits.getOrDefault(guessed.scope(), Map.of()).getOrDefault(kind, Map.of()), offered)
+                        .ifPresent(c -> result.put(id, new Suggestions.Suggestion(c.id(), c.name(), null, null, guessed.guess())));
+            }
+        });
         return result;
     }
+
 
     /**
      * Gives several review-inbox rows the category that was suggested for each, by hand and without a rule (issue #310): the owner saw the list

@@ -108,7 +108,9 @@ parts, page patterns) is in [DESIGN.md](DESIGN.md), with pictures in `design/`.
   (default: the first day of the previous month, changeable in Settings). Older rows without a
   category are not asked about; the reviews show them as *not categorised*.
 - A row in the inbox comes with a **suggestion**: the category the same counterparty got most
-  recently, accepted in one tap. Suggestions are local.
+  recently, accepted in one tap. For a payee without history it is what the shop looks like: the shop type the
+  bank sent, else the brand, else a word in the name or the text. The row says so. Suggestions are local and
+  store nothing by themselves.
 - **Familiar payees are filed automatically**: once the owner has chosen the same category for a payee twice
   in a row, its later payments get that category without asking. They are marked *filed automatically*, *To
   do* lists the newest, and one tap corrects one; after a correction the app asks about that payee again
@@ -259,7 +261,8 @@ parts, page patterns) is in [DESIGN.md](DESIGN.md), with pictures in `design/`.
   done or the owner hides it.
 - **Inbox start date**: the first booking date the inbox asks about.
 - **Suggestion**: the category the inbox proposes for a row, from the same counterparty's most
-  recent category. A suggestion alone sets nothing.
+  recent category, or for a new payee from the *kind of shop* it looks like. A suggestion alone sets nothing.
+- **Kind of shop**: supermarket, restaurant, petrol station and so on, as the bank or the name of a shop says it.
 - **Filed automatically**: given a category without asking, because the owner's last two choices for that payee
   were the same.
 - **Advance**: part of a payment made for someone else, owed back to the owner.

@@ -130,8 +130,15 @@ class HistoryCleanupPagesTest {
     }
 
     @Test
+    void aGroupWithoutHistorySaysWhatTheShopLooksLike() throws Exception {
+        deliver(row(OLD, -1234, "Corner Grocery", "K1"));
+
+        assertThat(get("/history-cleanup").body()).contains("This looks like a supermarket.").contains("name=\"category\" value=\"" + categoryByName("Groceries") + "\"");
+    }
+
+    @Test
     void everyGroupHasItsBoxBesideItsNameAndTheSameThreeControlsWithOrWithoutASuggestion() throws Exception {
-        deliver(row(OLD.minusDays(40), -900, "Corner Grocery", "G-EARLIER"), row(OLD, -1234, "Corner Grocery", "G1"), row(OLD, -10000, "Example Energy", "E1"));
+        deliver(row(OLD.minusDays(40), -900, "Corner Grocery", "G-EARLIER"), row(OLD, -1234, "Corner Grocery", "G1"), row(OLD, -10000, "Example Landlord", "E1"));
         long earlier = jdbc.sql("select id from transactions where reference = 'G-EARLIER'").query(Long.class).single();
         categories.setHand(earlier, categoryByName("Groceries"));
 

@@ -67,6 +67,7 @@
                 <span th:text="${row.suggestion.name}"></span>
               </button>
               <span th:if="${row.suggestion.hasAlso()}" class="muted" th:text="#{review.suggestion.also(${row.suggestion.alsoName})}"></span>
+              <span th:if="${row.suggestion.guess}" class="muted" th:text="#{${row.suggestion.whyKey}(#{${row.suggestion.kindKey}})}"></span>
             </form>
             <form method="post" th:action="@{/review/{id}/category(id=${row.id})}" class="pick">
               <input type="hidden" name="page" th:value="${page}">

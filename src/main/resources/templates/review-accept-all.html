@@ -27,6 +27,7 @@
             <span class="dot" aria-hidden="true"></span>
             <span th:text="${row.suggestion.name}"></span>
           </span>
+          <span th:if="${row.suggestion.guess}" class="muted" th:text="#{${row.suggestion.whyKey}(#{${row.suggestion.kindKey}})}"></span>
         </li>
       </ul>
       <div class="pick">

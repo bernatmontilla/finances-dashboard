@@ -17,6 +17,7 @@ import finances.categories.RuleMatcher;
 import finances.categories.RuleOffer;
 import finances.categories.Split;
 import finances.categories.SplitParts;
+import finances.categories.ShopKinds;
 import finances.categories.Suggestions;
 import finances.money.Money;
 import java.time.LocalDate;
@@ -541,8 +542,15 @@ final class CategoryViews {
 
     // ----- category suggestions (issue #310)
 
-    /** A suggested category: its id, name, colour class and, when the row before it had another category, that one's name. */
-    record SuggestionView(long categoryId, String name, String colour, String alsoName) {
+    /**
+     * A suggested category: its id, name, colour class and, when the row before it had another category, that one's name. For a shop the owner has no
+     * earlier payment of, {@code whyKey} and {@code kindKey} say what it looks like and who says so; both null otherwise.
+     */
+    record SuggestionView(long categoryId, String name, String colour, String alsoName, String whyKey, String kindKey) {
+
+        public boolean isGuess() {
+            return whyKey != null;
+        }
 
         public boolean hasAlso() {
             return alsoName != null;
@@ -550,7 +558,9 @@ final class CategoryViews {
     }
 
     static SuggestionView suggestionView(Suggestions.Suggestion s) {
-        return new SuggestionView(s.categoryId(), s.name(), CategoryColour.cssClass(s.categoryId()), s.alsoName());
+        return new SuggestionView(s.categoryId(), s.name(), CategoryColour.cssClass(s.categoryId()), s.alsoName(),
+                s.guess() == null ? null : s.guess().basis() == ShopKinds.Basis.BANK ? "review.suggestion.bank" : "review.suggestion.name",
+                s.guess() == null ? null : "shop.kind." + s.guess().kind());
     }
 
     /** One row of the page that asks to confirm accepting every suggestion: what was shown, and the pick that is posted back as {@code id:category}. */

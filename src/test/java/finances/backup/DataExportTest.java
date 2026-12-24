@@ -1481,7 +1481,7 @@ class DataExportTest {
     }
 
     @Test
-    void theExportWritesNothingAndTakesNoWriteLock() throws IOException {
+    void theExportWritesNothingAndTakesNoWriteLock() throws Exception {
         accounts.addBalance(everyday.id(), Money.eur(12345), DAY);
         java.util.List<Long> changes = new ArrayList<>();
         Watching out = new Watching(DataExportTest::firstEntryIsWhole, () -> { });
@@ -1501,6 +1501,8 @@ class DataExportTest {
             }
         };
         long rowsBefore = viaTheOtherConnection().sql("select (select count(*) from balance) + (select count(*) from account) + (select count(*) from transactions)").query(Long.class).single();
+        // total_changes() counts from the moment the connection was opened, and connections are kept: the export gets a new one.
+        gate.exclusive(java.time.Duration.ofSeconds(1), () -> null);
 
         export.write(observed);
 

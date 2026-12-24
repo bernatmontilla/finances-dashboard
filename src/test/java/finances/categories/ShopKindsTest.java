@@ -63,6 +63,7 @@ class ShopKindsTest {
         assertThat(card("Pharmacie Example")).isEqualTo("health");
         assertThat(card("Tankstation Example")).isEqualTo("fuel");
         assertThat(card("Parkeergarage Example")).isEqualTo("parking");
+        assertThat(card("Belastingkantoor Example")).isEqualTo("taxes");
         assertThat(card("Example Energia S.p.A.")).as("a company form is no wellness resort").isEqualTo("energy");
     }
 

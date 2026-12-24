@@ -397,7 +397,8 @@ class TransactionsPagesTest {
     @Test
     void aRowWithoutACounterpartyOffersNoRuleAndWhileChoosingRowsACategoryLeadsNowhere() throws Exception {
         long id = accounts.addManual("Nameless Account", Scope.PRIVATE, Kind.CURRENT, "").id();
-        transactions.deliver(id, Source.CSV, List.of(bookedWithout(null, -500, null, "one", "NL-1")));
+        transactions.deliver(id, Source.CSV, List.of( // long ago, so it is not on the first page the other tests read
+                new DeliveredTransaction(LocalDate.of(2020, 1, 5), null, -500, "EUR", null, null, "one", TransactionStatus.BOOKED, "NL-1", "raw")));
         long row = idOf(id, "NL-1");
         categories.setHand(row, categoryByName("Groceries"));
 

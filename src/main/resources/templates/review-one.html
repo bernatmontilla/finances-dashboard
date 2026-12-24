@@ -59,7 +59,8 @@
 
       <th:block th:unless="${one.transfer}">
         <th:block th:if="${one.hasSuggestion()}">
-          <p class="muted" th:text="#{review.one.suggestion(${one.suggestion.name})}"></p>
+          <p th:unless="${one.suggestion.guess}" class="muted" th:text="#{review.one.suggestion(${one.suggestion.name})}"></p>
+          <p th:if="${one.suggestion.guess}" class="muted" th:text="#{${one.suggestion.whyKey}(#{${one.suggestion.kindKey}})}"></p>
           <form method="post" th:action="@{/review/{id}/category(id=${one.id})}" class="one-accept">
             <input type="hidden" name="view" th:value="${viewValue}">
             <input type="hidden" name="at" th:value="${one.at}">

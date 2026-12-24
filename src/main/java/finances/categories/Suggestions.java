@@ -21,8 +21,14 @@ public final class Suggestions {
      *
      * @param alsoId null when there is no next usable row or it has the same category
      * @param alsoName null exactly when {@code alsoId} is
+     * @param guess what the shop looks like, when the category comes from that and not from an earlier payment to the same counterparty; else null
      */
-    public record Suggestion(long categoryId, String name, Long alsoId, String alsoName) {
+    public record Suggestion(long categoryId, String name, Long alsoId, String alsoName, ShopKinds.Guess guess) {
+
+        /** A suggestion from the counterparty's own earlier payments. */
+        public Suggestion(long categoryId, String name, Long alsoId, String alsoName) {
+            this(categoryId, name, alsoId, alsoName, null);
+        }
 
         public boolean hasAlso() {
             return alsoId != null;

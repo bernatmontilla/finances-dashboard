@@ -800,7 +800,7 @@ class ReviewPagesTest {
         history("Corner Grocery", "SG-H1", DAY.minusDays(40), "Groceries");
         deliver(account,
                 row(TransactionStatus.BOOKED, null, -1234, "Corner Grocery", "weekly", "SG-A", DAY),
-                row(TransactionStatus.BOOKED, null, -500, "Example Gym", "no history", "SG-B", DAY),
+                row(TransactionStatus.BOOKED, null, -500, "Example Landlord", "no history", "SG-B", DAY),
                 row(TransactionStatus.BOOKED, null, -700, "Corner Grocery", "own transfer", "SG-C", DAY.minusDays(1)));
         jdbc.sql("update transactions set is_transfer = 1 where id = ?").param(idOf("SG-C")).update();
         long groceries = categoryByName("Groceries");
@@ -891,7 +891,7 @@ class ReviewPagesTest {
         deliver(account,
                 row(TransactionStatus.BOOKED, null, -1234, "Corner Grocery", "weekly", "AA-A", DAY),
                 row(TransactionStatus.BOOKED, null, -8000, "Example Energy", "bill", "AA-B", DAY),
-                row(TransactionStatus.BOOKED, null, -500, "Example Gym", "no history", "AA-C", DAY));
+                row(TransactionStatus.BOOKED, null, -500, "Example Landlord", "no history", "AA-C", DAY));
         long hand = jdbc.sql("select count(*) from transaction_category").query(Long.class).single();
 
         HttpResponse<String> page = get("/review/accept-all?page=0");
@@ -902,7 +902,7 @@ class ReviewPagesTest {
                 .contains("name=\"pick\" value=\"" + idOf("AA-B") + ":" + categoryByName("Energy") + "\"")
                 .doesNotContain("review-" + idOf("AA-C") + "\"").contains("href=\"/review?page=0\"");
         assertThat(jdbc.sql("select count(*) from transaction_category").query(Long.class).single()).isEqualTo(hand);
-        assertThat(get("/review?page=0").body()).contains("Corner Grocery").contains("Example Gym");
+        assertThat(get("/review?page=0").body()).contains("Corner Grocery").contains("Example Landlord");
     }
 
     @Test
@@ -912,7 +912,7 @@ class ReviewPagesTest {
         deliver(account,
                 row(TransactionStatus.BOOKED, null, -1234, "Corner Grocery", "weekly", "PA-A", DAY),
                 row(TransactionStatus.BOOKED, null, -8000, "Example Energy", "bill", "PA-B", DAY),
-                row(TransactionStatus.BOOKED, null, -500, "Example Gym", "no history", "PA-C", DAY));
+                row(TransactionStatus.BOOKED, null, -500, "Example Landlord", "no history", "PA-C", DAY));
         long rules = categories.rules().size();
 
         HttpResponse<String> accepted = postRaw("/review/accept-all", "page=0&pick=" + idOf("PA-A") + ":" + categoryByName("Groceries")
@@ -986,8 +986,23 @@ class ReviewPagesTest {
     }
 
     @Test
+    void aNewShopShowsWhatItLooksLikeOnTheCardTheListAndTheConfirmPageAndNothingIsStored() throws Exception {
+        deliver(account, row(TransactionStatus.BOOKED, null, -1234, "Corner Grocery", "first time", "NW-A", DAY));
+        String groceries = "name=\"category\" value=\"" + categoryByName("Groceries") + "\"";
+
+        assertThat(get("/review?view=one&at=0").body()).contains("This looks like a supermarket.").contains("Yes, Groceries").contains(groceries)
+                .doesNotContain("You usually file this under");
+        assertThat(li(get("/review?view=list").body(), idOf("NW-A"))).contains("This looks like a supermarket.").contains(groceries);
+        assertThat(get("/review/accept-all?page=0").body()).contains("This looks like a supermarket.");
+        assertThat(categories.assignment(idOf("NW-A")).has()).isFalse();
+
+        jdbc.sql("update transactions set source = 'bank', raw = '{\"merchant_category_code\":\"5812\"}' where id = ?").param(idOf("NW-A")).update();
+        assertThat(get("/review?view=one&at=0").body()).contains("The bank says this is a restaurant or café.").contains("Yes, Eating out");
+    }
+
+    @Test
     void theAcceptAllLinkIsHiddenAndThePageGoesBackWhenNoRowHasASuggestion() throws Exception {
-        deliver(account, row(TransactionStatus.BOOKED, null, -500, "Example Gym", "no history", "NS-A", DAY));
+        deliver(account, row(TransactionStatus.BOOKED, null, -500, "Example Landlord", "no history", "NS-A", DAY));
 
         assertThat(get("/review?view=list").body()).doesNotContain("Accept all suggestions").doesNotContain("class=\"suggest\"");
         HttpResponse<String> none = get("/review/accept-all?page=0");
@@ -1240,7 +1255,7 @@ class ReviewPagesTest {
     @Test
     void withoutASuggestionTheButtonsAreNotCalledAnotherChoice() throws Exception {
         history("Corner Grocery", "PN-H1", DAY.minusDays(40), "Groceries");
-        deliver(account, row(TransactionStatus.BOOKED, null, -1234, "Example Gym", "new", "PN-A", DAY));
+        deliver(account, row(TransactionStatus.BOOKED, null, -1234, "Example Landlord", "new", "PN-A", DAY));
 
         assertThat(get("/review?view=one&at=0").body()).contains("class=\"one-pills\"").contains("Choose a category").doesNotContain("Or choose another");
     }

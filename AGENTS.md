@@ -143,7 +143,7 @@ bind the code.
 | Amounts | round, obviously invented (for example 12.34, 100.00, 1,234.56) |
 | Hosts and paths | `<host>`, `~`, `example.com`, port 8080 in examples only |
 | Emails | anything `@example.com` |
-| Public names | Real names may stay only where the product is about them: Enable Banking, Tailscale, GitHub, systemd, ntfy. Never a real person, bank, shop, employer, client, street, town, host name or user name. |
+| Public names | Real names may stay only where the product is about them: Enable Banking, Tailscale, GitHub, systemd, ntfy. Never a real person, bank, shop, employer, client, street, town, host name or user name. One exception: `src/main/resources/shops/brands.txt`, generated from a public list and never edited by hand (`docs/decisions/suggest-new-shops.md`). |
 
 ## Code conventions
 

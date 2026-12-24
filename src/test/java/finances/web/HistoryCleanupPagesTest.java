@@ -131,7 +131,7 @@ class HistoryCleanupPagesTest {
 
     @Test
     void everyGroupHasItsBoxBesideItsNameAndTheSameThreeControlsWithOrWithoutASuggestion() throws Exception {
-        deliver(row(OLD.minusDays(40), -900, "Corner Grocery", "G-EARLIER"), row(OLD, -1234, "Corner Grocery", "G1"), row(OLD, -10000, "Example Energy", "E1"));
+        deliver(row(OLD.minusDays(40), -900, "Corner Grocery", "G-EARLIER"), row(OLD, -1234, "Corner Grocery", "G1"), row(OLD, -10000, "Example Landlord", "E1"));
         long earlier = jdbc.sql("select id from transactions where reference = 'G-EARLIER'").query(Long.class).single();
         categories.setHand(earlier, categoryByName("Groceries"));
 

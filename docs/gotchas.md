@@ -52,6 +52,8 @@ mention the test here.
   of the built-in source "Paid by the business" (#296). A bookkeeping row is never one side of a pair: `row()`/`pairable()` treat it as `foreign` and the `others` pass
   skips it, so a private incoming bank row stays income. Keep `stored()`, `candidates()`, `pairByHand` and `NO_EVIDENCE` refusing it (`docs/decisions/296-business-paid-income.md`).
 
+- Kinds of shop (`ShopKinds`, `docs/decisions/suggest-new-shops.md`): the counterparties *Corner Grocery*, *Example Gym*, *Example Insurance*, *Example Energy* and
+  *Example Telecom* are recognised, so a test that needs a payee without a suggestion uses *Example Landlord*. `shops/brands.txt` is generated: never add a name to it.
 - A category in `transactions.rule_category_id` with a null `rule_id` was filed automatically (`docs/decisions/file-familiar-payments.md`): a new write that
   empties `rule_id` alone would turn a rule's result into that, so always write or empty the two together.
 

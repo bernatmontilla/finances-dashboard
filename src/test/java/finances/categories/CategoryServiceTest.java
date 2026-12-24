@@ -3065,6 +3065,82 @@ class CategoryServiceTest {
         assertThat(log.list).extracting(ILoggingEvent::getFormattedMessage).containsExactly("Looked at the category rules for 1 transactions");
     }
 
+    // ----- a category for a shop without history (docs/decisions/suggest-new-shops.md)
+
+    /** A card payment as a bank sends it: no account number of the shop, and maybe a shop type in the record. */
+    private static DeliveredTransaction card(LocalDate date, long cents, String shop, String reference, String shopType) {
+        return new DeliveredTransaction(date, null, cents, "EUR", shop, null, "card", TransactionStatus.BOOKED, reference,
+                shopType == null ? "{}" : "{\"merchant_category_code\":\"" + shopType + "\"}");
+    }
+
+    private void fromBank(DeliveredTransaction... rows) {
+        transactions.deliver(everyday.id(), Source.BANK, List.of(rows));
+    }
+
+    @Test
+    void theShopTypeOfTheBankComesBeforeTheNameAndAnEmptyOneFallsBackToTheName() {
+        fromBank(card(DAY, -1000, "Example Gym", "TYPED", "5812"), card(DAY, -1000, "Sample Gym", "EMPTY", ""), card(DAY, -1000, "Other Gym", "UNKNOWN", "0000"),
+                card(DAY, -1000, "Alex Sample", "NOTHING", null));
+
+        assertThat(suggestion("TYPED").categoryId()).as("a restaurant, whatever its name").isEqualTo(eatingOut);
+        assertThat(suggestion("TYPED").guess()).isEqualTo(new ShopKinds.Guess("restaurant", ShopKinds.Basis.BANK));
+        assertThat(suggestion("EMPTY").guess()).isEqualTo(new ShopKinds.Guess("sport", ShopKinds.Basis.NAME));
+        assertThat(suggestion("UNKNOWN").guess()).isEqualTo(new ShopKinds.Guess("sport", ShopKinds.Basis.NAME));
+        assertThat(suggestion("NOTHING")).isNull();
+    }
+
+    @Test
+    void theOwnersOwnEarlierPaymentToTheShopComesBeforeWhatItLooksLike() {
+        fromBank(card(DAY.minusDays(9), -1000, "Corner Grocery", "BEFORE", "5411"), card(DAY, -1000, "Corner Grocery", "INBOX", "5411"));
+        categories.setHand(txId("BEFORE"), eatingOut);
+
+        assertThat(suggestion("INBOX").categoryId()).isEqualTo(eatingOut);
+        assertThat(suggestion("INBOX").guess()).isNull();
+    }
+
+    @Test
+    void aNewShopGetsTheCategoryTheOwnerGivesThatKindOfShop() {
+        long lunches = categories.add("Lunches", null).id();
+        fromBank(card(DAY.minusDays(9), -1000, "Restaurant One", "R1", null), card(DAY.minusDays(8), -1000, "Restaurant Two", "R2", null),
+                card(DAY, -1000, "Restaurant Three", "INBOX", null));
+        categories.setHand(txId("R1"), lunches);
+
+        assertThat(suggestion("INBOX").categoryId()).as("one payment is no habit: the category named like the kind").isEqualTo(eatingOut);
+        categories.setHand(txId("R2"), lunches);
+        assertThat(suggestion("INBOX").categoryId()).as("two are").isEqualTo(lunches);
+        categories.archive(lunches);
+        assertThat(suggestion("INBOX").categoryId()).as("an archived category is never offered").isEqualTo(eatingOut);
+    }
+
+    @Test
+    void moneyInATransferAndAKindWithoutAFittingCategoryGetNoGuess() {
+        fromBank(card(DAY, 1000, "Corner Grocery", "REFUND", "5411"), card(DAY, -1000, "Corner Grocery", "XFER", "5411"),
+                card(DAY, -1000, "Hotel Example", "HOTEL", "7011"));
+        jdbc.sql("update transactions set is_transfer = 1 where id = ?").param(txId("XFER")).update();
+
+        assertThat(categories.suggestions(List.of(txId("REFUND"), txId("XFER"), txId("HOTEL")))).isEmpty();
+        long trips = categories.add("Travel", null).id();
+        assertThat(suggestion("HOTEL").categoryId()).as("once the owner has a category for it").isEqualTo(trips);
+    }
+
+    @Test
+    void aPaymentWithoutACounterpartyIsReadFromItsDescription() {
+        fromBank(new DeliveredTransaction(DAY, null, -1000, "EUR", null, null, "RESTAURANT EXAMPLE", TransactionStatus.BOOKED, "NAMELESS", "{}"));
+
+        assertThat(suggestion("NAMELESS").categoryId()).isEqualTo(eatingOut);
+    }
+
+    @Test
+    void aGuessIsOnlySuggestedAndNeverStoredByItself() {
+        fromBank(card(DAY.minusDays(2), -1000, "Corner Grocery", "G1", "5411"), card(DAY.minusDays(1), -1000, "Corner Grocery", "G2", "5411"),
+                card(DAY, -1000, "Corner Grocery", "G3", "5411"));
+        categories.categoriseNew();
+
+        assertThat(suggestion("G3").categoryId()).isEqualTo(groceries);
+        assertThat(List.of(shown("G1"), shown("G2"), shown("G3"))).as("nothing is filed until the owner chooses").containsOnly("-|NONE");
+        assertThat(jdbc.sql("select count(*) from transaction_category").query(Long.class).single()).isZero();
+    }
+
     // ----- suggestions for the review inbox (issue #310)
 
     private static DeliveredTransaction on(LocalDate date, long cents, String counterparty, String reference) {
@@ -3141,8 +3217,8 @@ class CategoryServiceTest {
 
     @Test
     void aRowMarkedNoCategoryAndAnUncategorisedRowAreNotCategorisedAndNoHistoryGivesNoSuggestion() {
-        deliver(everyday, on(DAY.minusDays(1), -1000, "Corner Grocery", "NONE"), on(DAY.minusDays(2), -1000, "Corner Grocery", "BLANK"),
-                on(DAY, -1000, "Corner Grocery", "INBOX"));
+        deliver(everyday, on(DAY.minusDays(1), -1000, "Example Landlord", "NONE"), on(DAY.minusDays(2), -1000, "Example Landlord", "BLANK"),
+                on(DAY, -1000, "Example Landlord", "INBOX"));
         categories.setNone(txId("NONE"));
 
         assertThat(suggestion("INBOX")).isNull();
@@ -3167,7 +3243,7 @@ class CategoryServiceTest {
     @Test
     void oneReadGivesEachRowOfAPageItsOwnSuggestionAndWritesNothing() {
         deliver(everyday, on(DAY.minusDays(9), -1000, "Corner Grocery", "H1"), on(DAY.minusDays(8), -1000, "Example Energy", "H2"),
-                on(DAY, -1000, "Corner Grocery", "A"), on(DAY, -1000, "Example Energy", "B"), on(DAY, -1000, "Example Gym", "C"));
+                on(DAY, -1000, "Corner Grocery", "A"), on(DAY, -1000, "Example Energy", "B"), on(DAY, -1000, "Example Landlord", "C"));
         categories.setHand(txId("H1"), groceries);
         categories.setHand(txId("H2"), energy);
         long before = jdbc.sql("select (select count(*) from transactions) + (select count(*) from transaction_category) + (select count(*) from category_rule) "
@@ -3212,8 +3288,8 @@ class CategoryServiceTest {
     @Test
     void theHistoryWindowEndsTwoYearsBeforeTheOldestPageRowAndTheFloorDayStillCounts() {
         LocalDate floor = DAY.minusYears(2);
-        deliver(everyday, on(floor.minusDays(1), -1000, "Corner Grocery", "BEFORE"), on(floor, -1000, "Example Energy", "ONFLOOR"),
-                on(DAY, -1000, "Corner Grocery", "G"), on(DAY, -1000, "Example Energy", "E"));
+        deliver(everyday, on(floor.minusDays(1), -1000, "Example Landlord", "BEFORE"), on(floor, -1000, "Example Energy", "ONFLOOR"),
+                on(DAY, -1000, "Example Landlord", "G"), on(DAY, -1000, "Example Energy", "E"));
         categories.setHand(txId("BEFORE"), groceries);
         categories.setHand(txId("ONFLOOR"), energy);
 

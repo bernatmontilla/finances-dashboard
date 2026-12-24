@@ -105,6 +105,13 @@ choice away. Linking a payment to a source that has no payer yet gives it that p
 own accounts are never income; a payment from your business account is. Like everything on the dashboard, the figures say how old the
 transactions behind them are, and are marked stale when an account is.
 
+### Suggested for a new shop
+
+The first payment to a shop comes with a suggested category too, when the app can tell what kind of shop it is: from the
+shop type your bank sends, else from the brand or a word in its name. *To do* says why, for example *This looks like a
+supermarket*. Nothing is stored until you accept it. The app looks nothing up on the internet for this. The brands come from the public
+[name-suggestion-index](https://github.com/osmlab/name-suggestion-index) (BSD-3-Clause).
+
 ### Filed automatically
 
 Once you have chosen the same category for a payee twice, in two separate answers, its later payments get that category without asking and

@@ -99,7 +99,9 @@ class MonthlyReviewServiceTest {
         income = new IncomeService(jdbc, clock, accounts, transactions);
         SpendingService spending = new SpendingService(jdbc, income);
         budgets = new BudgetService(jdbc, clock, manager, accounts, transactions, 80, spending);
-        reviews = new MonthlyReviewService(income, spending, budgets, transactions, accounts, categories);
+        reviews = new MonthlyReviewService(income, spending, budgets, transactions, accounts, categories,
+                new Bills(new finances.accounts.FixedCostService(jdbc, clock, accounts, transactions),
+                        new finances.accounts.ReservationService(jdbc, clock, accounts, transactions)));
         everyday = accounts.addManual("Everyday", Scope.PRIVATE, Kind.CURRENT, "NL51XMPL0000000001");
         savings = accounts.addManual("Savings", Scope.PRIVATE, Kind.SAVINGS, SAVINGS_IBAN);
         bookkeeping = accounts.ensureBookkeepingAccount();

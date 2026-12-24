@@ -231,6 +231,8 @@ class DemoDataTest {
         // Issue #187: the first account is the one the demo bank feeds, and a bank account takes no file; the import page is another account's.
         long importAccount = jdbc.sql("select min(id) from account where source = 'csv'").query(Long.class).single();
         long transaction = jdbc.sql("select min(id) from transactions").query(Long.class).single();
+        long shop = jdbc.sql("select max(t.id) from transactions t join account a on a.id = t.account_id where a.scope = 'private' and t.amount_cents < 0 and t.is_transfer = 0"
+                + " and t.counterparty_name is not null").query(Long.class).single();
         long fixedCost = jdbc.sql("select min(id) from fixed_cost").query(Long.class).single();
         long incomeSource = jdbc.sql("select min(id) from income_source where builtin is null").query(Long.class).single();
         long reservation = jdbc.sql("select min(id) from reservation").query(Long.class).single();
@@ -243,7 +245,7 @@ class DemoDataTest {
                 "/transactions/" + transaction + "/split", "/transactions/" + transaction + "/payback", "/review", "/review/accept-all", "/reservations", "/reservations/new",
                 "/reservations/" + reservation + "/edit", "/reservations/" + reservation + "/close", "/fixed-costs", "/fixed-costs/new",
                 "/fixed-costs/" + fixedCost + "/edit", "/income", "/income/new", "/income/" + incomeSource + "/edit", "/advances", "/budgets", "/budgets/new",
-                "/forecast", "/monthly-review", "/spending?category=none", "/yearly-review", "/wealth", "/goals", "/goals/" + goal + "/edit", "/runway", "/categories",
+                "/forecast", "/monthly-review", "/spending?category=none", "/spending/payees", "/spending/payee?of=" + shop, "/yearly-review", "/wealth", "/goals", "/goals/" + goal + "/edit", "/runway", "/categories",
                 "/categories/" + category + "/merge", "/rules", "/rules/new", "/rules/" + rule + "/edit", "/history-cleanup",
                 "/transfers/proposals", "/transfers/own-ibans", "/settings/sources", "/settings/notifications", "/settings/backup", "/settings/appearance", "/settings/bank/link", "/settings/bank/link?country=NL", "/settings/bank/consents/" + linked.personal().consentId(),
                 "/settings/bank/consents/" + linked.business().consentId());

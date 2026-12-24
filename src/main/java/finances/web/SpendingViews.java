@@ -364,7 +364,8 @@ final class SpendingViews {
     }
 
     private static PaymentView payment(SpendingService.Payment payment, LocalDate today, Map<Long, String> categories) {
-        String category = categories == null ? null : payment.categoryId() == null ? "" : categories.getOrDefault(payment.categoryId(), "");
+        Long categoryId = payment.categoryId();
+        String category = categories == null ? null : categoryId == null ? "" : categories.getOrDefault(categoryId, "");
         return new PaymentView(payment.transactionId(), DateText.shortDate(payment.booked(), today), payment.description(),
                 AmountText.signed(Money.eur(payment.cents())), category);
     }

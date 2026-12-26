@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html lang="en" th:with="themeValue=${@theme.value()}" th:data-theme="${themeValue}">
+<head th:replace="~{fragments :: pageHead(~{::title})}">
+  <title th:text="#{budgets.suggested.title}"></title>
+</head>
+<body>
+  <nav th:replace="~{fragments :: nav('budgets')}"></nav>
+  <main id="content" class="narrow" th:with="cancelTo=@{/budgets}">
+    <p th:replace="~{fragments :: backLink(${cancelTo})}"></p>
+    <h1 th:text="#{budgets.suggested.title}"></h1>
+    <p th:replace="~{fragments :: error}"></p>
+    <p th:if="${view.empty()}" id="suggested-none" th:text="${view.months == 0} ? #{budgets.suggested.noHistory} : #{budgets.suggested.none}"></p>
+    <th:block th:unless="${view.empty()}">
+      <p th:text="#{budgets.suggested.intro(${view.months})}"></p>
+      <th:block th:if="${view.basis != null}"><div th:replace="~{fragments :: budgetBasis(${view.basis})}"></div></th:block>
+      <section th:unless="${view.gaps.empty}" id="suggested-gaps" class="notice warning">
+        <details class="details">
+          <summary th:text="#{budgets.suggested.gaps}"></summary>
+          <ul>
+            <li th:each="gap : ${view.gaps}" th:text="${gap.hasDate()} ? #{${gap.key}(${gap.account}, ${gap.date})} : #{${gap.key}(${gap.account})}"></li>
+          </ul>
+        </details>
+      </section>
+      <div class="aims" role="group" th:aria-label="#{budgets.suggested.aim}">
+        <span class="muted" th:text="#{budgets.suggested.aim}"></span>
+        <a th:each="aim : ${view.aims}" th:href="@{/budgets/suggested(less=${aim.less})}" th:attr="aria-current=${aim.chosen} ? 'true'"
+           th:text="${aim.less == 0} ? #{budgets.suggested.aim.usual} : #{budgets.suggested.aim.less(${aim.less})}"></a>
+      </div>
+      <form class="card" method="post" th:action="@{/budgets/suggested}">
+        <input type="hidden" name="less" th:value="${view.less}">
+        <th:block th:unless="${view.regular.empty}"><ul class="list suggested-limits"><li th:each="row : ${view.regular}"><th:block th:replace="~{:: limitRow}"></th:block></li></ul></th:block>
+        <th:block th:unless="${view.others.empty}">
+          <h2 th:text="#{budgets.suggested.others}"></h2>
+          <p class="muted" th:text="#{budgets.suggested.others.why}"></p>
+          <ul class="list suggested-limits"><li th:each="row : ${view.others}"><th:block th:replace="~{:: limitRow}"></th:block></li></ul>
+        </th:block>
+        <p th:if="${view.hasMostlyBills()}" id="mostly-bills" class="muted" th:text="#{budgets.suggested.mostlyBills(${view.mostlyBills})}"></p>
+        <p class="actions">
+          <button type="submit" class="filled" th:text="#{budgets.suggested.save}"></button>
+          <a class="button" th:href="${cancelTo}" th:text="#{budgets.add.cancel}"></a>
+        </p>
+      </form>
+    </th:block>
+    <th:block th:if="${false}">
+      <th:block th:fragment="limitRow">
+        <label class="check"><input type="checkbox" name="pick" th:value="${row.id}" th:checked="${row.ticked}"> <strong th:text="${row.name}"></strong></label>
+        <p class="muted" th:text="${row.hasBills()} ? #{budgets.suggested.usualBills(${row.usual}, ${row.bills})} : #{budgets.suggested.usual(${row.usual})}"></p>
+        <div class="field">
+          <label th:for="${row.fieldId()}"><span th:text="#{budgets.change.label}"></span> <span class="visually-hidden" th:text="${row.name}"></span></label>
+          <input th:id="${row.fieldId()}" th:name="${row.fieldId()}" type="text" inputmode="decimal" autocomplete="off" th:value="${row.limit}"
+                 th:attr="aria-invalid=${errorField == row.fieldId()} ? 'true', aria-describedby=${errorField == row.fieldId()} ? ${row.fieldId() + '-error'}">
+          <p th:replace="~{fragments :: fieldError(${row.fieldId()})}"></p>
+        </div>
+      </th:block>
+    </th:block>
+  </main>
+  <footer th:replace="~{fragments :: footer}"></footer>
+</body>
+</html>

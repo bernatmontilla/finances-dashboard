@@ -26,6 +26,7 @@
         <section id="budget-list">
           <h2 th:text="#{budgets.list}"></h2>
           <p th:unless="${view.hasRows()}" th:text="#{budgets.none}"></p>
+          <p th:if="${view.isCurrent and view.hasAvailable()}" id="budgets-suggested"><a th:href="@{/budgets/suggested}" th:text="${view.hasRows()} ? #{budgets.suggested.more} : #{budgets.suggested.link}"></a></p>
           <ul class="list budgets" th:if="${view.hasRows()}">
             <li th:each="row : ${view.rows}" th:id="${'budget-' + row.id}" th:class="${row.colourClass}">
               <p class="budget-head">

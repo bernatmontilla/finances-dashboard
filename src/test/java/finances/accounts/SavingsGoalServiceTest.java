@@ -10,6 +10,7 @@ import java.nio.file.Path;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.YearMonth;
 import java.time.ZoneOffset;
 import java.util.List;
 import org.flywaydb.core.Flyway;
@@ -117,8 +118,8 @@ class SavingsGoalServiceTest {
     }
 
     @Test
-    void aLoneGoalWithoutAShareTakesTheWholeBalanceAndASecondGoalIsRefused() {
-        SavingsGoal lone = goals.add(savings.id(), "Everything", eur("2000.00"), null, null);
+    void aLoneGoalWithoutAShareTakesTheWholeBalance() {
+        goals.add(savings.id(), "Everything", eur("2000.00"), null, null);
 
         AccountGoals view = view();
         assertThat(view.open()).hasSize(1);
@@ -126,13 +127,94 @@ class SavingsGoalServiceTest {
         assertThat(view.open().getFirst().balanceDate()).isEqualTo(TODAY);
         assertThat(view.unassigned()).isEqualTo(eur("0.00"));
         assertThat(view.underWater()).isFalse();
+        assertThat(view.open().getFirst().wholeBalance()).isTrue();
+    }
 
-        refused(Reason.OTHER_GOAL_HAS_WHOLE_BALANCE, () -> holiday("100.00"));
-        refused(Reason.WHOLE_BALANCE_NOT_ALONE, () -> goals.add(savings.id(), "Second", eur("10.00"), null, null));
+    @Test
+    void severalGoalsWithoutAShareAreFilledInTurnFromWhatTheSharesLeave() {
+        SavingsGoal noDate = goals.add(savings.id(), "Buffer", eur("5000.00"), null, null);
+        SavingsGoal later = goals.add(savings.id(), "Holiday", eur("400.00"), TODAY.plusMonths(8), null);
+        SavingsGoal sooner = goals.add(savings.id(), "New bike", eur("300.00"), TODAY.plusMonths(2), null);
+        SavingsGoal fixed = goals.add(savings.id(), "Winter tyres", eur("200.00"), null, eur("100.00"));
 
-        goals.update(lone.id(), "Everything", eur("2000.00"), null, eur("500.00"));
-        holiday("600.00");
-        refused(Reason.WHOLE_BALANCE_NOT_ALONE, () -> goals.update(lone.id(), "Everything", eur("2000.00"), null, null));
+        AccountGoals view = view();
+        assertThat(view.open()).extracting(s -> s.goal().id()).as("in the order they are filled").containsExactly(fixed.id(), sooner.id(), later.id(), noDate.id());
+        assertThat(view.open()).extracting(s -> s.progress().cents()).containsExactly(10_000L, 30_000L, 40_000L, 43_456L);
+        assertThat(view.open()).noneMatch(SavingsGoalStanding::wholeBalance);
+        assertThat(view.open().get(1).targetMet()).isTrue();
+        assertThat(view.assigned()).isEqualTo(eur("1234.56"));
+        assertThat(view.unassigned()).isEqualTo(eur("0.00"));
+
+        // Money taken out leaves the last goal first, and a share is still never lowered.
+        accounts.addBalance(savings.id(), eur("350.00"), TODAY);
+        assertThat(view().open()).extracting(s -> s.progress().cents()).containsExactly(10_000L, 25_000L, 0L, 0L);
+        assertThat(view().underWater()).isFalse();
+        accounts.addBalance(savings.id(), eur("50.00"), TODAY);
+        assertThat(view().open()).extracting(s -> s.progress().cents()).containsExactly(10_000L, 0L, 0L, 0L);
+        assertThat(view().shortfall()).isEqualTo(eur("50.00"));
+        assertThat(view().open()).extracting(SavingsGoalStanding::underWater).as("only a share can be under water").containsExactly(true, false, false, false);
+
+        // A paused goal waits for the others, a reached one lets go of its money, and what is over belongs to no goal.
+        accounts.addBalance(savings.id(), eur("500.00"), TODAY);
+        goals.pause(sooner.id());
+        assertThat(view().open()).extracting(s -> s.goal().id()).containsExactly(fixed.id(), later.id(), noDate.id(), sooner.id());
+        assertThat(view().open()).extracting(s -> s.progress().cents()).containsExactly(10_000L, 40_000L, 0L, 0L);
+        goals.markReached(noDate.id());
+        goals.remove(sooner.id());
+        accounts.addBalance(savings.id(), eur("700.00"), TODAY);
+        assertThat(view().open()).extracting(s -> s.progress().cents()).containsExactly(10_000L, 40_000L);
+        assertThat(view().unassigned()).isEqualTo(eur("200.00"));
+        assertThat(goals.reopen(noDate.id()).isOpen()).isTrue();
+    }
+
+    @Test
+    void aSharedGoalStillHasToFitBesideGoalsWithoutAShare() {
+        goals.add(savings.id(), "Everything", eur("2000.00"), null, null);
+        refused(Reason.SHARES_EXCEED_BALANCE, () -> holiday("1234.57"));
+        holiday("1234.56");
+        assertThat(view().open()).extracting(s -> s.progress().cents()).containsExactly(123_456L, 0L);
+    }
+
+    @Test
+    void theGrowthOfTheBalanceSaysWhenEachGoalIsReached() {
+        // The 1.00 of before is older than the six months looked at.
+        accounts.addBalance(savings.id(), eur("1.00"), TODAY.minusMonths(9));
+        accounts.addBalance(savings.id(), eur("634.56"), TODAY.minusMonths(6));
+        goals.add(savings.id(), "New bike", eur("1434.56"), TODAY.plusMonths(2), null);
+        goals.add(savings.id(), "Holiday", eur("300.00"), TODAY.plusMonths(4), null);
+        goals.add(savings.id(), "Buffer", eur("1000000.00"), null, null);
+
+        List<SavingsGoalStanding> open = view().open();
+        assertThat(open.get(0).pace().since()).isEqualTo(TODAY.minusMonths(6));
+        assertThat(open.get(0).pace().aMonth().cents()).as("600.00 in 182 days").isEqualTo(10_034);
+        assertThat(open.get(0).pace().reached()).as("200.00 to go at about 100.00").isEqualTo(YearMonth.of(2026, 8));
+        assertThat(open.get(0).pace().late()).isFalse();
+        assertThat(open.get(1).pace().reached()).as("it waits for the bike: 500.00 to go").isEqualTo(YearMonth.of(2026, 11));
+        assertThat(open.get(1).pace().late()).as("its date is in October").isTrue();
+        assertThat(open.get(2).pace().reached()).as("too far away to name a month").isNull();
+    }
+
+    @Test
+    void nothingIsSaidAboutThePaceWithoutAHistoryForAShareForAnInvestmentAndForAPausedGoal() {
+        SavingsGoal goal = goals.add(savings.id(), "New bike", eur("5000.00"), null, null);
+        assertThat(view().open().getFirst().pace()).as("one balance").isNull();
+        accounts.addBalance(savings.id(), eur("1000.00"), TODAY.minusDays(59));
+        assertThat(view().open().getFirst().pace()).as("less than sixty days").isNull();
+        accounts.addBalance(savings.id(), eur("2000.00"), TODAY.minusDays(90));
+        assertThat(view().open().getFirst().pace().reached()).as("the balance fell").isNull();
+        accounts.addBalance(savings.id(), eur("900.00"), TODAY.minusDays(100));
+        assertThat(view().open().getFirst().pace().reached()).isNotNull();
+        goals.pause(goal.id());
+        assertThat(view().open().getFirst().pace()).isNull();
+        goals.resume(goal.id());
+        goals.update(goal.id(), "New bike", eur("5000.00"), null, eur("100.00"));
+        assertThat(view().open().getFirst().pace()).as("a share does not grow with the balance").isNull();
+
+        Account fund = accounts.addManual("Example fund", Scope.PRIVATE, Kind.INVESTMENT, "");
+        accounts.addBalance(fund.id(), eur("1000.00"), TODAY.minusDays(100));
+        accounts.addBalance(fund.id(), eur("2000.00"), TODAY);
+        goals.add(fund.id(), "Pension", eur("5000.00"), null, null);
+        assertThat(goals.ofAccount(accounts.get(fund.id())).open().getFirst().pace()).as("the market moves it").isNull();
     }
 
     @Test
@@ -325,5 +407,24 @@ class SavingsGoalServiceTest {
         List<SavingsGoal> firstBatch = goals.batch(null, 1);
         assertThat(firstBatch).extracting(SavingsGoal::id).containsExactly(first.id());
         assertThat(goals.batch(first.id(), 10)).extracting(SavingsGoal::id).containsExactly(second.id());
+    }
+
+    @Test
+    void whatTheBalanceIsShortOfTheSharesOrOfZeroIsSavedFirst() {
+        // 600.00 in 182 days: 100.34 a month in every part of this test.
+        accounts.addBalance(savings.id(), eur("634.56"), TODAY.minusMonths(6));
+        SavingsGoal fixed = goals.add(savings.id(), "Winter tyres", eur("2000.00"), null, eur("1234.56"));
+        goals.add(savings.id(), "Holiday", eur("400.00"), null, null);
+        assertThat(view().open().get(1).pace().reached()).as("400.00 at 100.34").isEqualTo(YearMonth.of(2026, 10));
+
+        jdbcClient.sql("update savings_goal set share_cents = ? where id = ?").params(143_456, fixed.id()).update();
+        assertThat(view().shortfall()).isEqualTo(eur("200.00"));
+        assertThat(view().open().get(1).pace().reached()).as("200.00 short of the share comes first").isEqualTo(YearMonth.of(2026, 12));
+
+        goals.remove(fixed.id());
+        accounts.addBalance(savings.id(), eur("-800.00"), TODAY.minusMonths(6));
+        accounts.addBalance(savings.id(), eur("-200.00"), TODAY);
+        assertThat(view().open().getFirst().progress()).isEqualTo(eur("0.00"));
+        assertThat(view().open().getFirst().pace().reached()).as("200.00 below zero comes first").isEqualTo(YearMonth.of(2026, 12));
     }
 }

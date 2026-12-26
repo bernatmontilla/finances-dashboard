@@ -18,10 +18,6 @@ public class SavingsGoalException extends RuntimeException {
         DATE_INVALID,
         DATE_IN_PAST,
         DATE_TOO_FAR,
-        /** A goal without a share takes the whole balance, so it can only be the one open goal of its account. */
-        WHOLE_BALANCE_NOT_ALONE,
-        /** Another open goal of the account has no share (it takes the whole balance): give it a share first. */
-        OTHER_GOAL_HAS_WHOLE_BALANCE,
         SHARES_EXCEED_BALANCE,
         NOT_OPEN,
         NOT_REACHED,

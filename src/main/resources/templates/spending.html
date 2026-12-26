@@ -27,6 +27,10 @@
         <span th:if="${view.line.archived}" class="pending" th:text="#{monthlyReview.archived}"></span>
         <th:block th:replace="~{fragments :: usual(${view.usual}, ${view.through}, ${view.averageMonths})}"></th:block>
         <p th:if="${view.hasBills()}" class="muted usual-what" th:text="${view.bills.hasSpent()} ? #{spending.ofBills(${view.bills.spent})} : #{spending.usualBills(${view.bills.usual})}"></p>
+        <p th:if="${budget != null}" id="category-budget"><a th:href="@{/budgets(month=${view.nav.month})}" th:text="#{spending.budget(${budget.limit})}"></a>
+          <span class="amount" th:text="#{${budget.amountKey}(${budget.amount})}"></span>
+          <span th:if="${budget.wordKey != null}" class="pending budget-state" th:classappend="${budget.wordClass}" th:text="#{${budget.wordKey}}"></span></p>
+        <p th:if="${canBudget}" id="category-budget-add"><a th:href="@{/budgets/new(category=${view.category})}" th:text="#{spending.budget.add}"></a></p>
         <th:block th:if="${view.basis != null}"><div th:replace="~{fragments :: budgetBasis(${view.basis})}"></div></th:block>
       </section>
 

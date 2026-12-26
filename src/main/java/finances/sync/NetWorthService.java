@@ -126,11 +126,13 @@ public class NetWorthService {
      * some debt (issue #287): its interest figures follow the linked payments, and the page says so. {@code debtsAssumed} names, per debt account
      * that has any (issue #563), the months that took the monthly payment of the terms because no payment was linked, oldest first: the same
      * months its account page names. {@code availableSince} is the day the history starts to count Business available (its first known day); before it
-     * the business counts there with the balances of its accounts. Empty when Business available does not count or has no day.
+     * the business counts there with the balances of its accounts, or not at all when it has none here ({@code balancesBefore} is false). Empty when
+     * Business available does not count or has no day.
      */
     public record Wealth(LocalDate today, List<Line> lines, Business business, NetWorth.Today figures, NetWorth.History history, InvestmentTotal.Outcome investments,
             List<ScopeInvestments> investmentsByScope, InvestmentsOverTime investmentsOverTime, DebtTotal.Outcome debts, boolean debtsLinked,
-            Map<Long, List<YearMonth>> debtsAssumed, Optional<LocalDate> availableSince) {
+            Map<Long, List<YearMonth>> debtsAssumed, Optional<LocalDate> availableSince,
+            boolean balancesBefore) {
 
         /** The oldest date of what counts, empty when nothing counted has a figure. */
         public Optional<LocalDate> oldest() {
@@ -179,6 +181,8 @@ public class NetWorthService {
         Map<Long, List<YearMonth>> assumed = new LinkedHashMap<>();
         List<BalanceSeries.DayValue> availableDays = availableDays(business, today);
         Optional<LocalDate> availableSince = availableDays.stream().findFirst().map(BalanceSeries.DayValue::day);
+        List<NetWorth.Line> replaced = new ArrayList<>();
+        boolean replacedKnown = true;
         for (Line line : lines) {
             List<BalanceEntry> days = accounts.dailyHistory(line.account().id());
             List<BalanceSeries.DayValue> values = days.stream().map(entry -> new BalanceSeries.DayValue(entry.date(), entry.amount().cents())).toList();
@@ -186,7 +190,8 @@ public class NetWorthService {
             if (line.counted()) {
                 series.add(netLine);
             } else if (availableSince.isPresent()) {
-                series.add(new NetWorth.Line(line.debt(), netLine.segments(), availableSince.get()));
+                replaced.add(new NetWorth.Line(line.debt(), netLine.segments(), availableSince.get()));
+                replacedKnown &= !days.isEmpty() && days.getFirst().date().isBefore(availableSince.get());
             }
             if (line.account().kind() == Kind.INVESTMENT) {
                 investmentSeries.add(netLine);
@@ -202,13 +207,18 @@ public class NetWorthService {
                 }
             }
         }
+        int archivedFrom = series.size();
         series.addAll(archivedSeries(today, business, availableSince));
+        boolean balancesBefore = !replaced.isEmpty() || series.size() > archivedFrom;
         if (business.available().isPresent()) {
-            series.add(new NetWorth.Line(false, BalanceSeries.of(availableDays, today, afterTax.limitDays()), availableSince.orElse(null), null));
+            // A replaced account in use without a balance before that day: the business was not known then, so the line starts there. Unknown is never zero.
+            series.addAll(replacedKnown ? replaced : List.of());
+            series.add(new NetWorth.Line(false, BalanceSeries.of(availableDays, today, afterTax.limitDays()),
+                    replacedKnown ? availableSince.orElse(null) : null, null));
         }
         return new Wealth(today, List.copyOf(lines), business, NetWorth.today(items), NetWorth.overTime(series), investmentTotal(lines, null),
                 investmentsByScope(lines), investmentsOverTime(investmentSeries, allFlows, today), DebtTotal.of(debtItems), linked, Map.copyOf(assumed),
-                availableSince);
+                availableSince, balancesBefore);
     }
 
     /**
@@ -240,7 +250,7 @@ public class NetWorthService {
     }
 
     /**
-     * Business available per day for the history: the recorded days, and today's own figure when today is not recorded yet, so the line ends at the figure
+     * Business available per day for the history: the recorded days, with today's own figure for today, so the line ends at the figure
      * shown. A stale day is left out (a break). Empty when Business available does not count.
      */
     private List<BalanceSeries.DayValue> availableDays(Business business, LocalDate today) {
@@ -249,7 +259,8 @@ public class NetWorthService {
         }
         List<BalanceSeries.DayValue> days = new ArrayList<>(DailyHistory.series(availableHistory.days()));
         Available now = business.available().get();
-        if (now.known() && now.stale().isEmpty() && (days.isEmpty() || days.getLast().day().isBefore(today))) {
+        if (now.known() && now.stale().isEmpty()) {
+            days.removeIf(day -> !day.day().isBefore(today));
             days.add(new BalanceSeries.DayValue(today, now.amount().cents()));
         }
         return days;

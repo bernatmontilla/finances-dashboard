@@ -221,7 +221,7 @@ final class WealthViews {
      */
     record Page(boolean hasAccounts, Figure total, List<Part> kinds, List<Part> scopes, List<Group> groups, List<String> unknown,
             AccountViews.BalanceView oldest, List<Row> staleRows, LineChart chart, boolean hasBusinessCurrent, String chartEnd, Investments investments,
-            Debts debts, Business business, String availableSince) {
+            Debts debts, Business business, String availableSince, String availableSinceKey, String noChartKey) {
 
         /** Whether the line has days before Business available was known, on which the balances of the business accounts count, and days after. */
         public boolean hasAvailableSince() {
@@ -326,7 +326,9 @@ final class WealthViews {
                 rows.stream().filter(row -> row.counted() && row.stale() != null).toList(), chart, rows.stream().anyMatch(Row::businessCurrent), chartEnd(wealth, chart),
                 investments(wealth, rows, today), debts(wealth, rows, today), business(wealth.business(), today),
                 chart == null ? null : wealth.availableSince().filter(wealth.history().segments().getFirst().from()::isBefore)
-                        .filter(day -> !day.isAfter(wealth.history().segments().getLast().to())).map(DateText::longDate).orElse(null));
+                        .filter(day -> !day.isAfter(wealth.history().segments().getLast().to())).map(DateText::longDate).orElse(null),
+                wealth.balancesBefore() ? "wealth.history.business" : "wealth.history.businessNew",
+                wealth.business().available().isPresent() && wealth.availableSince().isEmpty() ? "wealth.history.noBusinessDay" : "wealth.history.notEnough");
     }
 
     /** Null when there is no business. */

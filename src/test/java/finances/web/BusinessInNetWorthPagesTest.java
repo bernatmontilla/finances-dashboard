@@ -174,6 +174,7 @@ class BusinessInNetWorthPagesTest {
     void whileBusinessAvailableIsNotKnownThereIsNoFigureAndBothPagesSayWhatIsMissing() throws Exception {
         String page = get("/wealth");
         assertThat(section(page, "wealth-total")).contains("because Business available is not known").contains("href=\"/build-up/business\"").doesNotContain("class=\"amount");
+        assertThat(section(page, "wealth-history")).contains("no day has a current value of it");
         assertThat(get("/")).contains("because Business available is not known");
 
         accounts.addManual("New savings", Scope.PRIVATE, Kind.SAVINGS, null);

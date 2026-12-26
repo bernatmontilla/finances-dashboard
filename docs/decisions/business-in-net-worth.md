@@ -21,11 +21,12 @@ business whose accounts are not in the app. Now the owner chooses, in *Settings,
   too low rather than too high. Each replaced account says on the wealth page that it is not counted, and `accounts` is the way out.
 - **Age and stale** follow what counts: the date and the stale reason of Business available join those of the accounts; an account that is not counted
   adds neither.
-- **The chart** counts Business available from its first known day (`business_available_day`; today's own figure when today is not recorded yet). Before
+- **The chart** counts Business available from its first known day (`business_available_day`, with today's own figure for today). Before
   that day it was not recorded, so the line keeps counting the balances of the replaced accounts, as it did until now: starting the line at the recording
   would take years of net worth away. The line can jump on that day, so a sentence under the chart names the day and says why. In the rules this is
   `NetWorth.Line.since` for Business available and the same day as `until` for the accounts it replaces, so no day counts both. Archived business
-  accounts follow the same choice. With `none` the business is out of the whole line.
+  accounts follow the same choice. A replaced account in use that has no balance before that day makes the business unknown before it, so the line then
+  starts on that day; with no business account here at all the line keeps its past and the sentence says that the business is not in it. With `none` the business is out of the whole line.
 - The investment and debt cards cover all accounts whatever the choice: they are about those accounts, not about net worth.
 - Migration V70 adds the column. An older backup restores with the default. The data export has it as the last column of `appearance.csv`.
 

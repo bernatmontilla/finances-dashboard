@@ -521,8 +521,6 @@ class NetWorthServiceTest {
             h.clock.set(Instant.parse("2027-03-11T12:00:00Z"));
             source.answer(FakeAfterTaxSource.available(Instant.parse("2027-03-11T06:00:00Z"), 60_000));
             afterTax.test();
-            // first known after Business available took over: never part of the line, and it does not hold it back
-            balance(account("Later business savings", Scope.BUSINESS, Kind.SAVINGS, null), "70.00", "2027-03-11");
 
             NetWorthService.Wealth wealth = netWorth.wealth();
 
@@ -536,6 +534,50 @@ class NetWorthServiceTest {
 
             choice.choose(BusinessInNetWorth.Choice.NONE);
             assertThat(BalanceSeries.valueOn(netWorth.wealth().history().segments(), LocalDate.parse("2027-03-09"))).as("left out of the past too").hasValue(100_000);
+        }
+    }
+
+    @Test
+    void aReplacedAccountWithoutABalanceBeforeThatDayStartsTheLineThereAndIsNeverCountedAsZero() throws Exception {
+        try (FakeAfterTaxSource source = new FakeAfterTaxSource()) {
+            netWorth = netWorthWith(source.url());
+            privateAndBusiness();
+            source.answer(FakeAfterTaxSource.available(Instant.parse("2027-03-10T06:00:00Z"), 40_000));
+            afterTax.test();
+            history.record();
+            h.clock.set(Instant.parse("2027-03-11T12:00:00Z"));
+            Account later = account("Later business savings", Scope.BUSINESS, Kind.SAVINGS, null);
+
+            for (boolean withBalance : new boolean[] {false, true}) {
+                if (withBalance) {
+                    balance(later, "70.00", "2027-03-11");
+                }
+                NetWorthService.Wealth wealth = netWorth.wealth();
+
+                assertThat(BalanceSeries.valueOn(wealth.history().segments(), LocalDate.parse("2027-03-09"))).as("the business was not known").isEmpty();
+                assertThat(BalanceSeries.valueOn(wealth.history().segments(), LocalDate.parse("2027-03-10"))).hasValue(155_000);
+                assertThat(BalanceSeries.valueOn(wealth.history().segments(), LocalDate.parse("2027-03-11"))).hasValue(155_000);
+            }
+        }
+    }
+
+    @Test
+    void withoutBusinessAccountsThePastStaysAndIsMarkedAsWithoutTheBusinessAndTodayEndsAtTheFigureShown() throws Exception {
+        try (FakeAfterTaxSource source = new FakeAfterTaxSource()) {
+            netWorth = netWorthWith(source.url());
+            balance(account("Example Bank current", Scope.PRIVATE, Kind.CURRENT, "NL51XMPL0000000001"), "1000.00", "2027-03-08");
+            source.answer(FakeAfterTaxSource.available(Instant.parse("2027-03-10T06:00:00Z"), 40_000));
+            afterTax.test();
+            history.record();
+            source.answer(FakeAfterTaxSource.available(Instant.parse("2027-03-10T09:00:00Z"), 60_000));
+            afterTax.test();
+
+            NetWorthService.Wealth wealth = netWorth.wealth();
+
+            assertThat(wealth.balancesBefore()).isFalse();
+            assertThat(BalanceSeries.valueOn(wealth.history().segments(), LocalDate.parse("2027-03-09"))).hasValue(100_000);
+            assertThat(BalanceSeries.valueOn(wealth.history().segments(), LocalDate.parse("2027-03-10"))).as("newer than the row of today")
+                    .hasValue(wealth.figures().total().cents()).hasValue(160_000);
         }
     }
 

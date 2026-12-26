@@ -524,10 +524,8 @@ class OverviewPagesTest {
     @Test
     void moreThanFiveFixedCostsStillToComeGiveFiveRowsAndTheLinkToAllOfThem() throws Exception {
         account("Example Bank current", Scope.PRIVATE, Kind.CURRENT, 900_000, today());
-        LocalDate lastOfMonth = YearMonth.from(today()).atEndOfMonth();
         for (int i = 1; i <= 7; i++) {
-            LocalDate day = today().plusDays(i).isAfter(lastOfMonth) ? lastOfMonth : today().plusDays(i); // all in this month, in its last week too
-            fixedCosts.create("Example Cost " + i, Scope.PRIVATE, Money.eur(1_000 * i), Rhythm.MONTHLY, day, null, null, null);
+            fixedCosts.create("Example Cost " + i, Scope.PRIVATE, Money.eur(1_000 * i), Rhythm.MONTHLY, today(), null, null, null);
         }
 
         String still = card(overview(), "still-to-come");

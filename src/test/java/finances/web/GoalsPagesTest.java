@@ -212,7 +212,8 @@ class GoalsPagesTest {
         // Exactly the balance is accepted; the second goal then has no room.
         assertThat(post("/goals", goal(savings, "All of it", "5000.00", "", "1234.56")).statusCode()).isEqualTo(302);
         assertRefused(goal(savings, "No room", "10.00", "", "0.01"), "would add up to more than its balance");
-        assertRefused(goal(savings, "Whole balance", "10.00", "", ""), "takes the whole balance, so it can only be the one open goal");
+        // A goal without a share always fits: it is filled from what the shares leave.
+        assertThat(post("/goals", goal(savings, "In turn", "10.00", "", "")).statusCode()).isEqualTo(302);
     }
 
     private void assertRefused(Map<String, String> form, String message) throws Exception {
@@ -306,7 +307,11 @@ class GoalsPagesTest {
 
         jdbc.sql("delete from savings_goal").update();
 
-        assertThat(get("/").body()).isEqualTo(withGoals);
+        // Today has a card for the goals since they are easy to keep up; nothing else on it may differ.
+        int card = withGoals.indexOf("<section class=\"card\" id=\"goals-card\"");
+        int end = withGoals.indexOf("</section>", card) + "</section>".length();
+        assertThat(card).isPositive();
+        assertThat(get("/").body().replaceAll("\\s+", " ")).isEqualTo((withGoals.substring(0, card) + withGoals.substring(end)).replaceAll("\\s+", " "));
         assertThat(get("/forecast").body()).isEqualTo(forecastWithGoals);
         jdbc.sql("update appearance set menu_pages = 'used'").update();
     }
@@ -319,5 +324,31 @@ class GoalsPagesTest {
         HttpResponse<String> refused = post("/goals", goal(savings, "Goal one", "0.00", "", "5.00"));
         assertThat(refused.statusCode()).isEqualTo(400);
         assertThat(refused.body()).contains("<details id=\"goal-add\" class=\"details\" open=\"open\">").contains("The target must be more than zero.");
+    }
+
+    @Test
+    void goalsWithoutAShareFillInTurnAndSayWhenTheyAreReached() throws Exception {
+        accounts.addBalance(savings.id(), Money.parse("34.56"), today().minusDays(180));
+        post("/goals", goal(savings, "Holiday", "1000.00", "", ""));
+        assertThat(get("/goals").body()).contains("Share: the whole balance").contains("Target met");
+        post("/goals", goal(savings, "New bike", "800.00", today().plusMonths(3).toString(), ""));
+
+        String page = get("/goals").body();
+        assertThat(page).contains("Fills from the balance, in turn").doesNotContain("Share: the whole balance").contains("Progress: €800.00 of €800.00")
+                .contains("Progress: €434.56 of €1,000.00").contains("if the balance keeps growing by €202.91 a month, as it has since " + DateText.longDate(today().minusDays(180)));
+        assertThat(page.indexOf("New bike")).as("the one with a date is filled first").isLessThan(page.indexOf("Holiday"));
+
+        String today = get("/").body();
+        assertThat(today).contains("id=\"goals-card\"").contains("€434.56 of €1,000.00").contains("At this pace: " + DateText.monthAndYear(java.time.YearMonth.from(today().plusMonths(3))))
+                .contains("Balance of " + DateText.longDate(today())).doesNotContain("€800.00 of €800.00").contains("1 more goal");
+    }
+
+    @Test
+    void todayHasNoGoalsCardWithoutAnOpenGoal() throws Exception {
+        assertThat(get("/").body()).doesNotContain("goals-card");
+        post("/goals", goal(savings, "New bike", "1000.00", "", ""));
+        assertThat(get("/").body()).contains("goals-card");
+        post("/goals/" + idOf("New bike") + "/reached", Map.of());
+        assertThat(get("/").body()).doesNotContain("goals-card");
     }
 }

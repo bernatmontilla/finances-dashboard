@@ -421,7 +421,7 @@ class CategoriesPagesTest {
         assertThat(get("/rules").body()).contains("Remove the account limit of the rules that never match");
         String page = get("/rules/clear-limits").body();
         assertThat(page).contains("Remove the account limit of the rules that never match").contains("clearrule shop").contains("Clear Account")
-                .contains("Remove the account limit of these rules").contains("so it can catch more than before");
+                .contains("Remove the account limit of these rules").contains("so it can catch more than before").contains("since that account changed between private and business");
         assertThat(categories.rule(rule).accountId()).isEqualTo(account);
 
         HttpResponse<String> stale = postRaw("/rules/clear-limits", "ids=" + rule + "&ids=999999");

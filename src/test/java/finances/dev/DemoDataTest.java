@@ -644,7 +644,7 @@ class DemoDataTest {
         assertThat(visibleText(page("/income/" + anyId("income_source where builtin is null") + "/edit"))).contains("Where money comes in from").contains("It pays ");
         assertThat(visibleText(page("/rules/" + anyId("category_rule") + "/edit"))).contains("the shop, company or person on the other side of the payment");
         assertThat(page("/transfers/own-ibans/" + anyId("own_iban") + "/edit")).contains("<details class=\"help\">").contains("money you moved yourself");
-        assertThat(visibleText(page("/rules/clear-limits"))).contains("since that account changed between private and business").doesNotContain("scope");
+        assertThat(page("/rules/clear-limits")).as("nothing to explain without such a rule").contains("Nothing to remove").doesNotContain("since that account changed");
         long out = jdbc.sql("select min(id) from transactions where amount_cents < 0").query(Long.class).single();
         String split = page("/transactions/" + out + "/split");
         assertThat(split).containsOnlyOnce("id=\"person-hint\"").contains("aria-describedby=\"person-hint\"").contains("so it is not your spending");

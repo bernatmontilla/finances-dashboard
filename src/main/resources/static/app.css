@@ -1696,6 +1696,16 @@ table.year-categories .amount, .reservation-standing .amount { white-space: norm
    shrink to the width, and what stood side by side stands under each other, so no word and no amount breaks in the middle. */
 @media (max-width: 17.99rem) {
   :root { --card-padding: var(--space-3); }
+  /* The figures under a chart: the date and its amounts stand under each other, each amount whole and with the word of its column (#871). */
+  table.chart-details:not(.month-figures) tbody, table.chart-details:not(.month-figures) tr, table.chart-details:not(.month-figures) tbody th, table.chart-details:not(.month-figures) td { display: block; }
+  table.chart-details:not(.month-figures) thead { display: none; }
+  table.chart-details:not(.month-figures) tr { border-bottom: 1px solid var(--line); padding: var(--space-1) 0; }
+  table.chart-details:not(.month-figures) tbody th, table.chart-details:not(.month-figures) td { border-bottom: 0; padding: 0; text-align: left; }
+  table.chart-details:not(.month-figures) td::before { content: attr(data-label); display: block; color: var(--muted); }
+  table.chart-details:not(.month-figures) .amount { white-space: nowrap; }
+  .table.inbox-table tr { grid-template-columns: minmax(0, 1fr); }
+  .table.inbox-table td.col-amount { grid-column: 1; grid-row: auto; justify-self: start; }
+  fieldset.choices label.choice-box { gap: var(--space-1); }
   .filter-main { grid-template-columns: minmax(0, 1fr); }
   .filter-main .field select { white-space: normal; }
   .filter-main .filter-q { flex-wrap: wrap; gap: 0; }

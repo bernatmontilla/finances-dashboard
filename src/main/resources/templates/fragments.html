@@ -228,7 +228,7 @@
     <strong th:text="${row.name}"></strong>
     <span class="muted" th:text="#{goals.target(${row.target})}"></span>
     <span class="muted" th:if="${row.hasShare()}" th:text="#{goals.share(${row.share})}"></span>
-    <span class="muted" th:unless="${row.hasShare()}" th:text="#{goals.share.whole}"></span>
+    <span class="muted" th:if="${!row.hasShare() and !row.reached()}" th:text="${row.wholeBalance} ? #{goals.share.whole} : #{goals.share.inTurn}"></span>
     <span class="muted" th:if="${row.hasTargetDate()}" th:text="#{goals.targetDate(${row.targetDate})}"></span>
     <strong th:if="${row.paused()}" th:text="#{goals.paused}"></strong>
     <strong th:if="${row.reached()}" th:text="#{goals.reachedOn(${row.reachedOn})}"></strong>
@@ -240,6 +240,7 @@
       <strong th:if="${row.targetMet}" th:text="#{goals.targetMet}"></strong>
       <span th:if="${row.hasProgress() and !row.targetMet}" th:text="#{goals.stillNeeded(${row.stillNeeded})}"></span>
       <span th:if="${row.hasMonthly()}" th:text="#{goals.monthly(${row.monthly}, ${row.targetDate})}"></span>
+      <span th:if="${row.hasPace()}" class="goal-pace" th:text="#{${row.paceKey}(${row.pace}, ${row.paceSince}, ${row.paceReached})}"></span>
       <span class="muted" th:if="${!row.hasTargetDate() and !row.paused()}" th:text="#{goals.noDate}"></span>
     </th:block>
   </span>
@@ -253,6 +254,23 @@
     <strong th:if="${row.underWater and markUnderWater}" class="goal-mark under-water" th:text="#{goals.underWater}"></strong>
     <strong th:if="${row.pastDate}" class="goal-mark past-date" th:text="#{goals.pastDate(${row.targetDate})}"></strong>
   </span>
+
+  <!-- One open goal on Today: its name, a bar with the words beside it, and when it is reached at the pace so far. The rest is on the goals page. -->
+  <th:block th:fragment="goalGlance(row)">
+    <strong class="row-name" th:text="${row.name}"></strong>
+    <div class="progress" th:if="${row.hasProgress()}">
+      <progress max="100" th:value="${row.bar}" th:aria-label="${row.name}"></progress>
+      <span class="progress-words" th:text="#{today.goal.of(${row.progress}, ${row.target})}"></span>
+    </div>
+    <p class="muted goal-words">
+      <span th:unless="${row.hasProgress()}" th:text="#{goals.noBalance}"></span>
+      <strong th:if="${row.targetMet}" th:text="#{goals.targetMet}"></strong>
+      <strong th:if="${row.paused()}" th:text="#{goals.paused}"></strong>
+      <strong th:if="${row.pastDate and !row.targetMet}" class="goal-mark past-date" th:text="#{goals.pastDate(${row.targetDate})}"></strong>
+      <span th:if="${row.hasPaceReached()}" th:text="${row.late} ? #{today.goal.reachedLate(${row.paceReached}, ${row.targetDate})} : #{today.goal.reached(${row.paceReached})}"></span>
+      <span th:if="${row.hasMonthly() and (row.late or !row.hasPaceReached())}" th:text="#{goals.monthly(${row.monthly}, ${row.targetDate})}"></span>
+    </p>
+  </th:block>
 
   <footer th:fragment="footer" class="footer">
     <p th:if="${version != null}" class="muted" th:text="#{overview.version(${version})}"></p>

@@ -493,7 +493,7 @@ account's newest balance and today, so they are not in this file. A reached goal
 | `target_cents` | the same in whole cents |
 | `currency` | the currency of the installation, `EUR` by default |
 | `target_date` | the day the goal is meant to be reached; empty when there is none |
-| `share` | decimal amount of the account's balance set aside for the goal; empty when the goal takes the whole balance |
+| `share` | decimal amount of the account's balance set aside for the goal; empty when it has no fixed share: it is then filled from what the balance leaves for it (all of it when it is the only open goal) |
 | `share_cents` | the same in whole cents; empty with no share |
 | `status` | `active`, `paused` or `reached` |
 | `created_at` | when it was entered (UTC) |

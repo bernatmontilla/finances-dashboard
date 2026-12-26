@@ -12,7 +12,7 @@
     <details id="goal-add" class="details" th:open="${error != null}">
     <summary th:text="#{goals.new.title}"></summary>
     <p th:replace="~{fragments :: error}"></p>
-    <p th:if="${accountsToChoose.empty}" class="muted" th:text="#{goals.noAccounts}"></p>
+    <p th:if="${accountsToChoose.empty}" class="muted"><span th:text="#{goals.noAccounts}"></span> <a th:href="@{/accounts/new}" th:text="#{overview.addAccount}"></a></p>
     <form th:unless="${accountsToChoose.empty}" method="post" th:action="@{/goals}">
       <div class="field">
         <label for="account" th:text="#{goals.field.account}"></label>
@@ -37,12 +37,15 @@
         <p class="field-hint" id="date-hint" th:text="#{goals.field.date.hint}"></p>
         <p th:replace="~{fragments :: fieldError('date')}"></p>
       </div>
+      <details class="details" th:open="${!#strings.isEmpty(share) or errorField == 'share'}">
+        <summary th:text="#{goals.share.fold}"></summary>
       <div class="field">
         <label for="share" th:text="#{goals.field.share(${@regional.unit()})}"></label>
         <input id="share" name="share" type="text" inputmode="decimal" autocomplete="off" th:value="${share}" th:attr="aria-invalid=${errorField == 'share'} ? 'true', aria-describedby=${errorField == 'share'} ? 'share-hint share-error' : 'share-hint'">
         <p class="field-hint" id="share-hint" th:text="#{goals.field.share.hint}"></p>
         <p th:replace="~{fragments :: fieldError('share')}"></p>
       </div>
+      </details>
       <p><button type="submit" th:text="#{goals.add}"></button></p>
     </form>
     </details>

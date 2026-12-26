@@ -121,6 +121,10 @@ row agree. Money coming in is never filed this way, and a rule you made always c
 
 ### Budgets
 
+To start without working out amounts, open *Start from what you usually spend* on the *Budgets* page: it lists the private categories with an
+average month over the last twelve months at most, a limit for each (as usual, or 10% or 20% less) and saves the ticked ones in one go. Categories that
+are mostly bills are left out. The page of a category (from *Today* or the monthly review) shows its budget, or a link to set one.
+
 The *Budgets* page gives a private category (or one for both scopes) an optional **monthly limit**, and shows one calendar month at a
 time. For the current month each budget shows what was spent so far, the limit, what is left and whether spending is *on track* for the day
 of the month; past months show what was spent against the limit that applied then, and what is left over is never carried into the next
@@ -135,6 +139,13 @@ shown as **committed** and is taken off what is left, so a budget does not look 
 charged; once it is paid, the payment counts as spent instead. Committed money counts towards *near* and *over*, but not towards the pace; past
 months show no committed amount. The figures say how old the transactions behind them are, and are marked stale when an
 account is.
+
+### Savings goals
+
+A goal is a target, and a date if you want one, on a savings or investment account (*Wealth*, *Add a savings goal*). There is nothing to keep up: the
+progress is read from the balance. Several goals on one account are filled one after the other, the earliest date first and then the oldest goal; a goal
+can also hold a fixed share of the balance. For a savings account whose balance is known for at least 60 days, a goal without a share says in which month it is reached if
+the balance keeps growing as it did since the last balance of six months ago or earlier (or since the first one). *Today* shows the goals that are being filled.
 
 ### A part of a split with no category
 

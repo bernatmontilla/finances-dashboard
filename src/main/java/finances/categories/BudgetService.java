@@ -341,6 +341,38 @@ public class BudgetService {
         LOG.info("Saved a budget");
     }
 
+    /** A limit that {@link #start} refused: the cause is the {@link BudgetException} of {@link #set}. */
+    public static final class StartRefused extends RuntimeException {
+
+        private final long categoryId;
+
+        private StartRefused(long categoryId, BudgetException cause) {
+            super(cause.getMessage(), cause);
+            this.categoryId = categoryId;
+        }
+
+        public long categoryId() {
+            return categoryId;
+        }
+    }
+
+    /**
+     * Gives several categories, by id, their first limit from this month on: all of them or, when one is refused, none. A category that has a limit this
+     * month keeps it, so a page that was opened before that limit was set never overwrites it (hard rule 10).
+     */
+    public synchronized void start(Map<Long, Long> limits) {
+        inTransaction.executeWithoutResult(status -> limits.forEach((categoryId, limitCents) -> {
+            if (limitIn(categoryId, thisMonth()).isPresent()) {
+                return;
+            }
+            try {
+                set(categoryId, limitCents, Regional.currency());
+            } catch (BudgetException e) {
+                throw new StartRefused(categoryId, e);
+            }
+        }));
+    }
+
     private void checkFrom(YearMonth from) {
         YearMonth current = thisMonth();
         if (from.isBefore(current)) {

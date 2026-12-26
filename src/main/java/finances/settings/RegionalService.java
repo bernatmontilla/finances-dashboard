@@ -3,6 +3,7 @@ package finances.settings;
 import finances.money.Regional;
 import jakarta.annotation.PostConstruct;
 import java.util.List;
+import java.util.stream.Stream;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -22,8 +23,11 @@ public class RegionalService {
             new Holder("investment_flow", "true"), new Holder("savings_goal", "true"), new Holder("debt_terms", "true"),
             new Holder("business_fixed_cost", "true"));
 
-    /** Amounts that are stored without a currency beside them. */
-    private static final List<String> WITHOUT_CURRENCY = List.of("after_tax_value", "income_expected");
+    /** Amounts that are stored without a currency beside them: from a source, by the owner, or as the figure of a day in the charts. */
+    static final List<Holder> WITHOUT_CURRENCY = List.of(new Holder("after_tax_value", "true"), new Holder("income_expected", "true"),
+            new Holder("business_available_day", "true"), new Holder("private_free_day", "true"), new Holder("fixed_cost_rejection", "true"),
+            new Holder("income_rejection", "true"), new Holder("notification_settings",
+                    "free_to_spend_below_cents > 0 or business_available_below_cents > 0 or forecast_warn_below_cents > 0"));
 
     record Holder(String table, String holdsAmount) {
     }
@@ -36,25 +40,16 @@ public class RegionalService {
         this.inTransaction = inTransaction;
     }
 
-    /** Takes over what the database says now. */
+    /** Takes over what the database says now. One at a time with {@link #chooseCurrency}, so a page that read the old one cannot put it back. */
     @PostConstruct
-    public void refresh() {
+    public synchronized void refresh() {
         Regional.useCurrency(stored());
     }
 
     /** Whether another currency can still be chosen: no amount is stored yet. */
     public boolean currencyCanChange() {
-        for (Holder holder : HOLDERS) {
-            if (any("select exists (select 1 from " + holder.table() + " where " + holder.holdsAmount() + ")")) {
-                return false;
-            }
-        }
-        for (String table : WITHOUT_CURRENCY) {
-            if (any("select exists (select 1 from " + table + ")")) {
-                return false;
-            }
-        }
-        return true;
+        return Stream.concat(HOLDERS.stream(), WITHOUT_CURRENCY.stream()).noneMatch(holder ->
+                any("select exists (select 1 from " + holder.table() + " where " + holder.holdsAmount() + ")"));
     }
 
     /**
@@ -62,7 +57,7 @@ public class RegionalService {
      *
      * @return false when an amount is stored already and {@code code} is another currency than the current one: nothing was changed
      */
-    public boolean chooseCurrency(String code) {
+    public synchronized boolean chooseCurrency(String code) {
         if (!Regional.supportedCurrencies().contains(code)) {
             throw new IllegalArgumentException("Not a currency an installation can have.");
         }
@@ -87,7 +82,7 @@ public class RegionalService {
 
     private String stored() {
         return jdbc.sql("select currency from appearance where id = 1").query(String.class).optional()
-                .filter(Regional.supportedCurrencies()::contains).orElse(Regional.DEFAULT_CURRENCY);
+                .filter(Regional::canBeShown).orElse(Regional.DEFAULT_CURRENCY);
     }
 
     private boolean any(String sql) {

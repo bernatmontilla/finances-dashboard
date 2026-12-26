@@ -476,7 +476,7 @@
       </div>
       <p class="headline-title" id="headline-title" th:text="#{${block.titleKey}}"></p>
       <th:block th:if="${block.shown()}">
-        <p class="headline-number amount" th:classappend="${block.negative} ? 'negative'" th:text="${block.amount}"></p>
+        <p class="headline-number amount" th:classappend="${#strings.trim((block.negative ? 'negative' : '') + ' ' + @regional.fit(block.amount))}" th:text="${block.amount}"></p>
         <p th:if="${block.negative}" class="headline-negative" th:text="#{headline.negative}"></p>
         <p class="headline-sentence" th:text="#{${block.madeKey}}"></p>
         <div class="age-line headline-meta">
@@ -551,7 +551,7 @@
     <th:block th:if="${setup.start}">
       <h2 id="setup-title" th:text="#{setup.title}"></h2>
       <p class="muted" th:text="#{setup.intro}"></p>
-      <p><span th:text="#{setup.currency(${@regional.name()})}"></span> <a th:href="@{/settings/appearance#currency}" th:text="#{setup.currency.change}"></a></p>
+      <p><span th:text="#{setup.currency(${@regional.name()})}"></span> <a th:if="${@regional.canChange()}" th:href="@{/settings/appearance#currency}" th:text="#{setup.currency.change}"></a></p>
       <div th:replace="~{fragments :: setupSteps(${setup})}"></div>
     </th:block>
     <!-- Once there is an account the list is one line that opens: it is work for once, not for every day. -->

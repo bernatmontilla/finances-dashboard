@@ -34,10 +34,22 @@ public final class Regional {
 
     /** Takes over what the installation's database says. */
     public static void useCurrency(String code) {
-        if (!SUPPORTED.contains(code)) {
+        if (!canBeShown(code)) {
             throw new UnsupportedCurrencyException();
         }
         currency = code;
+    }
+
+    /**
+     * Whether amounts in this currency can be shown: a real one with two decimals. Wider than {@link #supportedCurrencies()}, because a country can leave
+     * its currency (and Java's list follows) while the amounts of an installation stay in it.
+     */
+    public static boolean canBeShown(String code) {
+        try {
+            return code != null && Currency.getInstance(code).getDefaultFractionDigits() == 2;
+        } catch (IllegalArgumentException e) {
+            return false;
+        }
     }
 
     /** The codes an owner can choose from, in alphabetical order. */

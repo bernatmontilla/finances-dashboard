@@ -20,7 +20,7 @@ given another meaning. Anything else needs a version 2 next to this one.
   a single `'` in front, so a spreadsheet shows it as text and never runs it. Only text columns are
   guarded; `id`, `booking_date`, `value_date`, `amount` and `amount_cents` are written as they are,
   so `-12.34` stays a number.
-- Amounts are euros as a decimal with a point and two decimals (`-1234.56`, no grouping, no
+- Amounts are a decimal with a point and two decimals (`-1234.56`, no grouping, no
   symbol), next to the exact whole cents. The currency is the one of the installation, the same on every row: `EUR` unless the owner chose another one. Dates are ISO
   `yyyy-MM-dd`.
 - An empty result is the header line only.
@@ -35,7 +35,7 @@ given another meaning. Anything else needs a version 2 next to this one.
 | `account` | the account's name |
 | `scope` | `private` or `business` |
 | `status` | `booked` or `pending` |
-| `amount` | decimal euros, negative for money out, e.g. `-12.34` |
+| `amount` | decimal amount, negative for money out, e.g. `-12.34` |
 | `amount_cents` | the same in whole cents, e.g. `-1234` |
 | `currency` | the currency of the installation (ISO 4217), `EUR` by default |
 | `counterparty` | the clean counterparty (the delivered one for a row not yet cleaned); may be empty |
@@ -48,7 +48,7 @@ given another meaning. Anything else needs a version 2 next to this one.
 | `delivered_counterparty` | the counterparty exactly as the source delivered it |
 | `delivered_description` | the description exactly as the source delivered it |
 | `advances` | empty unless the split of the transaction has parts advanced for a person (issue #156); then each as `<person>: <amount>`, joined by `; `, in order, e.g. `Robin Example: -30.00; Alex Sample: -30.00` |
-| `no_category_parts` | (written as it is, without the formula guard of the text columns: only digits, signs, points and `; ` can be in it) empty unless the split of the transaction has parts without a category (issue #258); then the amount of each, decimal euros with the sign of the transaction, joined by `; `, in order, e.g. `-12.00; -3.00` |
+| `no_category_parts` | (written as it is, without the formula guard of the text columns: only digits, signs, points and `; ` can be in it) empty unless the split of the transaction has parts without a category (issue #258); then the amount of each, decimal amount with the sign of the transaction, joined by `; `, in order, e.g. `-12.00; -3.00` |
 | `removed` | `yes` when the source stopped reporting this transaction and the dashboard keeps it anyway (a pending row that has a note, a removed private expense; issue #172), else `no`. The row is listed like any other, but it is not counted on the page |
 | `debt` | the name of the debt account this transaction is a confirmed payment of (issue #561), as the owner confirmed it on the debt's page; empty when it is not linked to a debt. A text column, with the formula guard |
 

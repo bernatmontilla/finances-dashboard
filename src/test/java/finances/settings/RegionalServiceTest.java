@@ -105,6 +105,39 @@ class RegionalServiceTest {
                 .isNotNull();
     }
 
+    @Test
+    void aWarningLimitOrAFigureOfADayIsAnAmountToo() {
+        jdbc.sql("update notification_settings set forecast_warn_below_cents = 50000").update();
+        assertThat(regional.chooseCurrency("USD")).isFalse();
+        jdbc.sql("update notification_settings set forecast_warn_below_cents = null").update();
+        assertThat(regional.currencyCanChange()).isTrue();
+        jdbc.sql("insert into private_free_day (day, free_cents, reserved_cents, stale, recorded_at) values ('2026-01-31', 0, 0, 0, 'x')").update();
+        assertThat(regional.chooseCurrency("USD")).isFalse();
+    }
+
+    /** Countries leave their currency and Java's list follows; the amounts of an installation stay what they are. */
+    @Test
+    void aStoredCurrencyThatNoCountryUsesAnyMoreStays() {
+        assertThat(Regional.supportedCurrencies()).doesNotContain("DEM");
+        jdbc.sql("update appearance set currency = 'DEM'").update();
+
+        regional.refresh();
+
+        assertThat(Regional.currency()).isEqualTo("DEM");
+        assertThatThrownBy(() -> Regional.useCurrency("JPY")).isInstanceOf(finances.money.UnsupportedCurrencyException.class);
+    }
+
+    /** Every place that can hold an amount is looked at before the currency changes, or its rows cannot be there without a row that is. */
+    @Test
+    void everyAmountInTheDatabaseIsLookedAt() {
+        List<String> tables = new java.util.ArrayList<>(jdbc.sql("select distinct m.name from sqlite_master m join pragma_table_info(m.name) c "
+                + "where m.type = 'table' and c.name like '%\\_cents' escape '\\' order by m.name").query(String.class).list());
+        tables.removeAll(RegionalService.HOLDERS.stream().map(RegionalService.Holder::table).toList());
+        tables.removeAll(RegionalService.WITHOUT_CURRENCY.stream().map(RegionalService.Holder::table).toList());
+        assertThat(tables).as("each belongs to a row of a table that is looked at").containsExactly("advance_settlement", "after_tax_reserved",
+                "fixed_cost_price_kept", "split_advance", "split_no_category_part", "transaction_split", "transaction_split_part");
+    }
+
     /** A new table with a currency must join the list and get its two triggers, or a change of the currency would leave it behind. */
     @Test
     void everyTableWithACurrencyIsKnownAndGuarded() {

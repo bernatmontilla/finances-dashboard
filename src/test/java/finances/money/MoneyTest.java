@@ -161,7 +161,7 @@ class MoneyTest {
     @Test
     void onlyCurrenciesWithTwoDecimalsThatACountryUsesTodayCanBeChosen() {
         assertThat(Regional.supportedCurrencies()).contains("EUR", "USD", "GBP", "SEK", "CHF", "PLN").doesNotContain("JPY", "KWD", "DEM", "XXX");
-        for (String refused : new String[] {"JPY", "KWD", "DEM", "usd", "", "XXX"}) {
+        for (String refused : new String[] {"JPY", "KWD", "usd", "", "XXX"}) {
             assertThatThrownBy(() -> Regional.useCurrency(refused)).as(refused).isInstanceOf(UnsupportedCurrencyException.class);
         }
         assertThat(Regional.currency()).isEqualTo("EUR");

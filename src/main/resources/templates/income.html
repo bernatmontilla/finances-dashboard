@@ -23,7 +23,7 @@
       <section id="totals" class="card summary-card">
         <h2 class="summary-label" th:text="#{income.totals(${view.monthText})}"></h2>
         <p class="muted" th:text="#{income.totals.received}"></p>
-        <p class="summary-number amount" th:text="${view.totals.received}"></p>
+        <p class="summary-number amount" th:classappend="${@regional.fit(view.totals.received)}" th:text="${view.totals.received}"></p>
         <p class="muted"><span th:text="#{income.totals.ofExpected(${view.totals.expected})}"></span></p>
         <dl class="fields income-totals">
           <dt th:text="#{income.totals.other}"></dt>

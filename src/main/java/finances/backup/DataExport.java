@@ -208,7 +208,7 @@ public class DataExport {
     public static final List<String> SAVINGS_GOAL_COLUMNS = List.of("id", "account_id", "account", "name", "target", "target_cents", "currency",
             "target_date", "share", "share_cents", "status", "created_at", "changed_at");
     public static final List<String> DEBT_COLUMNS = List.of("account_id", "account", "debt_kind", "entered_at");
-    public static final List<String> APPEARANCE_COLUMNS = List.of("theme", "changed_at", "menu_pages", "setup_hidden_at", "currency");
+    public static final List<String> APPEARANCE_COLUMNS = List.of("theme", "changed_at", "menu_pages", "setup_hidden_at", "currency", "language");
     public static final List<String> INBOX_START_COLUMNS = List.of("start_date", "changed_at");
     public static final List<String> NOTIFICATION_SETTINGS_COLUMNS = List.of("include_amounts_and_names", "changed_at", "free_to_spend_below_cents", "digest_day", "digest_time",
             "business_available_below_cents", "forecast_warn_below_cents");
@@ -629,7 +629,8 @@ public class DataExport {
 
         table(zip, APPEARANCE_ENTRY, now, csv -> {
             ThemeService.Stored stored = themes.stored();
-            csv.row(List.of(stored.theme().value(), moment(stored.changedAt()), pages.choice().value(), moment(setupList.hiddenAt().orElse(null)), Regional.currency()));
+            csv.row(List.of(stored.theme().value(), moment(stored.changedAt()), pages.choice().value(), moment(setupList.hiddenAt().orElse(null)), Regional.currency(),
+                    Regional.language().code()));
         });
 
         table(zip, INBOX_START_ENTRY, now, csv -> {

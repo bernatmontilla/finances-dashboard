@@ -63,10 +63,11 @@ public record InvestmentResult(OptionalLong putIn, OptionalLong putInAtValue, Op
         return new InvestmentResult(total, atValue, since, gain, tenths, before);
     }
 
-    /** The return as text with one decimal: {@code 12.3%}, {@code -4.5%}, {@code 0.0%}. */
+    /** The return as text with one decimal: {@code 12.3%}, {@code -4.5%}, {@code 0.0%}; {@code 12,3%} in Dutch and {@code 12,3 %} in Spanish. */
     public static String percent(long tenthsOfPercent) {
         long absolute = Math.abs(tenthsOfPercent); // a gain of Long.MIN_VALUE cannot get here: the multiplication refused it
-        return (tenthsOfPercent < 0 ? "-" : "") + absolute / 10 + "." + absolute % 10 + "%";
+        return (tenthsOfPercent < 0 ? "-" : "") + absolute / 10 + Regional.language().decimal() + absolute % 10
+                + (Regional.language() == Language.SPANISH ? "\u00A0%" : "%");
     }
 
     /** Sums the flows up to and including {@code day} ({@code after} false), or the ones after it ({@code after} true); null day: all. */

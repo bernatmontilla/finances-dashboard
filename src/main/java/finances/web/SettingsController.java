@@ -9,6 +9,7 @@ import finances.backup.RestorePlan;
 import finances.categories.CategoryService;
 import finances.money.AmountFormatException;
 import finances.money.Money;
+import finances.money.Language;
 import finances.money.Regional;
 import finances.outbound.BankApiException;
 import finances.settings.OptionalPages;
@@ -137,10 +138,11 @@ class SettingsController {
         return backupPage(model, notice, error);
     }
 
-    /** Appearance: the currency, the theme and which pages are in the menu. */
+    /** Appearance: the language, the currency, the theme and which pages are in the menu. */
     @GetMapping("/settings/appearance")
     String appearance(@RequestParam(required = false) String theme, @RequestParam(required = false) String pages,
-            @RequestParam(required = false) String currency, Model model) {
+            @RequestParam(required = false) String currency, @RequestParam(required = false) String language, Model model) {
+        model.addAttribute("languageSaved", "saved".equals(language));
         model.addAttribute("currencySaved", "saved".equals(currency));
         model.addAttribute("pagesSaved", "saved".equals(pages));
         model.addAttribute("themeSaved", "saved".equals(theme));
@@ -199,6 +201,8 @@ class SettingsController {
     }
 
     private String appearancePage(Model model, String error) {
+        model.addAttribute("languageChoice", Regional.language().code());
+        model.addAttribute("languageCodes", java.util.Arrays.stream(Language.values()).map(Language::code).toList());
         model.addAttribute("themeChoice", themes.current().value());
         model.addAttribute("themeCodes", java.util.Arrays.stream(Theme.values()).map(Theme::value).toList());
         model.addAttribute("pagesChoice", pages.choice().value());
@@ -211,6 +215,22 @@ class SettingsController {
         }
         model.addAttribute("error", error);
         return "settings-appearance";
+    }
+
+    /**
+     * Stores the language of every page (docs/decisions/languages.md). A missing or unknown one stores nothing and answers 400 with the page. The start
+     * card on Today sends {@code from=today} and gets Today back, in the new language; any other {@code from} goes back to Appearance.
+     */
+    @PostMapping("/settings/language")
+    String saveLanguage(@RequestParam(required = false) String language, @RequestParam(required = false) String from, Model model,
+            HttpServletResponse response) {
+        java.util.Optional<Language> chosen = Language.of(language);
+        if (chosen.isEmpty()) {
+            response.setStatus(HttpStatus.BAD_REQUEST.value());
+            return appearancePage(model, "settings.language.invalid");
+        }
+        regional.chooseLanguage(chosen.get());
+        return "today".equals(from) ? "redirect:/" : "redirect:/settings/appearance?language=saved";
     }
 
     /**

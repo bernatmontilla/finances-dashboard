@@ -542,7 +542,8 @@ database from before this file existed exports `system` with an empty `changed_a
 | `changed_at` | when the owner last saved the theme (UTC); empty until the first save |
 | `menu_pages` | which saving and budget pages the menu shows: `used` (only the ones in use, the default) or `all`. Added later, after the columns before it |
 | `setup_hidden_at` | when the owner hid the first setup list on Today (UTC); empty while it may be shown. Added later, after the columns before it |
-| `currency` | the currency of every amount of the installation (ISO 4217), `EUR` until the owner chooses another one. Added later, as the last column |
+| `currency` | the currency of every amount of the installation (ISO 4217), `EUR` until the owner chooses another one. Added later, after the columns before it |
+| `language` | the language of the pages: `en` until the owner chooses another one, `nl` or `es`. Added later, as the last column. Amounts and dates in these files never follow it |
 
 ## inbox_start.csv
 

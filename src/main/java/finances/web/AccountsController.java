@@ -549,7 +549,7 @@ class AccountsController {
     @GetMapping("/accounts/{id}/terms/{termsId}/edit")
     String editTermsForm(@PathVariable long id, @PathVariable long termsId, Model model) {
         DebtTerms terms = terms(id, termsId);
-        return termsForm(model, found(id), terms, terms.appliesFrom().toString(), terms.rateText(), plainAmount(terms.payment()));
+        return termsForm(model, found(id), terms, terms.appliesFrom().toString(), terms.typedRate(), plainAmount(terms.payment()));
     }
 
     @PostMapping("/accounts/{id}/terms/{termsId}")
@@ -574,7 +574,7 @@ class AccountsController {
             debts.removeTerms(id, termsId);
             return "redirect:/accounts/" + id + "/setup#terms";
         } catch (DebtException e) {
-            return refused(response, model, e, termsForm(model, account, terms, terms.appliesFrom().toString(), terms.rateText(),
+            return refused(response, model, e, termsForm(model, account, terms, terms.appliesFrom().toString(), terms.typedRate(),
                     plainAmount(terms.payment())));
         }
     }
@@ -885,9 +885,8 @@ class AccountsController {
         }
     }
 
-    /** The amount as the owner can type it back: {@code 1234.56}, no grouping, no sign confusion. */
+    /** The amount as the owner can type it back: {@code 1234.56}, or {@code 1234,56} in a language with a decimal comma; no grouping. */
     static String plainAmount(Money money) {
-        long absolute = Math.abs(money.cents());
-        return (money.isNegative() ? "-" : "") + absolute / 100 + "." + (absolute % 100 < 10 ? "0" : "") + absolute % 100;
+        return money.typed();
     }
 }

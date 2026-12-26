@@ -40,9 +40,9 @@ public final class Runway {
             return status == Status.OK;
         }
 
-        /** The months as one decimal, "8.1" (always a point, whatever the locale). */
+        /** The months as one decimal, "8.1", or "8,1" in a language with a decimal comma. */
         public String monthsText() {
-            return tenths / 10 + "." + tenths % 10;
+            return Regional.language().decimalText(tenths / 10 + "." + tenths % 10);
         }
     }
 

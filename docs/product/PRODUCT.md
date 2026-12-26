@@ -220,8 +220,7 @@ parts, page patterns) is in [DESIGN.md](DESIGN.md), with pictures in `design/`.
   The history is not categorised for the owner: older rows may stay *not categorised*.
 - No native mobile app; it is a web page that works well on a phone.
 - No receipt scanning and no document storage.
-- No interface language other than English (texts are in message files, so one could be added in
-  a later round).
+- No interface language per device or per person: an installation has one, English, Dutch or Spanish (`docs/decisions/languages.md`). The documentation is in English.
 - No Docker image for now; it ships as one jar.
 
 ## Words

@@ -337,6 +337,50 @@ class DemoDataTest {
         assertThat(page("/")).contains("€");
     }
 
+    /** {@code docs/decisions/languages.md}: in another language no page misses a text, keeps an English one, or writes an amount or a date the English way. */
+    @Test
+    void everyPageOfAnInstallationInAnotherLanguageIsWhollyInThatLanguage() throws Exception {
+        List<String> paths = pagesToWalk();
+        String before = jdbc.sql("select language from appearance").query(String.class).single();
+        java.util.ResourceBundle english = java.util.ResourceBundle.getBundle("messages", java.util.Locale.ROOT);
+        try {
+            for (finances.money.Language language : List.of(finances.money.Language.DUTCH, finances.money.Language.SPANISH)) {
+                // Only the setting: the names in the demo stay as they are, so a page can still be asked for one of them.
+                jdbc.sql("update appearance set language = ?").param(language.code()).update();
+                java.util.ResourceBundle texts = java.util.ResourceBundle.getBundle("messages", language.locale());
+                java.util.Set<String> own = new java.util.HashSet<>();
+                java.util.Set<String> onlyEnglish = new java.util.HashSet<>();
+                for (String key : java.util.Collections.list(english.getKeys())) {
+                    own.add(texts.getString(key).strip());
+                    if (!key.startsWith("builtin.") && english.getString(key).strip().contains(" ")) {
+                        onlyEnglish.add(english.getString(key).strip());
+                    }
+                }
+                onlyEnglish.removeAll(own);
+                Pattern wrong = Pattern.compile("\\?\\?[A-Za-z0-9_.-]+\\?\\?|€\\d|\\d,\\d{3}\\b|(?<![\\d.])\\d+\\.\\d{1,2}(?![\\d.])|\\b\\d{1,2} (January|February|March|May|June|July|October|December)\\b");
+                List<String> found = new ArrayList<>();
+                for (String path : paths) {
+                    String page = page(path);
+                    assertThat(page).as(path).contains("<html lang=\"" + language.code() + "\"");
+                    String shown = page.replaceAll("(?s)<(script|style)\\b.*?</\\1>", "").replaceAll("(?s)<!--.*?-->", "");
+                    Matcher match = wrong.matcher(shown.replaceAll("(?s)<[^>]*>", " "));
+                    while (match.find()) {
+                        found.add(language.code() + " " + path + ": " + match.group());
+                    }
+                    for (String text : shown.split("(?s)<[^>]*>")) {
+                        if (onlyEnglish.contains(org.springframework.web.util.HtmlUtils.htmlUnescape(text).strip())) {
+                            found.add(language.code() + " " + path + ": " + text.strip());
+                        }
+                    }
+                }
+                assertThat(found.stream().distinct().toList()).as("pages that are not wholly in the language").isEmpty();
+            }
+        } finally {
+            jdbc.sql("update appearance set language = ?").param(before).update();
+        }
+        assertThat(page("/")).contains("<html lang=\"en\"");
+    }
+
     private void switchCurrency(String code) {
         jdbc.sql("update appearance set currency = ?").param(code).update();
         for (String table : jdbc.sql("select substr(name, 1, length(name) - length('_currency_added')) from sqlite_master where type = 'trigger'"

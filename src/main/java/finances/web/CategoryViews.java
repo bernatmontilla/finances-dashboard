@@ -20,6 +20,7 @@ import finances.categories.SplitParts;
 import finances.categories.ShopKinds;
 import finances.categories.Suggestions;
 import finances.money.Money;
+import finances.money.Regional;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -873,11 +874,11 @@ final class CategoryViews {
         }
     }
 
-    /** An amount as typed into the form: the size in cents as {@code 12.34}, no sign, no grouping, never a double. */
+    /** An amount as typed into the form: the size in cents as {@code 12.34} ({@code 12,34} in a language with a decimal comma), no sign, no grouping, never a double. */
     static String plain(long cents) {
         long size = Math.abs(cents);
         long fraction = size % 100;
-        return (size / 100) + "." + (fraction < 10 ? "0" : "") + fraction;
+        return (size / 100) + String.valueOf(Regional.language().decimal()) + (fraction < 10 ? "0" : "") + fraction;
     }
 
     /** The rows of a stored split for the form: the parts with a category first, then the parts without one (issue #258), then the parts advanced for a person (issue #156). */

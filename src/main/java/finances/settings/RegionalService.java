@@ -1,16 +1,20 @@
 package finances.settings;
 
+import finances.money.Language;
 import finances.money.Regional;
 import jakarta.annotation.PostConstruct;
+import java.util.Arrays;
 import java.util.List;
+import java.util.Locale;
+import java.util.Optional;
 import java.util.stream.Stream;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionTemplate;
 
 /**
- * The currency of the installation ({@code docs/decisions/main-currency.md}): kept in {@code appearance}, written only here, and handed to {@link Regional}
- * for the calculations and the pages. {@link #refresh()} reads it again on every page, because a restore swaps the database file under a running
+ * The currency ({@code docs/decisions/main-currency.md}) and the language ({@code docs/decisions/languages.md}) of the installation: kept in
+ * {@code appearance}, written only here, and handed to {@link Regional} for the calculations and the pages. {@link #refresh()} reads it again on every page, because a restore swaps the database file under a running
  * application. Nothing is ever converted: another currency can be chosen only while no amount is stored, so no figure changes its meaning.
  */
 @Service
@@ -29,6 +33,10 @@ public class RegionalService {
             new Holder("income_rejection", "true"), new Holder("notification_settings",
                     "free_to_spend_below_cents > 0 or business_available_below_cents > 0 or forecast_warn_below_cents > 0"));
 
+    /** The categories every installation starts with, in the order of their ids ({@code V15__categories.sql}), as in the message keys {@code builtin.category.*}. */
+    static final List<String> STARTER_CATEGORIES = List.of("groceries", "housing", "energy", "health", "shopping", "eatingOut", "insurance", "telecom",
+            "transport", "subscriptions", "income", "taxes", "businessCosts");
+
     record Holder(String table, String holdsAmount) {
     }
 
@@ -44,6 +52,7 @@ public class RegionalService {
     @PostConstruct
     public synchronized void refresh() {
         Regional.useCurrency(stored());
+        Regional.useLanguage(storedLanguage());
     }
 
     /** Whether another currency can still be chosen: no amount is stored yet. */
@@ -78,6 +87,49 @@ public class RegionalService {
         });
         refresh();
         return Boolean.TRUE.equals(changed);
+    }
+
+    /**
+     * Makes {@code language} the language of the installation. The names the application itself gave go along: a starter category, the income source
+     * "Paid by the business" and the account of the bookkeeping, each only while it still has the name it was made with, and a category only when no
+     * other one has the new name. Every other name is the owner's and stays (AGENTS.md, hard rule 10).
+     */
+    public synchronized void chooseLanguage(Language language) {
+        inTransaction.executeWithoutResult(status -> {
+            // The write comes first: it takes the lock, so the language that is replaced is the one read here.
+            jdbc.sql("update appearance set language = language where id = 1").update();
+            if (storedLanguage() == language) {
+                return;
+            }
+            jdbc.sql("update appearance set language = ? where id = 1").param(language.code()).update();
+            for (int i = 0; i < STARTER_CATEGORIES.size(); i++) {
+                // By its id: the owner may have made a category with the same name, and an id is never given twice.
+                rename("category", "builtin.category." + STARTER_CATEGORIES.get(i), language, "id = " + (i + 1));
+            }
+            rename("income_source", "builtin.income.businessPaid", language, "builtin = 'business_paid' and not exists (select 1 from business_paid_name)");
+            rename("account", "builtin.account.bookkeeping", language, "source = 'bookkeeping'");
+        });
+        refresh();
+    }
+
+    /** Gives the one row of {@code which} the name of {@code key} in this language, if it has that name in any other: it may have kept an older one. */
+    private void rename(String table, String key, Language language, String which) {
+        String name = language.text(key);
+        List<String> builtIn = Arrays.stream(Language.values()).map(each -> each.text(key)).toList();
+        Optional<String> current = jdbc.sql("select name from " + table + " where " + which).query(String.class).optional();
+        if (current.isEmpty() || !builtIn.contains(current.get())) {
+            return;
+        }
+        // Compared here and not in SQL, whose lower() leaves accented letters alone.
+        boolean taken = "category".equals(table) && jdbc.sql("select name from category where not (" + which + ")").query(String.class).list().stream()
+                .anyMatch(other -> other.toLowerCase(Locale.ROOT).equals(name.toLowerCase(Locale.ROOT)));
+        if (!taken) {
+            jdbc.sql("update " + table + " set name = ? where " + which).param(name).update();
+        }
+    }
+
+    private Language storedLanguage() {
+        return jdbc.sql("select language from appearance where id = 1").query(String.class).optional().flatMap(Language::of).orElse(Language.ENGLISH);
     }
 
     private String stored() {

@@ -71,25 +71,33 @@ public record Money(long cents, String currency) {
         return cents == 0;
     }
 
-    /** {@code €1,234.56}, {@code -€12.34}; a currency without a sign of its own keeps a space: {@code SEK 1,234.56}. */
+    /**
+     * The amount as the installation's language writes it: {@code €1,234.56}, {@code € 1.234,56}, {@code 1.234,56 €}. A minus always comes first
+     * ({@code -€12.34}), and a currency without a sign of its own keeps a space: {@code SEK 1,234.56}.
+     */
     public String format() {
+        Language language = Regional.language();
         long absolute = Math.abs(cents);
         String units = Long.toString(absolute / 100);
-        StringBuilder grouped = new StringBuilder();
+        StringBuilder digits = new StringBuilder();
         for (int i = 0; i < units.length(); i++) {
             if (i > 0 && (units.length() - i) % 3 == 0) {
-                grouped.append(',');
+                digits.append(language.grouping());
             }
-            grouped.append(units.charAt(i));
+            digits.append(units.charAt(i));
         }
         long fraction = absolute % 100;
-        return (cents < 0 ? "-" : "") + sign() + grouped + "." + (fraction < 10 ? "0" : "") + fraction;
+        digits.append(language.decimal()).append(fraction < 10 ? "0" : "").append(fraction);
+        // English, so one currency has one sign in every language; an installation has only one currency, so "$" needs no country before it.
+        String symbol = Currency.getInstance(currency).getSymbol(Locale.ENGLISH);
+        // The space is one that does not break, so an amount stays on one line.
+        String space = language.spaced() || Character.isLetter(symbol.charAt(symbol.length() - 1)) ? String.valueOf(NO_BREAK_SPACE) : "";
+        return (cents < 0 ? "-" : "") + (language.symbolLast() ? digits + space + symbol : symbol + space + digits);
     }
 
-    /** The sign in front of the digits. The space after a sign of letters is one that does not break, so an amount stays on one line. */
-    private String sign() {
-        String symbol = Currency.getInstance(currency).getSymbol(Locale.ENGLISH);
-        return Character.isLetter(symbol.charAt(symbol.length() - 1)) ? symbol + NO_BREAK_SPACE : symbol;
+    /** The amount as it stands in a field to change: {@link #plain()} with the decimal separator of the language ({@code 1234,56}). */
+    public String typed() {
+        return Regional.language().decimalText(plain());
     }
 
     /**

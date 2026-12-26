@@ -885,7 +885,7 @@ class OverviewPagesTest {
 
         String forecast = needs.substring(needs.indexOf("id=\"forecast-warning\""));
         assertThat(forecast.substring(0, forecast.indexOf("</article>"))).contains("Expected lowest balance").contains("forecast-age");
-        assertThat(java.util.ResourceBundle.getBundle("messages").getString("today.also.forecast")).contains("see the forecast").doesNotContain("{");
+        assertThat(java.util.ResourceBundle.getBundle("messages", java.util.Locale.ROOT).getString("today.also.forecast")).contains("see the forecast").doesNotContain("{");
     }
 
     private void fetchAfterTax(Instant asOf) throws Exception {

@@ -4,6 +4,7 @@ import finances.categories.SpendingService;
 import finances.money.Freshness;
 import finances.money.Money;
 import finances.money.MonthlyReview;
+import finances.money.Regional;
 import finances.money.SpendingSignals;
 import finances.sync.MonthlyReviewService;
 import java.time.LocalDate;
@@ -153,7 +154,7 @@ final class SpendingViews {
 
     /** 35 is 3.5 and 40 is 4. */
     private static String tenths(long tenths) {
-        return tenths % 10 == 0 ? String.valueOf(tenths / 10) : tenths / 10 + "." + tenths % 10;
+        return tenths % 10 == 0 ? String.valueOf(tenths / 10) : Regional.language().decimalText(tenths / 10 + "." + tenths % 10);
     }
 
     /** One column of the chart: {@code x} is its place, {@code height} 0 to 100 and {@code y} its top; {@code month} and {@code amount} are for its title. */

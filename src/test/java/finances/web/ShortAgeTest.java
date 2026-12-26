@@ -8,7 +8,7 @@ import org.junit.jupiter.api.Test;
 /** The age badge says how old a figure is in a word or two; the full phrase stays in the part that opens. */
 class ShortAgeTest {
 
-    private static final ResourceBundle MESSAGES = ResourceBundle.getBundle("messages");
+    private static final ResourceBundle MESSAGES = ResourceBundle.getBundle("messages", java.util.Locale.ROOT);
 
     private static String shown(long days) {
         ShortAge age = ShortAge.of(days);

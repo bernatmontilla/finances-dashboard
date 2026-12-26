@@ -47,10 +47,10 @@ class BudgetsController {
         return page(wanted, model, null, "", "");
     }
 
-    /** The add form on a page of its own (issue #751, the Plan-page pattern). With no category left to give a budget it says so and shows no form. */
+    /** The add form on a page of its own (issue #751, the Plan-page pattern). With no category left to give a budget it says so and shows no form. {@code category} is chosen already. */
     @GetMapping("/budgets/new")
-    String newForm(Model model) {
-        return form(model, "", "", "");
+    String newForm(@RequestParam(defaultValue = "") String category, Model model) {
+        return form(model, category, "", "");
     }
 
     /** Sets or changes a limit from this month on, or from the later month the form names (issue #199): the form of the category list and the form below it both come here. */

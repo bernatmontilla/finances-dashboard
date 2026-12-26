@@ -1632,6 +1632,24 @@ details.payee[open] .payee-head .row-name::after { content: "\25B4"; }
 .progress.reserved progress::-webkit-progress-value { background: var(--planned); }
 .progress.reserved progress::-moz-progress-bar { background: var(--planned); }
 .reservations-glance-rows > li { display: flex; flex-direction: column; gap: var(--space-1); }
+/* Savings goals on Today: the parts of a budget and a reserved amount above, with the green of money kept. */
+.goal-rows > li { display: flex; flex-direction: column; gap: var(--space-1); overflow-wrap: anywhere; }
+.goal-rows .goal-words { display: flex; flex-wrap: wrap; gap: 0 var(--space-3); margin: 0; font-size: 0.875rem; }
+.goal-rows .progress progress::-webkit-progress-value { background: var(--in); }
+.goal-rows .progress progress::-moz-progress-bar { background: var(--in); }
+.goals-glance p { margin: var(--space-1) 0; }
+.goals-glance + .goals-glance { margin-top: var(--space-4); }
+/* Limits suggested from what is usually spent: what to aim for as a row of choices, then a tick, the usual amount and the field per category. */
+.aims { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: center; margin: var(--space-3) 0; }
+.aims a { display: inline-flex; align-items: center; min-height: var(--tap); padding: 0 var(--space-3); border: 1px solid var(--line); border-radius: 999px; background: var(--surface); text-decoration: none; }
+.aims a[aria-current="true"] { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); font-weight: 600; }
+.suggested-limits > li { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-1) var(--space-3); overflow-wrap: anywhere; }
+.suggested-limits > li > label.check { min-height: var(--tap); margin: 0; }
+.suggested-limits > li > p, .suggested-limits > li > .field { margin: 0; }
+@media (min-width: 30rem) {
+  .suggested-limits > li { grid-template-columns: minmax(0, 1fr) 10rem; }
+  .suggested-limits > li > .field { grid-column: 2; grid-row: 1 / span 2; }
+}
 .today-grid .scope-total { margin: 0; }
 .today-grid .scope-total .amount { font-size: var(--text-base); }
 .today-grid .progress progress { flex: 1 1 6rem; }

@@ -74,7 +74,7 @@ final class FieldErrors {
                     p("error.income.amount_", "amount"), p("error.income.invalid_rhythm", "rhythm"), p("error.income.first_due_", "firstDue"),
                     p("error.income.end_", "endedOn"), p("error.income.payer_", "payer"), p("error.account.iban_", "iban"))),
             Map.entry("goal", List.of(p("error.goal.name_", "name"), p("error.goal.target_", "target"), p("error.goal.date_", "date"), p("error.goal.share_", "share"),
-                    p("error.goal.whole_balance_", "share"), p("error.goal.other_goal_has_whole_balance", "share"), p("error.goal.shares_exceed_balance", "share"))),
+                    p("error.goal.shares_exceed_balance", "share"))),
             Map.entry("budget", List.of(p("error.budget.not_found", "budget-category"), p("error.budget.business_only", "budget-category"),
                     p("error.budget.archived", "budget-category"), p("error.budget.limit_", "budget-amount"), p("error.budget.not_euro", "budget-amount"),
                     p("error.budget.month_", "budget-from"), p("error.amount.", "budget-amount"))),

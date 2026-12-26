@@ -1,6 +1,13 @@
 package finances.money;
 
 import java.time.LocalDate;
+import java.time.YearMonth;
+import java.time.temporal.ChronoUnit;
+import java.util.Comparator;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
 import java.util.OptionalInt;
 import java.util.OptionalLong;
 
@@ -43,6 +50,68 @@ public final class Saving {
             return OptionalLong.empty();
         }
         return OptionalLong.of(Math.ceilDiv(stillNeeded, Reserving.monthsLeft(today, targetDate)));
+    }
+
+    /** An open goal without a share: it takes what the balance leaves for it (docs/decisions/goals-and-budgets-little-upkeep.md). */
+    public record Unshared(long id, long target, LocalDate targetDate, boolean paused) {
+    }
+
+    /** The order in which goals without a share are filled: a paused one last, then the earliest date first and no date after them, then the oldest goal. */
+    private static final Comparator<Unshared> FILL_ORDER = Comparator.comparing(Unshared::paused)
+            .thenComparing(Unshared::targetDate, Comparator.nullsLast(Comparator.naturalOrder())).thenComparingLong(Unshared::id);
+
+    /**
+     * What each goal without a share holds of {@code rest} (the balance without the shares of the other goals), by id in the order they are filled: one
+     * goal is filled up to its target before the next one gets anything, and what is over stays with no goal.
+     */
+    public static Map<Long, Long> fill(long rest, List<Unshared> goals) {
+        Map<Long, Long> held = new LinkedHashMap<>();
+        long left = Math.max(0, rest);
+        for (Unshared goal : goals.stream().sorted(FILL_ORDER).toList()) {
+            long takes = Math.min(left, goal.target());
+            held.put(goal.id(), takes);
+            left -= takes;
+        }
+        return held;
+    }
+
+    /** The pace of saving is measured over at most this many months. */
+    public static final int PACE_MONTHS = 6;
+
+    /** A balance that is known for a shorter time than this says nothing about a pace. */
+    public static final int PACE_MIN_DAYS = 60;
+
+    /**
+     * How much a balance grew in a month of average length (365.25 days a year) between two days; below zero when it fell. Empty when the days are
+     * closer than {@value #PACE_MIN_DAYS} days, or the figures would not fit.
+     */
+    public static OptionalLong pace(long before, LocalDate from, long now, LocalDate to) {
+        long days = ChronoUnit.DAYS.between(from, to);
+        if (days < PACE_MIN_DAYS) {
+            return OptionalLong.empty();
+        }
+        try {
+            return OptionalLong.of(Math.multiplyExact(Math.subtractExact(now, before), 36_525L) / Math.multiplyExact(days, 1_200L));
+        } catch (ArithmeticException e) {
+            return OptionalLong.empty();
+        }
+    }
+
+    /**
+     * The month in which {@code toGo} has been saved at a pace, counted from the day of the balance and never before {@code today}'s month. Empty when
+     * the balance does not grow or it would take longer than a goal may be set ahead.
+     */
+    public static Optional<YearMonth> reachedIn(long toGo, long paceAMonth, LocalDate balanceDate, LocalDate today) {
+        if (paceAMonth <= 0) {
+            return Optional.empty();
+        }
+        long months = Math.ceilDiv(Math.max(0, toGo), paceAMonth);
+        if (months > Reserving.MAX_YEARS_AHEAD * 12L) {
+            return Optional.empty();
+        }
+        YearMonth reached = YearMonth.from(balanceDate.plusMonths(months));
+        YearMonth thisMonth = YearMonth.from(today);
+        return Optional.of(reached.isBefore(thisMonth) ? thisMonth : reached);
     }
 
     /** An open goal with a date that is before today: it stays open and is flagged. */

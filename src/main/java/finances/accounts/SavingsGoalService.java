@@ -161,7 +161,8 @@ public class SavingsGoalService {
         boolean underWater = balance != null && Saving.underWater(balance.cents(), assigned);
         Growth growth = growth(account, history);
         List<SavingsGoalStanding> openStandings = new ArrayList<>();
-        long before = 0;
+        // What the balance is short of the fixed shares, or of zero, is made up for before a goal without a share gets anything.
+        long before = balance == null ? 0 : missing(open, balance);
         for (long id : held.keySet()) {
             SavingsGoal goal = open.stream().filter(each -> each.id() == id).findFirst().orElseThrow();
             boolean alone = open.size() == 1 && !goal.hasShare();
@@ -197,6 +198,12 @@ public class SavingsGoalService {
         held.putAll(Saving.fill(shares >= all ? 0 : all - shares, open.stream().filter(goal -> !goal.hasShare())
                 .map(goal -> new Saving.Unshared(goal.id(), goal.target().cents(), goal.targetDate(), goal.status() == Status.PAUSED)).toList()));
         return held;
+    }
+
+    /** How far the balance is below the fixed shares of the open goals together (or below zero); 0 when it covers them. */
+    private static long missing(List<SavingsGoal> open, Money balance) {
+        long shares = Saving.assigned(open.stream().filter(SavingsGoal::hasShare).mapToLong(goal -> goal.share().cents()).toArray());
+        return Math.max(0, Math.subtractExact(shares, balance.cents()));
     }
 
     /** What the open goals hold together. Never wraps. */

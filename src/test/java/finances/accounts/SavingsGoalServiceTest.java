@@ -408,4 +408,23 @@ class SavingsGoalServiceTest {
         assertThat(firstBatch).extracting(SavingsGoal::id).containsExactly(first.id());
         assertThat(goals.batch(first.id(), 10)).extracting(SavingsGoal::id).containsExactly(second.id());
     }
+
+    @Test
+    void whatTheBalanceIsShortOfTheSharesOrOfZeroIsSavedFirst() {
+        // 600.00 in 182 days: 100.34 a month in every part of this test.
+        accounts.addBalance(savings.id(), eur("634.56"), TODAY.minusMonths(6));
+        SavingsGoal fixed = goals.add(savings.id(), "Winter tyres", eur("2000.00"), null, eur("1234.56"));
+        goals.add(savings.id(), "Holiday", eur("400.00"), null, null);
+        assertThat(view().open().get(1).pace().reached()).as("400.00 at 100.34").isEqualTo(YearMonth.of(2026, 10));
+
+        jdbcClient.sql("update savings_goal set share_cents = ? where id = ?").params(143_456, fixed.id()).update();
+        assertThat(view().shortfall()).isEqualTo(eur("200.00"));
+        assertThat(view().open().get(1).pace().reached()).as("200.00 short of the share comes first").isEqualTo(YearMonth.of(2026, 12));
+
+        goals.remove(fixed.id());
+        accounts.addBalance(savings.id(), eur("-800.00"), TODAY.minusMonths(6));
+        accounts.addBalance(savings.id(), eur("-200.00"), TODAY);
+        assertThat(view().open().getFirst().progress()).isEqualTo(eur("0.00"));
+        assertThat(view().open().getFirst().pace().reached()).as("200.00 below zero comes first").isEqualTo(YearMonth.of(2026, 12));
+    }
 }

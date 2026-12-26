@@ -663,6 +663,7 @@ class BudgetPagesTest {
         assertThat(page).contains("Your average over the last 3 months").contains("Usually €312.40 a month").contains("name=\"limit-" + groceries + "\"")
                 .contains("value=\"320.00\"").contains("value=\"60.00\"").contains("value=\"" + groceries + "\" checked=\"checked\"")
                 .contains("only as current as the latest delivery");
+        assertThat(page).as("the account was delivered this month and starts in the first of the three").doesNotContain("suggested-gaps");
         assertThat(get("/budgets/suggested?less=10").body()).contains("value=\"290.00\"");
         assertThat(get("/budgets/suggested?less=99").body()).as("only the aims of the page").contains("value=\"320.00\"");
         assertThat(budgetRows()).as("looking stores nothing").isZero();
@@ -675,6 +676,16 @@ class BudgetPagesTest {
         // A page that was opened before does not overwrite the limit.
         post("/budgets/suggested", Map.of("pick", groceries, "limit-" + groceries, "10.00"));
         assertThat(get("/budgets").body()).contains("of €300.00");
+    }
+
+    @Test
+    void anAccountThatStartsLateIsNamedBecauseTheUsualMonthMayBeTooLow() throws Exception {
+        usually(6_000, "Eating out");
+        long late = accounts.addManual("Second card", Scope.PRIVATE, Kind.CURRENT, "NL24XMPL0000000002").id();
+        transactions.deliver(late, Source.CSV, List.of(new DeliveredTransaction(thisMonth().minusMonths(1).atDay(5), null, -100L, "EUR", "Corner Grocery",
+                "NL10SHOP0000000101", "Fictional payment", TransactionStatus.BOOKED, "LATE-1", "raw LATE-1")));
+
+        assertThat(get("/budgets/suggested").body()).contains("id=\"suggested-gaps\"").contains("These may be too low").contains("Second card: its first transaction is dated");
     }
 
     @Test

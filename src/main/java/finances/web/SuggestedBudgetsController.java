@@ -58,7 +58,8 @@ class SuggestedBudgetsController {
     record Aim(int less, boolean chosen) {
     }
 
-    record Page(int months, List<Aim> aims, int less, List<Row> regular, List<Row> others, String mostlyBills, IncomeViews.Basis basis) {
+    record Page(int months, List<Aim> aims, int less, List<Row> regular, List<Row> others, String mostlyBills, IncomeViews.Basis basis,
+            List<MonthlyReviewViews.GapView> gaps) {
 
         public boolean empty() {
             return regular.isEmpty() && others.isEmpty();
@@ -126,7 +127,8 @@ class SuggestedBudgetsController {
         model.addAttribute("view", new Page(result.months(), SuggestedLimits.AIMS.stream().map(aim -> new Aim(aim, aim == less)).toList(), less,
                 rows.stream().filter(Row::regular).toList(), rows.stream().filter(row -> !row.regular()).toList(),
                 result.mostlyBills().isEmpty() ? null : String.join(", ", result.mostlyBills()),
-                IncomeViews.basis(budgets.basis(), accounts.zone(), accounts.today(), BudgetViews.staleOf(accounts, freshness))));
+                IncomeViews.basis(budgets.basis(), accounts.zone(), accounts.today(), BudgetViews.staleOf(accounts, freshness)),
+                reviews.suggestedLimitsGaps(result.months()).stream().map(gap -> RunwayViews.gap(gap, accounts.zone())).toList()));
         return "budgets-suggested";
     }
 

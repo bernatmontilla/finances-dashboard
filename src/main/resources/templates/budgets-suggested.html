@@ -13,6 +13,14 @@
     <th:block th:unless="${view.empty()}">
       <p th:text="#{budgets.suggested.intro(${view.months})}"></p>
       <th:block th:if="${view.basis != null}"><div th:replace="~{fragments :: budgetBasis(${view.basis})}"></div></th:block>
+      <section th:unless="${view.gaps.empty}" id="suggested-gaps" class="notice warning">
+        <details class="details">
+          <summary th:text="#{budgets.suggested.gaps}"></summary>
+          <ul>
+            <li th:each="gap : ${view.gaps}" th:text="${gap.hasDate()} ? #{${gap.key}(${gap.account}, ${gap.date})} : #{${gap.key}(${gap.account})}"></li>
+          </ul>
+        </details>
+      </section>
       <div class="aims" role="group" th:aria-label="#{budgets.suggested.aim}">
         <span class="muted" th:text="#{budgets.suggested.aim}"></span>
         <a th:each="aim : ${view.aims}" th:href="@{/budgets/suggested(less=${aim.less})}" th:attr="aria-current=${aim.chosen} ? 'true'"

@@ -144,8 +144,8 @@ account is.
 
 A goal is a target, and a date if you want one, on a savings or investment account (*Wealth*, *Add a savings goal*). There is nothing to keep up: the
 progress is read from the balance. Several goals on one account are filled one after the other, the earliest date first and then the oldest goal; a goal
-can also hold a fixed share of the balance. For a savings account whose balance is known for at least 60 days each goal says in which month it is reached if
-the balance keeps growing as it did in the last six months at most. *Today* shows the goals that are being filled.
+can also hold a fixed share of the balance. For a savings account whose balance is known for at least 60 days, a goal without a share says in which month it is reached if
+the balance keeps growing as it did since the last balance of six months ago or earlier (or since the first one). *Today* shows the goals that are being filled.
 
 ### A part of a split with no category
 

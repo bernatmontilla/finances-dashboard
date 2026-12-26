@@ -240,6 +240,11 @@ public class MonthlyReviewService {
         }).toList());
     }
 
+    /** Why the months {@link #suggestedLimits} rests on may be incomplete: a usual month that is too low suggests a limit that is too low. */
+    public List<MonthlyReview.Gap> suggestedLimitsGaps(int months) {
+        return months == 0 ? List.of() : averageGaps(thisMonth(), months, budgets.basis());
+    }
+
     /** The everyday spending of a month up to the current one per counterparty, whatever its category. */
     public PayeesMonth payees(YearMonth month, Map<Long, Freshness.Stale> stale) {
         Optional<YearMonth> start = historyStart();

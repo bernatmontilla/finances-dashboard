@@ -37,6 +37,8 @@ mention the test here.
 - One currency per installation (`docs/decisions/main-currency.md`): make an amount with `Money.ofCents`, never `Money.eur` (that is for tests), and name `currency` in every
   insert, because the column's default is `EUR` and a trigger refuses it in an installation in dollars. A new table with a `currency` column needs the two triggers of
   `V70__main_currency.sql` and a line in `RegionalService.HOLDERS`; no `check (currency = 'EUR')`. A test that changes `Regional` puts it back.
+- `VisitMemory.once(...)` answers a repeated question once while a page is made (`docs/decisions/visit-memory.md`): put every value the answer
+  depends on in the question, and hand a copy to a caller who may change the answer. It is on for a GET only, so a test that calls a service itself never sees it.
 - Reading speed: `raw` makes a row of `transactions` wide, so a full read is slow. "First or last per account" is one `order by booking_date limit 1`
   per account (`TransactionService.firstBooked`), never `min`/`max` with `group by`; an `or` with a condition on a joined table reads every row.
 - Anything that holds the owner's data while it travels (an upload, a snapshot) goes in `<data>/tmp/`

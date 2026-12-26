@@ -32,5 +32,4 @@ core with the memory limit of the service, after a warm-up, the median of five v
   there. The script is not waited for, and tests fix its one tag, so it keeps its plain address. Spring's own versioned addresses look up every link on a page as a file: *Categories* and *Proposals* became slower than before.
 - **Tried and left out**: working Today out once after a start, so the first visit is not the slow one. It saved about 0.2 s of 1.2 s on four cores
   and nothing on one.
-- **Left**: Today still asks the same thing several times (149 different statements out of 687). Remembering answers within one visit
-  would help a little more, at the price of one more place where a figure could be out of date.
+- **Left**: Today still asks the same thing several times (149 different statements out of 687). Done since: `visit-memory.md`.

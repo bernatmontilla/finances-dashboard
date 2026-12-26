@@ -1,5 +1,7 @@
 package finances.accounts;
 
+import static finances.data.VisitMemory.once;
+
 import finances.accounts.IncomeException.Reason;
 import finances.money.Money;
 import finances.money.Regional;
@@ -61,7 +63,8 @@ public class IncomeService {
 
     /** Every income source by name. */
     public List<IncomeSource> sources() {
-        return jdbc.sql("select " + COLUMNS + " from income_source order by name collate nocase, id").query(IncomeService::map).list();
+        return new ArrayList<>(once(() -> jdbc.sql("select " + COLUMNS + " from income_source order by name collate nocase, id")
+                .query(IncomeService::map).list(), this, "sources"));
     }
 
     /** Every stored expected amount, by source then month (the CSV export, issue #213). */
@@ -366,6 +369,10 @@ public class IncomeService {
     }
 
     private Set<Long> incomeRows(LocalDate from, LocalDate to, Counts counts) {
+        return new HashSet<>(once(() -> readIncomeRows(from, to, counts), this, "incomeRows", from, to, counts));
+    }
+
+    private Set<Long> readIncomeRows(LocalDate from, LocalDate to, Counts counts) {
         List<IncomeAttribution.Payer> payers = payers(sources());
         Set<Long> ids = new HashSet<>();
         jdbc.sql("select t.id, t.booking_date, t.counterparty_name, t.counterparty_iban, c.transaction_id as chosen, c.source_id, c.month,"

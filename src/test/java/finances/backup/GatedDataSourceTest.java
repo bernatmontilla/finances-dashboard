@@ -3,9 +3,11 @@ package finances.backup;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import finances.data.VisitMemory;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.sql.Connection;
+import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
@@ -163,6 +165,27 @@ class GatedDataSourceTest {
         inUse.close();
         assertThat(stillOpen()).isZero();
         assertThat(folder.resolve("finances.db-wal")).doesNotExist();
+    }
+
+    @Test
+    void aReadLeavesTheMemoryOfAVisitOnAndAWriteEndsIt() throws SQLException {
+        VisitMemory.begin();
+        try {
+            try (Connection connection = source.getConnection(); PreparedStatement read = connection.prepareStatement("select name from item")) {
+                read.executeQuery();
+            }
+            assertThat(VisitMemory.isOn()).isTrue();
+            try (Connection connection = source.getConnection();
+                    PreparedStatement write = connection.prepareStatement("update item set name = 'other'")) {
+                assertThat(VisitMemory.isOn()).as("off before it runs").isFalse();
+                write.executeUpdate();
+            }
+            VisitMemory.begin();
+            run("delete from item");
+            assertThat(VisitMemory.isOn()).as("a statement whose text comes later").isFalse();
+        } finally {
+            VisitMemory.end();
+        }
     }
 
     private long stillOpen() throws SQLException {

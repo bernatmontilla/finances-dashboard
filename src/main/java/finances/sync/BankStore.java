@@ -1,8 +1,11 @@
 package finances.sync;
 
+import static finances.data.VisitMemory.once;
+
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Optional;
@@ -43,7 +46,7 @@ class BankStore {
     }
 
     Optional<Consent> consent(long id) {
-        return jdbc.sql(CONSENT + " where id = ?").param(id).query(BankStore::consent).optional();
+        return once(() -> jdbc.sql(CONSENT + " where id = ?").param(id).query(BankStore::consent).optional(), this, "consent", id);
     }
 
     List<Consent> consents() {
@@ -74,7 +77,8 @@ class BankStore {
     }
 
     List<BankAccountLink> links(long consentId) {
-        return jdbc.sql(LINK + " where consent_id = ? order by id").param(consentId).query(BankStore::link).list();
+        return new ArrayList<>(once(() -> jdbc.sql(LINK + " where consent_id = ? order by id").param(consentId).query(BankStore::link).list(),
+                this, "links", consentId));
     }
 
     Optional<BankAccountLink> link(long id) {
@@ -82,7 +86,7 @@ class BankStore {
     }
 
     Optional<BankAccountLink> linkOfAccount(long accountId) {
-        return jdbc.sql(LINK + " where account_id = ?").param(accountId).query(BankStore::link).optional();
+        return once(() -> jdbc.sql(LINK + " where account_id = ?").param(accountId).query(BankStore::link).optional(), this, "linkOfAccount", accountId);
     }
 
     /** A linked account of any consent with this stable key (the hash first, else the IBAN). */
@@ -173,6 +177,10 @@ class BankStore {
     }
 
     Optional<SyncRunRow> lastRunOf(long accountId) {
+        return once(() -> readLastRunOf(accountId), this, "lastRunOf", accountId);
+    }
+
+    private Optional<SyncRunRow> readLastRunOf(long accountId) {
         return jdbc.sql("""
                         select r.id, r.account_id, a.name as account_name, r.started_at, r.trigger, r.headers_sent, r.outcome, r.reason,
                                r.added, r.updated, r.known, r.refused, r.pending_removed, r.pending_kept
@@ -186,10 +194,10 @@ class BankStore {
 
     /** When the newest successful run of the account started, or empty when none ever ended well. */
     Optional<Instant> lastOkStartOf(long accountId) {
-        return jdbc.sql("select started_at from sync_run where account_id = ? and outcome = 'ok' order by started_at desc, id desc limit 1")
+        return once(() -> jdbc.sql("select started_at from sync_run where account_id = ? and outcome = 'ok' order by started_at desc, id desc limit 1")
                 .param(accountId)
                 .query(String.class)
-                .optional()
+                .optional(), this, "lastOkStartOf", accountId)
                 .map(Instant::parse);
     }
 

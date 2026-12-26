@@ -1,5 +1,6 @@
 package finances.backup;
 
+import finances.data.VisitMemory;
 import java.io.IOException;
 import java.lang.reflect.InvocationHandler;
 import java.lang.reflect.InvocationTargetException;
@@ -181,6 +182,11 @@ public final class GatedDataSource extends DelegatingDataSource implements AutoC
                 if (method.getDeclaringClass() != Object.class) {
                     throw new SQLException("The connection is closed.");
                 }
+            }
+            if (method.getName().startsWith("prepare")) {
+                VisitMemory.statement((String) args[0]);
+            } else if (method.getName().equals("createStatement")) {
+                VisitMemory.statement(null); // what it will run is not known here
             }
             try {
                 Object result = method.invoke(connection, args);

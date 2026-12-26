@@ -1,5 +1,7 @@
 package finances.accounts;
 
+import static finances.data.VisitMemory.once;
+
 import finances.money.Money;
 import java.sql.ResultSet;
 import java.sql.SQLException;
@@ -127,9 +129,9 @@ public class AccountService {
 
     /** The account of the private-expenses source, or empty while no answer has been applied. */
     public Optional<Account> bookkeepingAccount() {
-        return jdbc.sql("select id, name, scope, kind, source, iban, archived from account where source = 'bookkeeping'")
+        return once(() -> jdbc.sql("select id, name, scope, kind, source, iban, archived from account where source = 'bookkeeping'")
                 .query(AccountService::account)
-                .optional();
+                .optional(), this, "bookkeepingAccount");
     }
 
     /** Only the sources that need no bank connection can be chosen; a bank account comes from the sync. */
@@ -259,10 +261,10 @@ public class AccountService {
     }
 
     public Optional<Account> find(long id) {
-        return jdbc.sql("select id, name, scope, kind, source, iban, archived from account where id = ?")
+        return once(() -> jdbc.sql("select id, name, scope, kind, source, iban, archived from account where id = ?")
                 .param(id)
                 .query(AccountService::account)
-                .optional();
+                .optional(), this, "find", id);
     }
 
     public Account get(long id) {
@@ -275,6 +277,10 @@ public class AccountService {
      * names transactions adds {@link #bookkeepingAccount()} where it needs it.
      */
     public List<AccountSummary> list(boolean archived) {
+        return once(() -> read(archived), this, "list", archived);
+    }
+
+    private List<AccountSummary> read(boolean archived) {
         return jdbc.sql("""
                         select a.id, a.name, a.scope, a.kind, a.source, a.iban, a.archived,
                                b.id as balance_id, b.account_id, b.amount_cents, b.currency, b.balance_date, b.entered_at

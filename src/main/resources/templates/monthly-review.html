@@ -255,7 +255,7 @@
       <section id="budgets" class="card">
         <h2 th:text="#{monthlyReview.budgets}"></h2>
         <p class="muted" th:text="#{monthlyReview.budgets.intro}"></p>
-        <p th:unless="${view.hasBudgets()}"><span th:text="#{monthlyReview.budgets.none}"></span> <a th:href="@{/budgets}" th:text="#{monthlyReview.budgets.manage}"></a></p>
+        <p th:unless="${view.hasBudgets()}"><span th:text="#{monthlyReview.budgets.none}"></span> <a th:href="${view.soFar} ? @{/budgets/suggested} : @{/budgets}" th:text="${view.soFar} ? #{budgets.suggested.link} : #{monthlyReview.budgets.manage}"></a></p>
         <ul class="list rows budgets" th:if="${view.hasBudgets()}">
           <li th:each="row : ${view.budgets}">
             <span class="row-name" th:text="${row.name}"></span>

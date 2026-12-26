@@ -4,6 +4,9 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.time.LocalDate;
+import java.time.YearMonth;
+import java.util.List;
+import java.util.Map;
 import org.junit.jupiter.api.Test;
 
 /** The savings goal rules in whole cents, with no database and no web layer. */
@@ -87,5 +90,39 @@ class SavingTest {
     @Test
     void theAssignedTotalIsRefusedNotWrappedWhenItDoesNotFit() {
         assertThatThrownBy(() -> Saving.assigned(Long.MAX_VALUE, 1)).isInstanceOf(ArithmeticException.class);
+    }
+
+    @Test
+    void goalsWithoutAShareAreFilledOneAfterTheOther() {
+        Saving.Unshared noDate = new Saving.Unshared(1, 50_000, null, false);
+        Saving.Unshared later = new Saving.Unshared(2, 40_000, TODAY.plusYears(1), false);
+        Saving.Unshared sooner = new Saving.Unshared(3, 30_000, TODAY.plusMonths(2), false);
+        Saving.Unshared paused = new Saving.Unshared(4, 10_000, TODAY.plusDays(1), true);
+        List<Saving.Unshared> goals = List.of(noDate, later, sooner, paused);
+
+        assertThat(Saving.fill(60_000, goals)).as("the earliest date first").containsExactly(Map.entry(3L, 30_000L), Map.entry(2L, 30_000L), Map.entry(1L, 0L), Map.entry(4L, 0L));
+        assertThat(Saving.fill(200_000, goals)).as("never above a target; the rest is over").containsExactly(Map.entry(3L, 30_000L), Map.entry(2L, 40_000L), Map.entry(1L, 50_000L),
+                Map.entry(4L, 10_000L));
+        assertThat(Saving.fill(-100, goals).values()).containsOnly(0L);
+    }
+
+    @Test
+    void thePaceIsTheGrowthPerAverageMonth() {
+        // 1,461 days are four years, so 48 months of 100.00.
+        assertThat(Saving.pace(0, TODAY, 480_000, TODAY.plusDays(1_461))).hasValue(10_000);
+        assertThat(Saving.pace(480_000, TODAY, 0, TODAY.plusDays(1_461))).hasValue(-10_000);
+        assertThat(Saving.pace(0, TODAY, 10_000, TODAY.plusDays(59))).as("too short to say").isEmpty();
+        assertThat(Saving.pace(0, TODAY, 10_000, TODAY.plusDays(60))).isPresent();
+        assertThat(Saving.pace(0, TODAY, Long.MAX_VALUE, TODAY.plusDays(90))).as("does not fit").isEmpty();
+    }
+
+    @Test
+    void theMonthAGoalIsReachedInCountsFromTheBalanceAndIsNeverInThePast() {
+        assertThat(Saving.reachedIn(50_000, 10_000, TODAY, TODAY)).contains(YearMonth.of(2026, 11));
+        assertThat(Saving.reachedIn(50_001, 10_000, TODAY, TODAY)).as("a started month counts").contains(YearMonth.of(2026, 12));
+        assertThat(Saving.reachedIn(10_000, 10_000, TODAY.minusMonths(4), TODAY)).as("an old balance").contains(YearMonth.of(2026, 6));
+        assertThat(Saving.reachedIn(50_000, 0, TODAY, TODAY)).isEmpty();
+        assertThat(Saving.reachedIn(50_000, -1, TODAY, TODAY)).isEmpty();
+        assertThat(Saving.reachedIn(50_000, 1, TODAY, TODAY)).as("more than fifty years away").isEmpty();
     }
 }

@@ -159,7 +159,7 @@
         <p th:unless="${fixedCostsComing.empty and businessComing == null}" class="muted fixed-costs-note" th:text="#{overview.fixedCostsNote}"></p>
       </section>
 
-      <div class="today-stack" th:if="${pages.budgets or !reservationGroups.empty}">
+      <div class="today-stack" th:if="${pages.budgets or !reservationGroups.empty or !goalBlocks.empty}">
         <section class="card" id="budgets-card" th:if="${pages.budgets}" aria-labelledby="budgets-card-title" th:with="ageOf=#{overview.budgetsCard}">
           <div class="card-head">
             <h2 id="budgets-card-title" th:text="#{overview.budgetsCard}"></h2>
@@ -214,6 +214,23 @@
                 </li>
               </ul>
             </details>
+          </div>
+        </section>
+
+        <section class="card" id="goals-card" aria-labelledby="goals-card-title" th:if="${!goalBlocks.empty}">
+          <div class="card-head">
+            <h2 id="goals-card-title" th:text="#{today.goals}"></h2>
+            <a th:href="@{/goals}" th:text="#{today.goals.all}"></a>
+          </div>
+          <div th:each="block : ${goalBlocks}" class="goals-glance">
+            <h3 th:text="${block.name}"></h3>
+            <ul class="list goal-rows">
+              <li th:each="row : ${block.today()}" th:id="${'overview-goal-' + row.id}"><th:block th:replace="~{fragments :: goalGlance(${row})}"></th:block></li>
+            </ul>
+            <p th:if="${block.todayMore() gt 0}" class="muted" th:text="#{today.goals.more(${block.todayMore()})}"></p>
+            <p th:if="${block.hasShortfall()}"><strong class="goal-mark under-water" th:text="#{today.goal.underWater(${block.shortfall})}"></strong></p>
+            <p class="muted"><span th:if="${block.hasBalance()}" th:text="#{today.goals.asOf(${block.balanceDate})}"></span>
+              <th:block th:replace="~{fragments :: stale(${block.stale})}"></th:block></p>
           </div>
         </section>
       </div>

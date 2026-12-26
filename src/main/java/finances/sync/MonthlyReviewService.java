@@ -15,6 +15,7 @@ import finances.categories.SpendingService;
 import finances.money.Freshness;
 import finances.money.MonthlyReview;
 import finances.money.SpendingSignals;
+import finances.money.SuggestedLimits;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.YearMonth;
@@ -222,6 +223,21 @@ public class MonthlyReviewService {
         Map<Long, Long> usualMonth = new HashMap<>();
         compared(month, start, whole).lines().forEach(line -> usualMonth.put(line.categoryId(), line.averageCents().orElse(0)));
         return SpendingSignals.high(compared(month, start, through(month, whole)), usualMonth, use);
+    }
+
+    /** A monthly limit suggested for every category that can get a budget now, from the same usual month as the review (docs/decisions/goals-and-budgets-little-upkeep.md). */
+    public SuggestedLimits.Result suggestedLimits() {
+        YearMonth month = thisMonth();
+        SpendingService.Payments whole = wholeMonths(month);
+        SpendingService.Spending all = whole.spending();
+        SpendingService.Spending everyday = whole.without(billsUpTo(month)).spending();
+        return SuggestedLimits.of(month, MonthlyReview.averageMonths(month, historyStart()), budgets.month(month).available().stream().map(category -> {
+            Map<YearMonth, Long> spent = facts(category.id(), category.name(), false, all).spentByMonth();
+            Map<YearMonth, Long> withoutBills = facts(category.id(), category.name(), false, everyday).spentByMonth();
+            Map<YearMonth, Long> bills = new HashMap<>();
+            spent.forEach((of, cents) -> bills.put(of, Math.subtractExact(cents, withoutBills.getOrDefault(of, 0L))));
+            return new SuggestedLimits.Facts(category.id(), category.name(), spent, bills);
+        }).toList());
     }
 
     /** The everyday spending of a month up to the current one per counterparty, whatever its category. */

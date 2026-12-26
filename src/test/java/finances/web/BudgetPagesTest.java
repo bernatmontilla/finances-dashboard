@@ -637,4 +637,76 @@ class BudgetPagesTest {
         assertThat(none.statusCode()).isEqualTo(200);
         assertThat(none.body()).contains("Every category that can have a budget has one.").doesNotContain("id=\"budget-amount\"");
     }
+
+    // ----- limits from what is usually spent
+
+    /** The same payment in each of the three months before this one. */
+    private void usually(long cents, String categoryName) {
+        for (int back = 1; back <= 3; back++) {
+            String reference = "USUAL-" + (++references);
+            transactions.deliver(account, Source.CSV, List.of(new DeliveredTransaction(thisMonth().minusMonths(back).atDay(3), null, -cents, "EUR", "Example Client BV",
+                    "NL10SHOP0000000101", "Fictional payment", TransactionStatus.BOOKED, reference, "raw " + reference)));
+            categories.setHand(jdbc.sql("select id from transactions where reference = ?").param(reference).query(Long.class).single(), category(categoryName));
+        }
+    }
+
+    @Test
+    void theOwnerStartsSeveralBudgetsFromWhatIsUsuallySpent() throws Exception {
+        assertThat(get("/budgets/suggested").body()).contains("There is no whole month of spending to go by yet").doesNotContain("name=\"pick\"");
+        usually(31_240, "Groceries");
+        usually(6_000, "Eating out");
+        String groceries = Long.toString(category("Groceries"));
+        String eatingOut = Long.toString(category("Eating out"));
+
+        assertThat(get("/budgets").body()).contains("href=\"/budgets/suggested\"").contains("Start from what you usually spend");
+        String page = get("/budgets/suggested").body();
+        assertThat(page).contains("Your average over the last 3 months").contains("Usually €312.40 a month").contains("name=\"limit-" + groceries + "\"")
+                .contains("value=\"320.00\"").contains("value=\"60.00\"").contains("value=\"" + groceries + "\" checked=\"checked\"")
+                .contains("only as current as the latest delivery");
+        assertThat(get("/budgets/suggested?less=10").body()).contains("value=\"290.00\"");
+        assertThat(get("/budgets/suggested?less=99").body()).as("only the aims of the page").contains("value=\"320.00\"");
+        assertThat(budgetRows()).as("looking stores nothing").isZero();
+
+        assertThat(post("/budgets/suggested", Map.of("pick", groceries, "limit-" + groceries, "300,00", "limit-" + eatingOut, "60.00")).statusCode()).isEqualTo(302);
+        assertThat(budgetRows()).as("only the ticked one").isEqualTo(1);
+        assertThat(get("/budgets").body()).contains("of €300.00").contains("Suggest limits for other categories");
+        assertThat(get("/budgets/suggested").body()).doesNotContain("name=\"limit-" + groceries + "\"").contains("name=\"limit-" + eatingOut + "\"");
+
+        // A page that was opened before does not overwrite the limit.
+        post("/budgets/suggested", Map.of("pick", groceries, "limit-" + groceries, "10.00"));
+        assertThat(get("/budgets").body()).contains("of €300.00");
+    }
+
+    @Test
+    void aSuggestedLimitThatCannotBeSavedIsShownAgainAsTypedAndNothingIsStored() throws Exception {
+        usually(6_000, "Eating out");
+        String id = Long.toString(category("Eating out"));
+
+        HttpResponse<String> nothing = post("/budgets/suggested", Map.of("limit-" + id, "45.00"));
+        assertThat(nothing.statusCode()).isEqualTo(400);
+        assertThat(nothing.body()).contains("No category is ticked").contains("value=\"45.00\"").doesNotContain("checked=\"checked\"");
+        HttpResponse<String> unreadable = post("/budgets/suggested", Map.of("pick", id, "limit-" + id, "abc"));
+        assertThat(unreadable.statusCode()).isEqualTo(400);
+        assertThat(unreadable.body()).contains("This is not an amount.").contains("value=\"abc\"").contains("href=\"#limit-" + id + "\"").contains("aria-invalid=\"true\"");
+        assertThat(post("/budgets/suggested", Map.of("pick", id, "limit-" + id, "0")).body()).contains("A limit of zero is no limit");
+        HttpResponse<String> unknown = post("/budgets/suggested", Map.of("pick", "999999", "limit-999999", "5.00"));
+        assertThat(unknown.statusCode()).isEqualTo(400);
+        assertThat(unknown.body()).contains("This category does not exist").doesNotContain("href=\"#limit-999999\"");
+        assertThat(budgetRows()).isZero();
+    }
+
+    @Test
+    void thePageOfACategoryShowsItsBudgetOrOffersOne() throws Exception {
+        spend(10_000, "Groceries");
+        String path = "/spending?category=" + category("Groceries");
+
+        assertThat(get(path).body()).contains("href=\"/budgets/new?category=" + category("Groceries") + "\"").doesNotContain("id=\"category-budget\"");
+        assertThat(get("/budgets/new?category=" + category("Groceries")).body()).contains("value=\"" + category("Groceries") + "\" selected=\"selected\"");
+        post("/budgets", Map.of("category", Long.toString(category("Groceries")), "amount", "80.00"));
+
+        assertThat(get(path).body()).contains("Budget of €80.00").contains("€20.00 over").contains("Over the limit").doesNotContain("category-budget-add");
+        assertThat(get(path + "&month=" + thisMonth().minusMonths(1)).body()).as("no limit then, and none can be set for it").doesNotContain("category-budget");
+        assertThat(get("/spending?category=none").body()).doesNotContain("category-budget");
+        assertThat(get("/spending?category=x").statusCode()).isEqualTo(404);
+    }
 }

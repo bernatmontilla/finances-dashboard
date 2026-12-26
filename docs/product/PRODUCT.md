@@ -155,6 +155,10 @@ parts, page patterns) is in [DESIGN.md](DESIGN.md), with pictures in `design/`.
 
 ### Savings, investments and debt
 - Savings, investments and debts as balances over time, and net worth.
+- The business counts in net worth as the owner chooses: with *Business available* instead of the balances of
+  its current and savings accounts (the default, for a business that is the same in law as its owner), with
+  the full balances of its accounts, or not at all (for example a separate company). Never two of these at once. Without an
+  after-tax source the first choice counts the full balances.
 - Investments are one value per account, updated by hand or by CSV, together with the amount put
   in, so the gain or loss shows without share prices.
 - A debt has an interest rate and a monthly payment, and shows interest per year, remaining

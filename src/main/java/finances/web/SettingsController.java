@@ -31,6 +31,7 @@ import finances.sync.BusinessFixedCostsService;
 import finances.sync.PrivateExpensesService;
 import finances.sync.SyncScheduler;
 import finances.sync.WeeklyDigestScheduler;
+import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
 import java.io.InputStream;
@@ -142,7 +143,11 @@ class SettingsController {
 
     /** Notifications: the channel's state, the test button, the settings and what was sent. */
     @GetMapping("/settings/notifications")
-    String notificationsGet(@RequestParam(required = false) String notification, Model model) {
+    String notificationsGet(@RequestParam(required = false) String notification, @RequestParam(required = false) String amounts,
+            @RequestParam(required = false) String link, Model model) {
+        model.addAttribute("amountsOff", "off".equals(amounts));
+        model.addAttribute("noLink", "none".equals(link));
+        model.addAttribute("phone", NotificationViews.phone(notifications, "sent".equals(notification) || "failed".equals(notification)));
         return notificationsPage(model, NotificationViews.notice(notification), null);
     }
 
@@ -220,6 +225,9 @@ class SettingsController {
 
     private String notificationsPage(Model model, String notificationNotice, String error) {
         model.addAttribute("notification", NotificationViews.section(notifications, clock, notificationNotice));
+        if (!model.containsAttribute("phone")) {
+            model.addAttribute("phone", NotificationViews.phone(notifications, false));
+        }
         // The Change fold opens when one of its fields was refused, so the error is not hidden.
         model.addAttribute("formOpen", model.containsAttribute("thresholdError") || model.containsAttribute("businessThresholdError")
                 || model.containsAttribute("digestDayError") || model.containsAttribute("digestTimeError"));
@@ -484,13 +492,59 @@ class SettingsController {
 
     // ----- notifications (issue #318)
 
+    /** Makes an address with a random name on the public server, for the phone to subscribe to. {@code link} lets a message link back to this dashboard. */
+    @PostMapping("/settings/notifications/phone")
+    String makePhoneAddress(@RequestParam(required = false) String link, HttpServletRequest request) {
+        String base = link == null ? null : linkBase(request);
+        NotificationService.AddressChange change = notifications.changeAddress(address -> address.makeRandom(base));
+        return change == NotificationService.AddressChange.REFUSED ? "redirect:/settings/notifications#phone" : addressSaved("address", change, link != null);
+    }
+
+    /** Stores the address of a topic on another server. What is no such address stores nothing and answers 400, the form keeping what was typed. */
+    @PostMapping("/settings/notifications/address")
+    String savePhoneAddress(@RequestParam(defaultValue = "") String address, @RequestParam(required = false) String link, HttpServletRequest request, Model model,
+            HttpServletResponse response) {
+        String base = link == null ? null : linkBase(request);
+        NotificationService.AddressChange change = notifications.changeAddress(phone -> phone.set(address, base));
+        if (change == NotificationService.AddressChange.REFUSED) {
+            response.setStatus(HttpStatus.BAD_REQUEST.value());
+            model.addAttribute("errorField", "address");
+            model.addAttribute("typedAddress", address);
+            model.addAttribute("typedLink", link != null);
+            return notificationsPage(model, null, "error.phone.address");
+        }
+        return addressSaved("address", change, link != null);
+    }
+
+    /** Back to the address of the configuration, or to no messages at all. */
+    @PostMapping("/settings/notifications/address/remove")
+    String removePhoneAddress() {
+        return addressSaved("removed", notifications.changeAddress(address -> {
+            address.remove();
+            return true;
+        }), false);
+    }
+
+    /** Back to the part of the phone, with what else the owner has to know: amounts were switched off, or the link they asked for is not there. */
+    private String addressSaved(String notice, NotificationService.AddressChange change, boolean linkAsked) {
+        boolean linked = notifications.address().channel().map(channel -> channel.clickBase() != null).orElse(false);
+        return "redirect:/settings/notifications?notification=" + notice + (change == NotificationService.AddressChange.AMOUNTS_OFF ? "&amounts=off" : "")
+                + (linkAsked && !linked ? "&link=none" : "") + "#phone";
+    }
+
+    /** What a message links to: the address the installer configured, else the one this page was opened at. */
+    private String linkBase(HttpServletRequest request) {
+        return notifications.configuredLink() != null ? notifications.configuredLink() : NotificationViews.dashboardAddress(request.getHeader("Origin"));
+    }
+
     /** Sends the test message and waits for the answer (the exchange has a hard cap). */
     @PostMapping("/settings/notifications/test")
     String testNotification() {
+        String part = notifications.address().channel().isPresent() ? "#phone" : ""; // the button that was pressed is there
         return "redirect:/settings/notifications" + switch (notifications.sendTest()) {
-            case SENT -> "?notification=sent";
-            case FAILED -> "?notification=failed";
-            case BUSY -> "?notification=busy";
+            case SENT -> "?notification=sent" + part;
+            case FAILED -> "?notification=failed" + part;
+            case BUSY -> "?notification=busy" + part;
             case NOT_CONFIGURED -> "";
         };
     }

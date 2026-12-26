@@ -185,6 +185,7 @@ you may read it (`chmod 700`), and updates never touch it.
 | `secrets/private-expenses-token` | the token of the private-expenses source, optional (you put it there) | **no, on purpose** |
 | `secrets/business-fixed-costs-token` | the token of the business-fixed-costs source, optional (you put it there) | **no, on purpose** |
 | `secrets/ntfy-token` | the access token of the notification channel (ntfy), optional (you put it there) | **no, on purpose** |
+| `secrets/ntfy-address` | the address of the notification channel when it is set in Settings, written by the app | **no, on purpose** |
 | `secrets/enable-banking-session-<n>.tag` | a random tag next to that file; it must equal the tag stored on the consent, else the file is not used (a leftover of another consent after a restore) | **no, on purpose** |
 
 The secret files are plain files in the data folder, readable by the service user only, never in a
@@ -407,6 +408,10 @@ The dashboard can push a short message to your phone through ntfy when something
 bank consent ending, how your week went, and so on) can each be switched off in *Settings*, *Notifications*. Without a channel
 nothing is sent and the section says so.
 
+**The short way**: *Settings*, *Notifications*, **Make an address for my phone**. It makes a long random topic on ntfy's public server and says how to
+connect the phone; nothing has to be configured or restarted. The same page takes the address of a ntfy server of your own. What is set there wins
+over the settings below, and **Remove this address** goes back to them. The rest of this section is for setting the channel in the configuration.
+
 1. **The topic address.** Set `finances.outbound.ntfy.url` (environment variable `FINANCES_OUTBOUND_NTFY_URL`) to the topic you
    subscribe to in the ntfy app, for example `https://example.com/finances-<long random topic>`. It must be an `http` or `https` address of a
    host, with no user name, query or fragment; anything else stops the application at start with a message that names the property and not
@@ -417,7 +422,8 @@ nothing is sent and the section says so.
    server is a sign that there is a message, not its text.
 2. **The token** (only when the server wants one). Put it in `secrets/ntfy-token` in the data folder, one line, readable by the service
    user only, exactly as for the after-tax token (`install -m 600 /dev/null ...`). It is sent as `Authorization: Bearer <token>`, read again on
-   every message, never shown, never logged and never in a backup.
+   every message, never shown, never logged and never in a backup. It is only sent to the server of this configuration. Without one it goes to the
+   server of the address set in Settings, but never to the public server on which the button there makes an address.
 3. **The click address** (optional). Set `finances.outbound.ntfy.click-base-url` (environment variable
    `FINANCES_OUTBOUND_NTFY_CLICK_BASE_URL`) to the address the dashboard is reached at on your private network, for example
    `https://example.com`; a trailing `/` is removed. A message then links to the page it is about, and tapping it opens that page. Without it a

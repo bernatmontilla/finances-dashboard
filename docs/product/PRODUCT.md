@@ -173,7 +173,7 @@ parts, page patterns) is in [DESIGN.md](DESIGN.md), with pictures in `design/`.
 
 ### Notifications
 - Pushed through **ntfy**: one HTTP POST to a topic URL the owner configures (a self-hosted ntfy on
-  the private network, or a public server). A test button in Settings.
+  the private network, or a public server). Settings makes one with a random name, says how to connect a phone, and has a test button.
 - A message says what happened and links to the page. By default it names only the kind of event
   and the owner's own labels for a category, budget or savings goal; it carries **no amount,
   counterparty, fixed-cost or account name** ("A fixed cost changed price", "Budget

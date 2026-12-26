@@ -1759,6 +1759,12 @@ table.year-categories .amount, .reservation-standing .amount { white-space: norm
   .advances-table td.col-person, .advances-table td.col-open, .advances-table td.col-what, .advances-table td.col-since, .table.year-categories td.col-name, .table.year-categories td.col-amount { grid-column: 1; grid-row: auto; text-align: left; }
 }
 
+/* Setting up a phone: the name to type over stands on its own, large enough to read letter by letter, and one tap selects it whole. */
+.steps { padding-left: var(--space-5); }
+.steps > li { margin: var(--space-3) 0; }
+.phone-name { display: block; width: fit-content; max-width: 100%; margin: var(--space-2) 0; padding: var(--space-2) var(--space-3); border: 1px solid var(--line); border-radius: var(--radius-control);
+  font-size: var(--text-base); overflow-wrap: anywhere; user-select: all; }
+.steps .button { display: flex; width: fit-content; margin: var(--space-2) 0; }
 /* A long amount (HUF 1,234,567.89) as the big figure of a card, at every width: smaller by its length, so it stays inside the card on a phone (RegionalText.fit). */
 .headline-number.amount.long, .spent-number.amount.long { font-size: min(var(--headline-size-phone), 13cqi); }
 .headline-number.amount.longest, .spent-number.amount.longest { font-size: min(var(--headline-size-phone), 9cqi); }

@@ -5,20 +5,94 @@
 </head>
 <body>
   <nav th:replace="~{fragments :: nav('settings')}"></nav>
-  <main id="content" class="sections">
+  <main id="content" class="sections" th:with="inPhone=${notification.phoneNotice() or (phone.own and notification.testNotice())}">
     <h1 th:text="#{notifications.title}"></h1>
     <div th:replace="~{fragments :: settingsTabs('notifications')}"></div>
     <p class="purpose" th:text="#{notifications.purpose}"></p>
     <details th:replace="~{fragments :: help('notifications.title', 'notifications.intro')}"></details>
     <p th:replace="~{fragments :: error}"></p>
 
+    <section id="phone">
+      <h2 th:text="#{phone.title}"></h2>
+      <p class="purpose" th:text="#{phone.purpose}"></p>
+      <p th:if="${inPhone}" class="notice" role="status"><span th:text="#{${notification.noticeKey}}"></span>
+        <span th:if="${amountsOff}" th:text="#{phone.amountsOff}"></span> <span th:if="${noLink}" th:text="#{phone.noLink}"></span></p>
+      <th:block th:if="${phone.own}">
+        <p th:text="${phone.channel.clickBase() != null} ? #{phone.set.links} : #{phone.set}"></p>
+        <details class="details" th:open="${phone.open}">
+          <summary th:text="#{phone.connect}"></summary>
+          <ol class="steps">
+            <li th:text="#{phone.step.install}"></li>
+            <li><span th:text="#{phone.step.connect}"></span>
+              <ul>
+            <li><span th:text="#{phone.step.android}"></span> <a class="button outlined" th:with="name=#{app.name}" th:href="${phone.channel.appLink(name)}" th:text="#{phone.step.open}"></a></li>
+            <li><span th:text="#{phone.step.iphone}"></span> <code class="phone-name" th:text="${phone.channel.topic()}"></code>
+              <th:block th:if="${phone.otherServer() != null}"><span th:text="#{phone.step.server}"></span> <code class="phone-name" th:text="${phone.otherServer()}"></code></th:block></li>
+              </ul></li>
+            <li th:text="#{phone.step.test}"></li>
+          </ol>
+        </details>
+        <form method="post" th:action="@{/settings/notifications/test}">
+          <p class="actions">
+            <button type="submit" class="outlined" th:text="#{notifications.test}"></button>
+          </p>
+        </form>
+      </th:block>
+      <p th:if="${notification.configured and !phone.own}" th:text="#{phone.installed}"></p>
+      <details class="details" th:open="${!notification.configured or errorField == 'address'}">
+        <summary th:text="${phone.own} ? #{phone.other} : (${notification.configured} ? #{phone.make.instead} : #{phone.make.title})"></summary>
+        <p th:if="${notification.configured}" class="muted" th:text="#{phone.other.effect}"></p>
+        <form method="post" th:if="${phone.publicHost != null}" th:action="@{/settings/notifications/phone}">
+          <div class="field">
+            <label class="check">
+              <input type="checkbox" name="link" aria-describedby="phone-link-hint" th:checked="${phone.link}">
+              <span th:text="#{phone.link}"></span>
+            </label>
+            <p class="field-hint" id="phone-link-hint" th:text="#{phone.link.hint}"></p>
+          </div>
+          <p class="muted" th:text="#{phone.make.hint(${phone.publicHost})}"></p>
+          <p class="actions">
+            <button type="submit" class="filled" th:text="#{phone.make}"></button>
+          </p>
+        </form>
+        <details class="details" th:open="${errorField == 'address'}">
+          <summary th:text="#{phone.server.title}"></summary>
+          <form method="post" th:action="@{/settings/notifications/address}">
+            <div class="field">
+              <label for="address" th:text="#{phone.address}"></label>
+              <input id="address" name="address" type="url" autocomplete="off" autocapitalize="none" spellcheck="false" required th:value="${typedAddress}"
+                     th:attr="aria-invalid=${errorField == 'address'} ? 'true', aria-describedby=${errorField == 'address'} ? 'address-hint address-error' : 'address-hint'">
+              <p class="field-hint" id="address-hint" th:text="#{phone.address.hint}"></p>
+              <p th:replace="~{fragments :: fieldError('address')}"></p>
+            </div>
+            <div class="field">
+              <label class="check">
+                <input type="checkbox" name="link" aria-describedby="phone-link-own-hint" th:checked="${typedLink != null ? typedLink : phone.link}">
+                <span th:text="#{phone.link}"></span>
+              </label>
+              <p class="field-hint" id="phone-link-own-hint" th:text="#{phone.link.hint}"></p>
+            </div>
+            <p class="actions">
+              <button type="submit" class="filled" th:text="#{phone.save}"></button>
+            </p>
+          </form>
+        </details>
+        <form method="post" th:if="${phone.own}" th:action="@{/settings/notifications/address/remove}">
+          <p class="muted" th:text="${phone.installed} ? #{phone.remove.effect.installed} : #{phone.remove.effect}"></p>
+          <p class="actions">
+            <button type="submit" class="outlined" th:text="#{phone.remove}"></button>
+          </p>
+        </form>
+      </details>
+    </section>
+
     <section id="notifications">
-      <p th:if="${notification.hasNotice()}" class="notice" role="status" th:text="#{${notification.noticeKey}}"></p>
+      <p th:if="${notification.hasNotice() and !inPhone}" class="notice" role="status" th:text="#{${notification.noticeKey}}"></p>
       <p th:unless="${notification.configured}" class="muted" th:text="#{notifications.notConfigured}"></p>
       <th:block th:if="${notification.configured}">
-        <p th:text="${notification.https} ? #{notifications.configured.https} : #{notifications.configured.http}"></p>
+        <p th:unless="${phone.own}" th:text="${notification.https} ? #{notifications.configured.https} : #{notifications.configured.http}"></p>
         <th:block th:unless="${notification.https}"><details th:replace="~{fragments :: help('http.plain.name', 'http.plain.what')}"></details></th:block>
-        <p th:text="${notification.tokenPresent} ? #{notifications.token.present} : #{notifications.token.absent}"></p>
+        <p th:unless="${phone.own and !notification.tokenPresent}" th:text="${notification.tokenPresent} ? #{notifications.token.present} : #{notifications.token.absent}"></p>
         <p th:if="${notification.tokenOverPlainHttp}" class="notice" th:text="#{notifications.token.plainHttp}"></p>
 
         <h2 th:text="#{notifications.state}"></h2>
@@ -35,7 +109,7 @@
         </p>
 
         <p th:if="${notification.hostWarning}" class="notice warning" role="status" th:text="#{notifications.hostWarning}"></p>
-        <form method="post" th:action="@{/settings/notifications/test}">
+        <form method="post" th:unless="${phone.own}" th:action="@{/settings/notifications/test}">
           <p class="actions">
             <button type="submit" class="outlined" th:text="#{notifications.test}"></button>
           </p>

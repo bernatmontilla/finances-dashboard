@@ -43,6 +43,7 @@ a private network is the installer's job.
 | `finances.outbound.business-fixed-costs.url` (or `FINANCES_OUTBOUND_BUSINESS_FIXED_COSTS_URL`) | The address of the business-fixed-costs source: an `http` or `https` address of a host, without credentials, query or fragment (the dashboard sends no query). Empty (the default) means no source. The token is a file in the data folder, see `docs/install.md`. |
 | `finances.outbound.ntfy.url` (or `FINANCES_OUTBOUND_NTFY_URL`) | The topic address of the notification channel (ntfy): an `http` or `https` address of a host, without credentials, query or fragment. Empty (the default) means no channel and nothing is sent. The token is a file in the data folder, see `docs/install.md`. |
 | `finances.outbound.ntfy.click-base-url` (or `FINANCES_OUTBOUND_NTFY_CLICK_BASE_URL`) | The address the dashboard is reached at on your private network, with the same checks and without a trailing `/`: a notification links to its page there. Empty (the default) means no link. The ntfy server sees this address, see `docs/install.md`. |
+| `finances.outbound.ntfy.public-server` (or `FINANCES_OUTBOUND_NTFY_PUBLIC_SERVER`) | The server on which *Settings, Notifications* makes an address for a phone; ntfy's public server by default. Empty hides that button |
 
 The limits for bank, current, savings, investment and debt accounts and the time of the daily update can also be set in the app, under *Settings, Bank and
 sources*. What is set there wins; an empty field goes back to the value above.

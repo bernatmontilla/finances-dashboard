@@ -238,6 +238,7 @@ public final class DemoApplication {
                 "--finances.sync.redirect-url=http://127.0.0.1:" + port + "/settings/bank/callback",
                 "--finances.outbound.after-tax.url=" + afterTaxUrl,
                 "--finances.outbound.ntfy.url=" + ntfyUrl,
+                "--finances.outbound.ntfy.public-server=" + ntfyUrl.replaceFirst("/[^/]*$", ""), // the button for a phone stays on this machine too
                 "--finances.outbound.business-fixed-costs.url=" + businessFixedCostsUrl,
                 "--finances.outbound.private-expenses.url=" + privateExpensesUrl);
     }

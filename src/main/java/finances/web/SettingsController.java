@@ -10,6 +10,7 @@ import finances.categories.CategoryService;
 import finances.money.AmountFormatException;
 import finances.money.Money;
 import finances.outbound.BankApiException;
+import finances.settings.BusinessInNetWorth;
 import finances.settings.OptionalPages;
 import finances.settings.Theme;
 import finances.settings.ThemeService;
@@ -67,11 +68,12 @@ class SettingsController {
     private final ThemeService themes;
     private final OptionalPages pages;
     private final ForecastService forecast;
+    private final BusinessInNetWorth businessInNetWorth;
     private final WeeklyDigestScheduler digestScheduler;
 
     SettingsController(BackupService backups, DataExport export, BankStatus bank, AfterTaxService afterTax, PrivateExpensesService privateExpenses,
             BusinessFixedCostsService businessFixedCosts, NotificationService notifications, WeeklyDigestScheduler digestScheduler, Clock clock, CategoryService categories, FixedCostCatchUp fixedCosts,
-            ThemeService themes, OptionalPages pages, ForecastService forecast) {
+            ThemeService themes, OptionalPages pages, ForecastService forecast, BusinessInNetWorth businessInNetWorth) {
         this.backups = backups;
         this.export = export;
         this.bank = bank;
@@ -86,6 +88,7 @@ class SettingsController {
         this.themes = themes;
         this.pages = pages;
         this.forecast = forecast;
+        this.businessInNetWorth = businessInNetWorth;
     }
 
     /** Settings opens a short menu of its pages. Old query parameters are ignored, every internal redirect names the page. */
@@ -94,11 +97,13 @@ class SettingsController {
         return "settings";
     }
 
-    /** Bank and sources: the bank links, the three sources and the forecast warning. */
+    /** Bank and sources: the bank links, the three sources, how the business counts in net worth and the forecast warning. */
     @GetMapping("/settings/sources")
     String sources(@RequestParam(required = false) String bank, @RequestParam(required = false) String bankFailed,
             @RequestParam(required = false) String afterTax, @RequestParam(required = false) String privateExpenses,
-            @RequestParam(required = false) String businessFixedCosts, @RequestParam(name = "forecast", required = false) String forecastResult, Model model) {
+            @RequestParam(required = false) String businessFixedCosts, @RequestParam(name = "forecast", required = false) String forecastResult,
+            @RequestParam(required = false) String netWorth, Model model) {
+        model.addAttribute("netWorthSaved", "saved".equals(netWorth));
         model.addAttribute("forecastSaved", "saved".equals(forecastResult));
         String notice = null;
         if (bank != null) {
@@ -167,6 +172,8 @@ class SettingsController {
         model.addAttribute("privateExpenses", PrivateExpensesViews.section(privateExpenses, clock, privateExpensesNotice));
         model.addAttribute("businessFixedCosts", BusinessFixedCostsViews.section(businessFixedCosts, clock, businessFixedCostsNotice));
         model.addAttribute("forecastWarning", ForecastViews.warning(forecast));
+        model.addAttribute("netWorthChoice", businessInNetWorth.choice().value());
+        model.addAttribute("netWorthCodes", java.util.Arrays.stream(BusinessInNetWorth.Choice.values()).map(BusinessInNetWorth.Choice::value).toList());
         model.addAttribute("notice", notice);
         model.addAttribute("error", error);
         return "settings-sources";
@@ -209,6 +216,18 @@ class SettingsController {
         }
         pages.choose(chosen.get());
         return "redirect:/settings/appearance?pages=saved";
+    }
+
+    /** Stores how the business counts in net worth. A missing or unknown value stores nothing and answers 400 with the page. */
+    @PostMapping("/settings/net-worth")
+    String saveBusinessInNetWorth(@RequestParam(required = false) String business, Model model, HttpServletResponse response) {
+        java.util.Optional<BusinessInNetWorth.Choice> chosen = BusinessInNetWorth.Choice.of(business);
+        if (chosen.isEmpty()) {
+            response.setStatus(HttpStatus.BAD_REQUEST.value());
+            return sourcesPage(model, null, "settings.networth.invalid");
+        }
+        businessInNetWorth.choose(chosen.get());
+        return "redirect:/settings/sources?netWorth=saved#net-worth";
     }
 
     // ----- theme (issue #305)

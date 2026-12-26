@@ -113,6 +113,8 @@ class OverviewPagesTest {
     @BeforeEach
     void emptyDatabase() {
         jdbc.sql("update appearance set menu_pages = 'all'").update(); // every page has its link and its line on Today (issue #846)
+        // Net worth counts the balances of the business accounts here; the other choices are in BusinessInNetWorthPagesTest.
+        jdbc.sql("update appearance set net_worth_business = 'accounts'").update();
         jdbc.sql("update review_inbox_start set start_date = '2000-01-01' where id = 1").update(); // fixed past booking dates (issue #309)
         for (String table : new String[] {"after_tax_reserved", "after_tax_value", "after_tax_fetch", "transfer_choice", "fixed_cost_proposal", "fixed_cost_rejection", "savings_goal", "fixed_cost_paid",
                 "fixed_cost_unpaid", "fixed_cost_skipped", "fixed_cost_match", "fixed_cost_price_kept", "fixed_cost", "reservation", "budget",

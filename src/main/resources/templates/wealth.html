@@ -24,6 +24,8 @@
         <p th:unless="${page.total.shown()}" class="headline-hidden">
           <span th:text="#{${page.total.hiddenKey}}"></span>
           <strong th:if="${page.hasUnknown()}" th:text="${page.unknownNames()}"></strong>
+          <span th:if="${page.businessUnknownToo()}" th:text="#{wealth.hidden.businessToo}"></span>
+          <a th:if="${page.hasBusiness() and page.business.unknown}" th:href="@{/build-up/business}" th:text="#{wealth.business.link}"></a>
         </p>
         <div class="muted wealth-age">
           <div th:if="${page.hasOldest()}" class="age-line">
@@ -40,17 +42,27 @@
                   <span th:if="${!row.stale.hasDetail()}" th:text="#{${row.stale.key}(${row.stale.arg})}"></span>
                   <span th:if="${row.stale.hasDetail()}" th:text="#{${row.stale.key}(#{${row.stale.detailKey}})}"></span>
                 </li>
+                <li th:if="${page.hasBusiness() and page.business.stale != null}" th:with="cause=${page.business.stale}">
+                  <strong th:text="#{headline.business}"></strong>
+                  <span th:if="${!cause.hasDetail()}" th:text="#{${cause.key}(${cause.arg})}"></span>
+                  <span th:if="${cause.hasDetail()}" th:text="#{${cause.key}(#{${cause.detailKey}})}"></span>
+                </li>
               </ul>
             </div>
           </details>
         </div>
         <p th:if="${page.total.shown()}" class="muted wealth-what" th:text="#{wealth.netWorth.what}"></p>
+        <p th:if="${page.hasBusiness()}" class="muted" id="wealth-business-how">
+          <span th:text="#{${page.business.howKey}}"></span>
+          <a th:href="@{/settings/sources#net-worth}" th:text="#{wealth.business.change}"></a>
+        </p>
       </section>
 
       <section id="wealth-history" class="card">
         <h2 th:text="#{wealth.history}"></h2>
         <th:block th:if="${page.hasChart()}"><th:block th:replace="~{fragments :: namedLineChart(${page.chart}, 'wealth.history')}"></th:block></th:block>
         <p th:if="${page.hasChartEnd()}" class="muted wealth-chart-end" th:text="#{wealth.history.endsBefore(${page.chartEnd})}"></p>
+        <p th:if="${page.hasAvailableSince()}" class="muted" id="wealth-history-business" th:text="#{wealth.history.business(${page.availableSince})}"></p>
         <p th:unless="${page.hasChart()}" class="muted" th:text="#{wealth.history.notEnough}"></p>
         <details th:if="${page.hasChart()}" class="details wealth-history-details">
           <summary th:text="#{details.label}"></summary>
@@ -281,6 +293,16 @@
 
         <section class="card" id="wealth-accounts">
           <h2 th:text="#{wealth.accounts}"></h2>
+          <th:block th:if="${page.hasBusiness() and page.business.hasAvailable()}">
+            <h3 th:text="#{wealth.business.title}"></h3>
+            <ul class="list rows" id="wealth-available">
+              <li>
+                <a class="row-name" th:href="@{/build-up/business}" th:text="#{headline.business}"></a>
+                <span class="row-amount"><span th:replace="~{fragments :: balance(${page.business.available}, false)}"></span></span>
+                <span class="row-detail"><th:block th:replace="~{fragments :: stale(${page.business.stale})}"></th:block></span>
+              </li>
+            </ul>
+          </th:block>
           <th:block th:each="group : ${page.groups}">
             <h3 th:text="#{${group.labelKey}}"></h3>
             <ul class="list rows">
@@ -289,7 +311,8 @@
                 <span class="row-amount"><span th:replace="~{fragments :: balance(${row.balance}, ${row.debt})}"></span></span>
                 <span class="row-detail">
                   <th:block th:replace="~{fragments :: stale(${row.stale})}"></th:block>
-                  <span th:if="${row.businessCurrent}" class="muted wealth-business">
+                  <span th:unless="${row.counted()}" class="muted wealth-not-counted" th:text="#{${row.notCountedKey}}"></span>
+                  <span th:if="${row.businessCurrent and row.counted()}" class="muted wealth-business">
                     <span th:text="#{wealth.business}"></span>
                     <a th:href="@{/build-up/business}" th:text="#{wealth.business.link}"></a>
                   </span>

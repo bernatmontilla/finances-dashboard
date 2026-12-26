@@ -227,12 +227,15 @@ class AutomaticBackupTest {
     void aRestoreOfAnotherDayDeletesNoCopiesAndIsNotLate() throws IOException {
         plan(BackupEvery.DAY, 30, disk);
         automatic.make();
-        java.util.OptionalInt kept = automatic.kept();
         settings.setBackup(new BackupPlan(BackupEvery.DAY, 4, disk.toString())); // what the older backup holds
         live.jdbc.sql("update automatic_backup_state set since = '2026-01-01T00:00:00Z', last_ok_at = '2026-01-01T00:00:00Z'").update();
         assertThat(automatic.needsAttention()).isTrue();
+        BackupService service = new BackupService(data, new DatabaseGate(), "1.2.3", clock);
+        Path older = service.backupTo(temp.resolve("older.zip"));
+        plan(BackupEvery.DAY, 30, disk);
+        automatic.make();
 
-        automatic.restored(kept);
+        service.restore(service.stage(older).token(), BackupService.RESTORE_WORD);
         assertThat(settings.backup()).isEqualTo(new BackupPlan(BackupEvery.DAY, 30, disk.toString()));
         assertThat(automatic.needsAttention()).isFalse();
         assertThat(automatic.state().lastOkAt()).as("the copy that is there").isEqualTo(clock.now);

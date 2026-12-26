@@ -81,6 +81,30 @@ class BackupCommandTest {
         assertThat(BackupFixtures.open(data).content()).isEqualTo(later);
     }
 
+    /** The next automatic run would delete the copies beyond the smaller number, just when the owner may need one of them. */
+    @Test
+    void aRestoreAndItsUndoKeepTheLargerNumberOfAutomaticCopiesAndNoOldAlarm() throws Exception {
+        Path data = Files.createDirectories(temp.resolve("data"));
+        BackupFixtures live = BackupFixtures.open(data).fill();
+        Map<String, String> env = Map.of("FINANCES_DATA_DIR", data.toString());
+        Path file = temp.resolve("backup.zip");
+        live.jdbc.sql("update automation_settings set backup_keep = 4").update();
+        live.jdbc.sql("update automatic_backup_state set since = '2026-01-01T00:00:00Z', failing_since = '2026-01-02T00:00:00Z', failed_at = '2026-01-02T00:00:00Z', failed_reason = 'FAILED'").update();
+        run(env, "backup", file.toString());
+        live.jdbc.sql("update automation_settings set backup_keep = 10").update();
+        live.jdbc.sql("update automatic_backup_state set last_ok_at = '2026-11-01T00:00:00Z', failing_since = null, failed_at = null, failed_reason = null").update();
+
+        assertThat(run(env, "restore", file.toString(), "--yes")).isZero();
+        live = BackupFixtures.open(data);
+        assertThat(live.jdbc.sql("select backup_keep from automation_settings").query(Integer.class).single()).isEqualTo(10);
+        assertThat(live.jdbc.sql("select last_ok_at || ' ' || (failed_at is null) || ' ' || (since > '2026-01-01T00:00:00Z') from automatic_backup_state").query(String.class).single())
+                .isEqualTo("2026-11-01T00:00:00Z 1 1");
+
+        live.jdbc.sql("update automation_settings set backup_keep = 20").update();
+        assertThat(run(env, "undo-restore", "--yes")).isZero();
+        assertThat(BackupFixtures.open(data).jdbc.sql("select backup_keep from automation_settings").query(Integer.class).single()).isEqualTo(20);
+    }
+
     @Test
     void aRestoreIsRefusedWhileTheApplicationRunsAndWithABadFile() throws Exception {
         Path data = Files.createDirectories(temp.resolve("data"));

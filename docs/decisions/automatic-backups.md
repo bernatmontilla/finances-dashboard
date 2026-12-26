@@ -19,7 +19,8 @@ Until now a scheduled copy needed a cron job. The app now writes one every week 
 - **Failure is loud**: the settings page says why, *Today* has an item in *What needs you*, and a notification goes out once until a copy is made again.
   The same item appears when nothing was made for three times the interval, which is what a machine that is off at that hour looks like. No
   path is logged, and a notification names none.
-- **After a restore** the larger number of copies to keep stays, because an older plan would delete some just when they may be needed.
+- **After a restore or its undo** the larger number of copies to keep stays, because an older plan would delete some just when they may be needed, and an
+  old failure is forgotten. `BackupService` does it, so it holds on the command line too.
 - **A network folder that hangs** holds up the daily run behind it: the next run waits until the folder answers. Out-of-date marks and a missing copy on
   *Today* show it. A thread of its own was not worth it for one owner.
 - **Restore from the list** goes through the same check and the same word as an upload. Only a name from the list is accepted.

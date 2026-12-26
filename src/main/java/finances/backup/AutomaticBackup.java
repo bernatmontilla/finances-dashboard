@@ -23,7 +23,6 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
-import java.util.OptionalInt;
 import java.util.function.Consumer;
 import java.util.regex.Pattern;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -237,24 +236,6 @@ public class AutomaticBackup implements AfterDailyRun {
         }
         startAgain(another ? null : state().lastOkAt());
         return after.on();
-    }
-
-    /** How many copies are kept now, to hand to {@link #restored}; empty when the database cannot say, because a restore must go on then. */
-    public OptionalInt kept() {
-        try {
-            return OptionalInt.of(settings.backup().keep());
-        } catch (RuntimeException e) {
-            return OptionalInt.empty();
-        }
-    }
-
-    /** After a restore brought the plan and the state of another day: fewer copies to keep would delete some just when they may be needed, so the larger number stays. */
-    public void restored(OptionalInt keptBefore) {
-        BackupPlan plan = settings.backup();
-        if (keptBefore.orElse(0) > plan.keep()) {
-            settings.setBackup(new BackupPlan(plan.every(), keptBefore.getAsInt(), plan.folder()));
-        }
-        startAgain(lastGood().orElse(null));
     }
 
     private void startAgain(Instant lastOk) {

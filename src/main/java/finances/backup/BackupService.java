@@ -450,6 +450,7 @@ public final class BackupService {
                             + " in the data folder. Nothing was changed; see docs/install.md before restoring again.");
                 }
                 boolean hadDatabase = Files.isRegularFile(database);
+                AutomaticPlan before = hadDatabase ? automaticPlan(database) : null;
                 if (hadDatabase) {
                     flush(database);
                     disk.move(database, replaced);
@@ -460,6 +461,7 @@ public final class BackupService {
                     disk.move(source, database);
                     movedIn = true;
                     migrate(database);
+                    keepAutomaticCopies(database, before);
                 } catch (Exception failure) {
                     oldDatabasePutBack[0] = rollBack(failure, source, database, replaced, movedIn, hadDatabase);
                     throw failure;
@@ -587,6 +589,42 @@ public final class BackupService {
         SQLiteDataSource dataSource = new SQLiteDataSource(config);
         dataSource.setUrl("jdbc:sqlite:" + database);
         Flyway.configure().dataSource(dataSource).locations("classpath:db/migration").load().migrate();
+    }
+
+    /** What must not go back to another day with the data: how many automatic copies are kept, and when the last one was made (null: not known). */
+    private record AutomaticPlan(int keep, String lastOkAt) {
+    }
+
+    /** Null when the database cannot say, because it is damaged or from before the automatic backups: a restore must go on then. */
+    private static AutomaticPlan automaticPlan(Path database) {
+        try (Connection connection = open(database); Statement statement = connection.createStatement(); ResultSet row = statement.executeQuery(
+                "select s.backup_keep, a.last_ok_at from automation_settings s, automatic_backup_state a where s.id = 1 and a.id = 1")) {
+            return row.next() ? new AutomaticPlan(row.getInt(1), row.getString(2)) : null;
+        } catch (SQLException e) {
+            return null;
+        }
+    }
+
+    /**
+     * The database that is in use now brings the plan and the state of its own day. Fewer copies to keep would delete some just when they may be needed, so the
+     * larger number stays; an old failure or an old date would only be a false alarm, so the state starts again. Here, and not in the page, so that the
+     * command line does it too.
+     */
+    private void keepAutomaticCopies(Path database, AutomaticPlan before) throws SQLException {
+        try (Connection connection = open(database)) {
+            if (before != null) {
+                try (PreparedStatement keep = connection.prepareStatement("update automation_settings set backup_keep = max(backup_keep, ?) where id = 1")) {
+                    keep.setInt(1, before.keep());
+                    keep.executeUpdate();
+                }
+            }
+            try (PreparedStatement state = connection.prepareStatement("update automatic_backup_state set since = ?, last_ok_at = ?, failing_since = null, "
+                    + "failed_at = null, failed_reason = null where id = 1")) {
+                state.setString(1, clock.instant().toString());
+                state.setString(2, before == null ? null : before.lastOkAt());
+                state.executeUpdate();
+            }
+        }
     }
 
     // ----- helpers

@@ -305,10 +305,13 @@ public class SyncScheduler {
                 LOG.warn("The daily data-problem check failed ({}).", e.getClass().getSimpleName());
             }
         } finally {
-            runLast();
-            synchronized (this) {
-                if (executor != null && !executor.isShutdown()) {
-                    scheduleNext();
+            try {
+                runLast();
+            } finally {
+                synchronized (this) {
+                    if (executor != null && !executor.isShutdown()) {
+                        scheduleNext(); // whatever went wrong above, also when there was no memory left
+                    }
                 }
             }
         }

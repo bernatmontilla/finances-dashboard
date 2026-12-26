@@ -775,10 +775,8 @@ class SettingsController {
     @PostMapping("/settings/backup/restore/{token}")
     String restore(@PathVariable String token, @RequestParam(defaultValue = "") String confirm, Model model, HttpServletResponse response) {
         try {
-            java.util.OptionalInt kept = automaticBackup.kept();
             backups.restore(token, confirm);
             regional.refresh(); // first: the restored database may be in another currency
-            automaticBackup.restored(kept);
             afterTax.claimUnmarked(); // values of a backup from before the source was recorded count as this source's (issue #45)
             privateExpenses.claimUnmarked(); // so does the applied answer of a backup from before V66 (issue #681)
             businessFixedCosts.claimUnmarked(); // so does the list of a backup from before V62 (issue #626)
@@ -820,10 +818,8 @@ class SettingsController {
     @PostMapping("/settings/backup/undo")
     String undo(@RequestParam(defaultValue = "") String confirm, Model model, HttpServletResponse response) {
         try {
-            java.util.OptionalInt kept = automaticBackup.kept();
             backups.undoRestore(confirm);
             regional.refresh();
-            automaticBackup.restored(kept);
             afterTax.claimUnmarked();
             privateExpenses.claimUnmarked();
             businessFixedCosts.claimUnmarked();

@@ -501,11 +501,17 @@ class OverviewPagesTest {
         assertThat(budgets.substring(fold)).contains("Show 1 other budget</summary>").contains(names.get(0).name()).contains("Read from transactions");
     }
 
+    /** {@code days} from now, or the last day of the month when that is sooner: what is due next month is not still to come. */
+    private LocalDate thisMonth(int days) {
+        LocalDate monthEnd = today().withDayOfMonth(today().lengthOfMonth());
+        return today().plusDays(days).isAfter(monthEnd) ? monthEnd : today().plusDays(days);
+    }
+
     @Test
     void moreThanFiveFixedCostsStillToComeGiveFiveRowsAndTheLinkToAllOfThem() throws Exception {
         account("Example Bank current", Scope.PRIVATE, Kind.CURRENT, 900_000, today());
         for (int i = 1; i <= 7; i++) {
-            fixedCosts.create("Example Cost " + i, Scope.PRIVATE, Money.eur(1_000 * i), Rhythm.MONTHLY, today().plusDays(i), null, null, null);
+            fixedCosts.create("Example Cost " + i, Scope.PRIVATE, Money.eur(1_000 * i), Rhythm.MONTHLY, thisMonth(i), null, null, null);
         }
 
         String still = card(overview(), "still-to-come");

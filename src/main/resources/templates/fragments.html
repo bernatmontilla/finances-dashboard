@@ -551,6 +551,7 @@
     <th:block th:if="${setup.start}">
       <h2 id="setup-title" th:text="#{setup.title}"></h2>
       <p class="muted" th:text="#{setup.intro}"></p>
+      <p><span th:text="#{setup.currency(${@regional.name()})}"></span> <a th:href="@{/settings/appearance#currency}" th:text="#{setup.currency.change}"></a></p>
       <div th:replace="~{fragments :: setupSteps(${setup})}"></div>
     </th:block>
     <!-- Once there is an account the list is one line that opens: it is work for once, not for every day. -->

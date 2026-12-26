@@ -21,7 +21,7 @@ given another meaning. Anything else needs a version 2 next to this one.
   guarded; `id`, `booking_date`, `value_date`, `amount` and `amount_cents` are written as they are,
   so `-12.34` stays a number.
 - Amounts are euros as a decimal with a point and two decimals (`-1234.56`, no grouping, no
-  symbol), next to the exact whole cents. The currency is always `EUR`. Dates are ISO
+  symbol), next to the exact whole cents. The currency is the one of the installation, the same on every row: `EUR` unless the owner chose another one. Dates are ISO
   `yyyy-MM-dd`.
 - An empty result is the header line only.
 
@@ -37,7 +37,7 @@ given another meaning. Anything else needs a version 2 next to this one.
 | `status` | `booked` or `pending` |
 | `amount` | decimal euros, negative for money out, e.g. `-12.34` |
 | `amount_cents` | the same in whole cents, e.g. `-1234` |
-| `currency` | `EUR` |
+| `currency` | the currency of the installation (ISO 4217), `EUR` by default |
 | `counterparty` | the clean counterparty (the delivered one for a row not yet cleaned); may be empty |
 | `counterparty_iban` | the clean counterparty IBAN, else the delivered one; may be empty |
 | `description` | the clean description (the delivered one for a row not yet cleaned) |

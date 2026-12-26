@@ -475,7 +475,7 @@ class AccountsController {
     @GetMapping("/accounts/{id}/flows/{flowId}/edit")
     String editFlowForm(@PathVariable long id, @PathVariable long flowId, Model model) {
         InvestmentFlow flow = flow(id, flowId);
-        return flowForm(model, found(id), flow, plainAmount(Money.eur(Math.abs(flow.amount().cents()))), flow.direction().code(),
+        return flowForm(model, found(id), flow, plainAmount(Money.ofCents(Math.abs(flow.amount().cents()))), flow.direction().code(),
                 flow.date().toString());
     }
 
@@ -502,7 +502,7 @@ class AccountsController {
             investments.removeFlow(id, flowId);
             return "redirect:/accounts/" + id + "/balances#account-flows";
         } catch (InvestmentException e) {
-            return refused(response, model, e, flowForm(model, account, flow, plainAmount(Money.eur(Math.abs(flow.amount().cents()))),
+            return refused(response, model, e, flowForm(model, account, flow, plainAmount(Money.ofCents(Math.abs(flow.amount().cents()))),
                     flow.direction().code(), flow.date().toString()));
         }
     }

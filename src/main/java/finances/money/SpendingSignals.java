@@ -31,7 +31,7 @@ public final class SpendingSignals {
     /** Below this many weeks of history there is no usual week. */
     public static final int LEAST_WEEKS = 4;
 
-    /** What a category must be above its usual week to be named: less than ten euro is not worth a word. */
+    /** What a category must be above its usual week to be named: less than ten (of whatever the currency is) is not worth a word. */
     public static final long NAMED_FROM_CENTS = 1_000;
 
     /** A category runs high only from this much above its usual. */

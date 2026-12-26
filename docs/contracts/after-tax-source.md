@@ -40,8 +40,8 @@ a 10 second timeout. It sends no body and no query parameters.
 |---|---|---|
 | `contract_version` | yes | The integer `1`. |
 | `as_of` | yes | When the tool calculated the amounts: ISO 8601 with offset or `Z`. Not the time of the request, unless the tool calculates on request. |
-| `currency` | yes | `"EUR"`. Anything else is refused. |
-| `available_cents` | yes | Integer euro cents available after estimated taxes. May be negative. |
+| `currency` | yes | The currency of the dashboard as an ISO 4217 code: `"EUR"`, unless its owner chose another one. Anything else is refused. |
+| `available_cents` | yes | Integer cents available after estimated taxes. May be negative. |
 | `gross_balance_cents` | no | Integer cents: the balance the tool started from, before reserving. Shown in the build-up only. |
 | `reserved` | no | What was held back, as labels with integer cents of zero or more. Shown in the build-up only. When `gross_balance_cents` is also present, gross minus the sum of `reserved` should equal `available_cents`; if it does not, the dashboard shows `available_cents` and a warning. |
 

@@ -12,6 +12,7 @@ import finances.accounts.TransferService;
 import finances.categories.CategoryService;
 import finances.money.Freshness;
 import finances.money.Money;
+import finances.money.Regional;
 import finances.outbound.PrivateExpensesClient;
 import finances.outbound.PrivateExpensesException;
 import jakarta.annotation.PreDestroy;
@@ -323,7 +324,7 @@ public class PrivateExpensesService {
 
     /** What the dashboard stores of an expense: spending is negative, so the amount is the negation, and the id is the reference. */
     private static DeliveredTransaction delivered(PrivateExpense expense) {
-        return new DeliveredTransaction(expense.bookingDate(), null, Math.negateExact(expense.amountCents()), Money.EUR, expense.counterparty(),
+        return new DeliveredTransaction(expense.bookingDate(), null, Math.negateExact(expense.amountCents()), Regional.currency(), expense.counterparty(),
                 expense.counterpartyIban(), expense.description(), TransactionStatus.BOOKED, expense.id(), expense.raw());
     }
 

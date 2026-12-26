@@ -3,6 +3,7 @@ package finances.sync;
 import finances.accounts.AsOfBasis;
 import finances.accounts.DeliveredTransaction;
 import finances.accounts.TransactionStatus;
+import finances.money.Regional;
 import finances.outbound.BankApiException;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -86,15 +87,15 @@ final class BankMapping {
 
     // ----- balances
 
-    /** The balance the app stores: the first of the preferred types in euro, with the age the bank states. */
+    /** The balance the app stores: the first of the preferred types in the installation's currency, with the age the bank states. */
     static ChosenBalance balance(JsonNode balances, Instant fetchedAt, ZoneId zone) {
         ChosenBalance best = null;
         int bestRank = Integer.MAX_VALUE;
         for (JsonNode node : balances.path("balances")) {
             String type = text(node, "balance_type");
             JsonNode amount = node.path("balance_amount");
-            if (type == null || !"EUR".equals(text(amount, "currency"))) {
-                continue; // only the euro exists (hard rule 8)
+            if (type == null || !Regional.currency().equals(text(amount, "currency"))) {
+                continue; // only the installation's currency exists (hard rule 8)
             }
             int rank = BALANCE_PREFERENCE.indexOf(type);
             rank = rank < 0 ? BALANCE_PREFERENCE.size() : rank;

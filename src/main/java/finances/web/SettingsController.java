@@ -9,8 +9,10 @@ import finances.backup.RestorePlan;
 import finances.categories.CategoryService;
 import finances.money.AmountFormatException;
 import finances.money.Money;
+import finances.money.Regional;
 import finances.outbound.BankApiException;
 import finances.settings.OptionalPages;
+import finances.settings.RegionalService;
 import finances.settings.Theme;
 import finances.settings.ThemeService;
 import finances.sync.AfterTaxService;
@@ -66,12 +68,14 @@ class SettingsController {
     private final FixedCostCatchUp fixedCosts;
     private final ThemeService themes;
     private final OptionalPages pages;
+    private final RegionalService regional;
+    private final RegionalText regionalText;
     private final ForecastService forecast;
     private final WeeklyDigestScheduler digestScheduler;
 
     SettingsController(BackupService backups, DataExport export, BankStatus bank, AfterTaxService afterTax, PrivateExpensesService privateExpenses,
             BusinessFixedCostsService businessFixedCosts, NotificationService notifications, WeeklyDigestScheduler digestScheduler, Clock clock, CategoryService categories, FixedCostCatchUp fixedCosts,
-            ThemeService themes, OptionalPages pages, ForecastService forecast) {
+            ThemeService themes, OptionalPages pages, ForecastService forecast, RegionalService regional, RegionalText regionalText) {
         this.backups = backups;
         this.export = export;
         this.bank = bank;
@@ -86,6 +90,8 @@ class SettingsController {
         this.themes = themes;
         this.pages = pages;
         this.forecast = forecast;
+        this.regional = regional;
+        this.regionalText = regionalText;
     }
 
     /** Settings opens a short menu of its pages. Old query parameters are ignored, every internal redirect names the page. */
@@ -131,9 +137,11 @@ class SettingsController {
         return backupPage(model, notice, error);
     }
 
-    /** Appearance: the theme and which pages are in the menu. */
+    /** Appearance: the currency, the theme and which pages are in the menu. */
     @GetMapping("/settings/appearance")
-    String appearance(@RequestParam(required = false) String theme, @RequestParam(required = false) String pages, Model model) {
+    String appearance(@RequestParam(required = false) String theme, @RequestParam(required = false) String pages,
+            @RequestParam(required = false) String currency, Model model) {
+        model.addAttribute("currencySaved", "saved".equals(currency));
         model.addAttribute("pagesSaved", "saved".equals(pages));
         model.addAttribute("themeSaved", "saved".equals(theme));
         return appearancePage(model, null);
@@ -195,8 +203,32 @@ class SettingsController {
         model.addAttribute("themeCodes", java.util.Arrays.stream(Theme.values()).map(Theme::value).toList());
         model.addAttribute("pagesChoice", pages.choice().value());
         model.addAttribute("pagesCodes", java.util.Arrays.stream(OptionalPages.Choice.values()).map(OptionalPages.Choice::value).toList());
+        boolean currencyCanChange = regional.currencyCanChange();
+        model.addAttribute("currencyCanChange", currencyCanChange);
+        if (currencyCanChange) {
+            model.addAttribute("currencies", regionalText.currencies());
+            model.addAttribute("currencyChoice", Regional.currency());
+        }
         model.addAttribute("error", error);
         return "settings-appearance";
+    }
+
+    /**
+     * Stores the currency of the installation (docs/decisions/main-currency.md). An unknown one stores nothing and answers 400, another one than now while
+     * an amount is stored changes nothing and answers 409, both with the page.
+     */
+    @PostMapping("/settings/currency")
+    String saveCurrency(@RequestParam(defaultValue = "") String currency, Model model, HttpServletResponse response) {
+        if (!Regional.supportedCurrencies().contains(currency)) {
+            response.setStatus(HttpStatus.BAD_REQUEST.value());
+            model.addAttribute("errorField", "currency-code");
+            return appearancePage(model, "settings.currency.invalid");
+        }
+        if (!regional.chooseCurrency(currency)) {
+            response.setStatus(HttpStatus.CONFLICT.value());
+            return appearancePage(model, "settings.currency.refused");
+        }
+        return "redirect:/settings/appearance?currency=saved";
     }
 
     /** Stores which saving and budget pages are in the menu (issue #846). A missing or unknown value stores nothing and answers 400 with the page. */
@@ -367,7 +399,7 @@ class SettingsController {
      * Stores the include switch, the free-to-spend threshold (issue #320) and the kinds the form showed: {@code shown} lists the switch rows the page
      * had, {@code kind} the ones that are ticked. A kind that is not in {@code shown} keeps what is stored (a page opened before an upgrade that adds
      * a kind does not switch it off). A code that is not a switchable kind, a ticked one that was not shown, or a threshold that is not an amount from
-     * 0 to 1,000,000.00 euro stores nothing and answers 400 with the settings page. A form without the threshold field keeps the stored threshold. The
+     * 0 to 1,000,000.00 stores nothing and answers 400 with the settings page. A form without the threshold field keeps the stored threshold. The
      * same holds for the Business available threshold (issue #439), field {@code businessAvailableBelow}.
      */
     @PostMapping("/settings/notifications")
@@ -437,7 +469,7 @@ class SettingsController {
         return "redirect:/settings/notifications?notification=saved";
     }
 
-    /** A threshold as typed: empty is zero, an amount in euro is its cents, anything else is -1 (refused by the caller). */
+    /** A threshold as typed: empty is zero, an amount is its cents, anything else is -1 (refused by the caller). */
     private static long threshold(String typed) {
         try {
             return typed.isBlank() ? 0L : Money.parse(typed).cents();
@@ -450,7 +482,7 @@ class SettingsController {
 
     /**
      * Stores the threshold below which the overview and the notification warn about the lowest expected balance. An empty field goes back to the
-     * configuration ({@code finances.forecast.warn-below-euros}); anything that is not an amount in euro from 0 to 1,000,000.00 stores nothing and
+     * configuration ({@code finances.forecast.warn-below-euros}); anything that is not an amount from 0 to 1,000,000.00 stores nothing and
      * answers 400 with the settings page, the field keeping what was typed.
      */
     @PostMapping("/settings/forecast")
@@ -529,6 +561,7 @@ class SettingsController {
     String restore(@PathVariable String token, @RequestParam(defaultValue = "") String confirm, Model model, HttpServletResponse response) {
         try {
             backups.restore(token, confirm);
+            regional.refresh(); // first: the restored database may be in another currency
             afterTax.claimUnmarked(); // values of a backup from before the source was recorded count as this source's (issue #45)
             privateExpenses.claimUnmarked(); // so does the applied answer of a backup from before V66 (issue #681)
             businessFixedCosts.claimUnmarked(); // so does the list of a backup from before V62 (issue #626)
@@ -570,6 +603,7 @@ class SettingsController {
     String undo(@RequestParam(defaultValue = "") String confirm, Model model, HttpServletResponse response) {
         try {
             backups.undoRestore(confirm);
+            regional.refresh();
             afterTax.claimUnmarked();
             privateExpenses.claimUnmarked();
             businessFixedCosts.claimUnmarked();

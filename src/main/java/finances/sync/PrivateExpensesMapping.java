@@ -1,5 +1,6 @@
 package finances.sync;
 
+import finances.money.Regional;
 import java.math.BigInteger;
 import java.time.Duration;
 import java.time.Instant;
@@ -145,7 +146,7 @@ public final class PrivateExpensesMapping {
         if (currency == null || currency.isNull()) {
             throw new Refused(PrivateExpensesReason.MISSING_FIELD, "currency");
         }
-        if (!currency.isString() || !"EUR".equals(currency.stringValue())) {
+        if (!currency.isString() || !Regional.currency().equals(currency.stringValue())) {
             throw new Refused(PrivateExpensesReason.CURRENCY, "currency");
         }
         if (echoed != null && !echoed.isNull()) {

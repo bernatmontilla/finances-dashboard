@@ -22,7 +22,7 @@
         <p th:replace="~{fragments :: fieldError('rate')}"></p>
       </div>
       <div class="field">
-        <label for="monthly" th:text="#{debt.terms.field.payment}"></label>
+        <label for="monthly" th:text="#{debt.terms.field.payment(${@regional.unit()})}"></label>
         <input id="monthly" name="payment" type="text" inputmode="decimal" autocomplete="off" required th:value="${monthly}" th:attr="aria-invalid=${errorField == 'monthly'} ? 'true', aria-describedby=${errorField == 'monthly'} ? 'monthly-error'">
         <p th:replace="~{fragments :: fieldError('monthly')}"></p>
       </div>

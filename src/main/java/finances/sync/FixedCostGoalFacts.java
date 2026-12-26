@@ -51,7 +51,7 @@ class FixedCostGoalFacts implements FixedCostGoalNotifier.Facts {
     @Override
     public List<FixedCostGoalNotifier.Found> found() {
         return proposals.proposals().stream().map(proposal -> new FixedCostGoalNotifier.Found(proposal.id(), proposal.counterpartyIban() == null ? proposal.name() : null,
-                Money.eur(proposal.rhythm().yearlyCents(proposal.amount().cents())))).toList();
+                Money.ofCents(proposal.rhythm().yearlyCents(proposal.amount().cents())))).toList();
     }
 
     @Override

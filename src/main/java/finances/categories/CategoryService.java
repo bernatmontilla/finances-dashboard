@@ -1199,7 +1199,7 @@ public class CategoryService {
     /** Every stored split with the amount it was made for, by transaction (the CSV export, issue #213). */
     public List<StoredSplit> storedSplits() {
         return jdbc.sql("select transaction_id, amount_cents, set_at from transaction_split order by transaction_id")
-                .query((rs, row) -> new StoredSplit(rs.getLong("transaction_id"), Money.eur(rs.getLong("amount_cents")),
+                .query((rs, row) -> new StoredSplit(rs.getLong("transaction_id"), Money.ofCents(rs.getLong("amount_cents")),
                         Instant.parse(rs.getString("set_at"))))
                 .list();
     }
@@ -1209,7 +1209,7 @@ public class CategoryService {
         return jdbc.sql("select id, transaction_id, position, category_id, amount_cents, note from transaction_split_part "
                 + "order by transaction_id, position")
                 .query((rs, row) -> new StoredSplitPart(rs.getLong("id"), rs.getLong("transaction_id"), rs.getInt("position"),
-                        rs.getLong("category_id"), Money.eur(rs.getLong("amount_cents")), rs.getString("note")))
+                        rs.getLong("category_id"), Money.ofCents(rs.getLong("amount_cents")), rs.getString("note")))
                 .list();
     }
 
@@ -1217,7 +1217,7 @@ public class CategoryService {
     public List<StoredNoCategoryPart> storedNoCategoryParts() {
         return jdbc.sql("select id, transaction_id, position, amount_cents, note from split_no_category_part order by transaction_id, position")
                 .query((rs, row) -> new StoredNoCategoryPart(rs.getLong("id"), rs.getLong("transaction_id"), rs.getInt("position"),
-                        Money.eur(rs.getLong("amount_cents")), rs.getString("note")))
+                        Money.ofCents(rs.getLong("amount_cents")), rs.getString("note")))
                 .list();
     }
 
@@ -1229,7 +1229,7 @@ public class CategoryService {
                         order by a.transaction_id, a.position
                         """)
                 .query((rs, row) -> new StoredAdvance(rs.getLong("id"), rs.getLong("transaction_id"), rs.getInt("position"), rs.getString("person"),
-                        Money.eur(rs.getLong("amount_cents")), rs.getString("note"),
+                        Money.ofCents(rs.getLong("amount_cents")), rs.getString("note"),
                         rs.getString("written_off_at") == null ? null : Instant.parse(rs.getString("written_off_at")),
                         rs.getObject("category_id") == null ? null : rs.getLong("category_id"), rs.getString("category_name")))
                 .list();
@@ -1239,7 +1239,7 @@ public class CategoryService {
     public List<StoredAdvanceSettlement> storedSettlements() {
         return jdbc.sql("select advance_id, transaction_id, amount_cents, set_at from advance_settlement order by advance_id, transaction_id")
                 .query((rs, row) -> new StoredAdvanceSettlement(rs.getLong("advance_id"), rs.getLong("transaction_id"),
-                        Money.eur(rs.getLong("amount_cents")), Instant.parse(rs.getString("set_at"))))
+                        Money.ofCents(rs.getLong("amount_cents")), Instant.parse(rs.getString("set_at"))))
                 .list();
     }
 

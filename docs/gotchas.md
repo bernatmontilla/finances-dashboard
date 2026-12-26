@@ -34,6 +34,9 @@ mention the test here.
   own must take the gate too (`docs/decisions/12-backup-and-restore.md`).
 - `GatedDataSource` keeps a few connections open and hands them out again (`docs/decisions/faster-pages.md`): what a use leaves on a
   connection (a `pragma`, a temporary table) is there for the next one, so set it back yourself; a transaction and open statements are ended for you.
+- One currency per installation (`docs/decisions/main-currency.md`): make an amount with `Money.ofCents`, never `Money.eur` (that is for tests), and name `currency` in every
+  insert, because the column's default is `EUR` and a trigger refuses it in an installation in dollars. A new table with a `currency` column needs the two triggers of
+  `V70__main_currency.sql` and a line in `RegionalService.HOLDERS`; no `check (currency = 'EUR')`. A test that changes `Regional` puts it back.
 - Reading speed: `raw` makes a row of `transactions` wide, so a full read is slow. "First or last per account" is one `order by booking_date limit 1`
   per account (`TransactionService.firstBooked`), never `min`/`max` with `group by`; an `or` with a condition on a joined table reads every row.
 - Anything that holds the owner's data while it travels (an upload, a snapshot) goes in `<data>/tmp/`

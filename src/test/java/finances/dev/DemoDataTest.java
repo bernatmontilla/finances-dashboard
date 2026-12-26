@@ -309,6 +309,42 @@ class DemoDataTest {
         assertThat(found).as("pages that break the landmarks, the headings or a text alternative").isEmpty();
     }
 
+    /** {@code docs/decisions/main-currency.md}: in an installation in dollars no page says a word about the euro, and the amounts carry the other sign. */
+    @Test
+    void everyPageOfAnInstallationInAnotherCurrencyShowsThatCurrencyOnly() throws Exception {
+        List<String> paths = pagesToWalk();
+        // The services refuse this once there are amounts, so the test sets the database of the demo by hand.
+        switchCurrency("USD");
+        try {
+            Pattern euro = Pattern.compile("€|\\b[Ee]uros?\\b|\\bEUR\\b");
+            List<String> found = new ArrayList<>();
+            for (String path : paths) {
+                if (path.startsWith("/settings/bank/consents/")) {
+                    continue; // names the currency of each account of the bank, and that one is the euro
+                }
+                Matcher left = euro.matcher(page(path).replaceAll("(?s)<option.*?</option>", ""));
+                if (left.find()) {
+                    found.add(path + ": " + left.group());
+                }
+            }
+            assertThat(found).as("pages that still speak of the euro").isEmpty();
+            assertThat(page("/")).contains("$");
+            assertThat(page("/goals")).contains("Target (USD, without a sign)");
+            assertThat(page("/settings/appearance")).contains("Every amount is in US Dollar (USD).");
+        } finally {
+            switchCurrency("EUR");
+        }
+        assertThat(page("/")).contains("€");
+    }
+
+    private void switchCurrency(String code) {
+        jdbc.sql("update appearance set currency = ?").param(code).update();
+        for (String table : jdbc.sql("select substr(name, 1, length(name) - length('_currency_added')) from sqlite_master where type = 'trigger'"
+                + " and name like '%_currency_added'").query(String.class).list()) {
+            jdbc.sql("update " + table + " set currency = ?").param(code).update();
+        }
+    }
+
     /** Issue #731: a line chart is a figure with a name from {@code messages.properties}, on every page that draws one, the build-up pages and the forecast included. */
     @Test
     void everyLineChartOfTheDemoIsAFigureWithAName() throws Exception {

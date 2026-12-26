@@ -2,6 +2,7 @@ package finances.accounts;
 
 import finances.accounts.FixedCostException.Reason;
 import finances.money.Money;
+import finances.money.Regional;
 import finances.money.Reserving;
 import finances.money.Rhythm;
 import java.sql.ResultSet;
@@ -108,7 +109,7 @@ public class FixedCostService {
         return jdbc.sql("select fixed_cost_id, transaction_id, amount_cents, kept_at from fixed_cost_price_kept "
                 + "order by fixed_cost_id, transaction_id").query((rs, row) -> {
                     long cents = rs.getLong(3);
-                    Money amount = rs.wasNull() ? null : Money.eur(cents);
+                    Money amount = rs.wasNull() ? null : Money.ofCents(cents);
                     return new KeptPrice(rs.getLong(1), rs.getLong(2), amount, Instant.parse(rs.getString(4)));
                 }).list();
     }
@@ -330,7 +331,7 @@ public class FixedCostService {
                         .thenComparingLong(m -> m.cost().id()))
                 .toList();
         // A month is a twelfth of a year, rounded up: a cost is never shown lower than it is (as Reserving does).
-        return new FixedCostSummary(scope, running, Money.eur(Math.ceilDiv(perYear, 12L)), Money.eur(perYear), toCome,
+        return new FixedCostSummary(scope, running, Money.ofCents(Math.ceilDiv(perYear, 12L)), Money.ofCents(perYear), toCome,
                 Money.sum(toCome.stream().map(FixedCostMonth::amount).toList()), basis(scope, open, flagged));
     }
 
@@ -679,10 +680,10 @@ public class FixedCostService {
         KeyHolder key = new GeneratedKeyHolder();
         jdbc.sql("""
                 insert into fixed_cost (name, scope, amount_cents, rhythm, first_due, counterparty_name, counterparty_iban, account_id,
-                    created_at, category_id, transfer_by_hand)
-                values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""")
+                    created_at, category_id, transfer_by_hand, currency)
+                values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""")
                 .params(cleanName, scope.code(), amount.cents(), rhythm.code(), firstDue.toString(), cleanCounterparty, cleanIban,
-                        accountId, now(), categoryId, transferByHand ? 1 : 0)
+                        accountId, now(), categoryId, transferByHand ? 1 : 0, Regional.currency())
                 .update(key);
         matchPayments();
         return get(key.getKey().longValue());
@@ -1123,7 +1124,7 @@ public class FixedCostService {
     }
 
     private static FixedCostHistoryEntry.Payment payment(long transactionId, LocalDate booked, long cents) {
-        return new FixedCostHistoryEntry.Payment(transactionId, booked, Money.eur(cents == Long.MIN_VALUE ? Long.MAX_VALUE : -cents));
+        return new FixedCostHistoryEntry.Payment(transactionId, booked, Money.ofCents(cents == Long.MIN_VALUE ? Long.MAX_VALUE : -cents));
     }
 
     // ----- choosing the payment by hand (issue #68)
@@ -1501,7 +1502,7 @@ public class FixedCostService {
             return Optional.empty();
         }
         return Optional.of(new FixedCostFlag(FixedCostFlag.Kind.PRICE_CHANGE, cost, latestMonth, latestExpected,
-                Optional.of(latest.id()), Optional.of(Money.eur(-latest.cents())), Optional.of(latest.bookingDate())));
+                Optional.of(latest.id()), Optional.of(Money.ofCents(-latest.cents())), Optional.of(latest.bookingDate())));
     }
 
     private static boolean isLater(Charge a, Charge b) {

@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.util.List;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
@@ -133,6 +134,37 @@ class MoneyTest {
         assertThatThrownBy(() -> Money.of(100, null)).isInstanceOf(UnsupportedCurrencyException.class);
         assertThat(Money.of(100, "EUR")).isEqualTo(Money.eur(100));
         assertThat(Money.eur(100).currency()).isEqualTo("EUR");
+    }
+
+    @AfterEach
+    void backToTheDefaultCurrency() {
+        Regional.useCurrency(Regional.DEFAULT_CURRENCY);
+    }
+
+    @Test
+    void anInstallationInAnotherCurrencyHasThatOneOnlyAndShowsItsSign() {
+        Regional.useCurrency("USD");
+        assertThat(Money.ofCents(123456).currency()).isEqualTo("USD");
+        assertThat(Money.ofCents(123456).format()).isEqualTo("$1,234.56");
+        assertThat(Money.parse("-12,34").format()).isEqualTo("-$12.34");
+        assertThat(Money.sum(java.util.List.of(Money.ofCents(1), Money.ofCents(2))).plus(Money.ofCents(3)).minus(Money.ofCents(1)).negate())
+                .isEqualTo(Money.of(-5, "USD"));
+        assertThatThrownBy(() -> Money.eur(100)).isInstanceOf(UnsupportedCurrencyException.class);
+
+        Regional.useCurrency("GBP");
+        assertThat(Money.ofCents(-1234).format()).isEqualTo("-£12.34");
+
+        Regional.useCurrency("SEK");
+        assertThat(Money.ofCents(-1234).format()).as("letters keep a space that does not break").isEqualTo("-SEK\u00A012.34");
+    }
+
+    @Test
+    void onlyCurrenciesWithTwoDecimalsThatACountryUsesTodayCanBeChosen() {
+        assertThat(Regional.supportedCurrencies()).contains("EUR", "USD", "GBP", "SEK", "CHF", "PLN").doesNotContain("JPY", "KWD", "DEM", "XXX");
+        for (String refused : new String[] {"JPY", "KWD", "DEM", "usd", "", "XXX"}) {
+            assertThatThrownBy(() -> Regional.useCurrency(refused)).as(refused).isInstanceOf(UnsupportedCurrencyException.class);
+        }
+        assertThat(Regional.currency()).isEqualTo("EUR");
     }
 
     @ParameterizedTest

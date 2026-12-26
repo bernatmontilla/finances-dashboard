@@ -2,6 +2,7 @@ package finances.categories;
 
 import finances.categories.BudgetHistory.Step;
 import finances.money.Money;
+import finances.money.Regional;
 import java.time.Instant;
 import java.time.YearMonth;
 import java.util.List;
@@ -31,7 +32,7 @@ final class BudgetRows {
     static List<StoredBudget> all(JdbcClient jdbc) {
         return jdbc.sql("select category_id, from_month, limit_cents, set_at from budget order by category_id, from_month")
                 .query((rs, row) -> new StoredBudget(rs.getLong("category_id"), YearMonth.parse(rs.getString("from_month")),
-                        rs.getObject("limit_cents") == null ? null : Money.eur(rs.getLong("limit_cents")), Instant.parse(rs.getString("set_at"))))
+                        rs.getObject("limit_cents") == null ? null : Money.ofCents(rs.getLong("limit_cents")), Instant.parse(rs.getString("set_at"))))
                 .list();
     }
 
@@ -43,10 +44,10 @@ final class BudgetRows {
     /** Writes the row of {@code from}, replacing the one that is there; a null limit is a removal. */
     static void put(JdbcClient jdbc, long categoryId, YearMonth from, Long limitCents, String now) {
         jdbc.sql("""
-                insert into budget (category_id, from_month, limit_cents, currency, set_at) values (?, ?, ?, 'EUR', ?)
+                insert into budget (category_id, from_month, limit_cents, currency, set_at) values (?, ?, ?, ?, ?)
                 on conflict (category_id, from_month) do update set limit_cents = excluded.limit_cents, set_at = excluded.set_at
                 """)
-                .params(categoryId, from.toString(), limitCents, now)
+                .params(categoryId, from.toString(), limitCents, Regional.currency(), now)
                 .update();
     }
 
@@ -58,11 +59,11 @@ final class BudgetRows {
     static int putIfActive(JdbcClient jdbc, long categoryId, YearMonth from, long limitCents, String now) {
         return jdbc.sql("""
                 insert into budget (category_id, from_month, limit_cents, currency, set_at)
-                select ?, ?, ?, 'EUR', ? where exists (
+                select ?, ?, ?, ?, ? where exists (
                     select 1 from category where id = ? and archived = 0 and (scope is null or scope = 'private'))
                 on conflict (category_id, from_month) do update set limit_cents = excluded.limit_cents, set_at = excluded.set_at
                 """)
-                .params(categoryId, from.toString(), limitCents, now, categoryId)
+                .params(categoryId, from.toString(), limitCents, Regional.currency(), now, categoryId)
                 .update();
     }
 

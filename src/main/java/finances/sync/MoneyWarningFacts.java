@@ -41,7 +41,7 @@ class MoneyWarningFacts implements MoneyWarningNotifier.Facts {
         boolean stale = FreshnessService.firstStale(month.basis(), freshness.staleOfBasis()) != null;
         return month.rows().stream()
                 .filter(row -> row.progress().over() && !row.category().archived())
-                .map(row -> new MoneyWarningNotifier.PassedBudget(row.category().id(), row.category().name(), Money.eur(-row.progress().leftCents()), stale))
+                .map(row -> new MoneyWarningNotifier.PassedBudget(row.category().id(), row.category().name(), Money.ofCents(-row.progress().leftCents()), stale))
                 .toList();
     }
 
@@ -51,8 +51,8 @@ class MoneyWarningFacts implements MoneyWarningNotifier.Facts {
         boolean stale = FreshnessService.firstStale(month.basis(), freshness.staleOfBasis()) != null;
         return month.rows().stream()
                 .filter(row -> row.progress().near() && !row.category().archived())
-                .map(row -> new MoneyWarningNotifier.NearBudget(row.category().id(), row.category().name(), Money.eur(row.progress().leftCents()),
-                        Money.eur(row.progress().limitCents()), stale))
+                .map(row -> new MoneyWarningNotifier.NearBudget(row.category().id(), row.category().name(), Money.ofCents(row.progress().leftCents()),
+                        Money.ofCents(row.progress().limitCents()), stale))
                 .toList();
     }
 
@@ -62,7 +62,7 @@ class MoneyWarningFacts implements MoneyWarningNotifier.Facts {
         boolean stale = FreshnessService.firstStale(month.basis(), freshness.staleOfBasis()) != null;
         Set<Long> budgeted = month.rows().stream().map(row -> row.category().id()).collect(Collectors.toSet());
         return reviews.high().stream().filter(high -> !budgeted.contains(high.categoryId()))
-                .map(high -> new MoneyWarningNotifier.HighSpending(high.categoryId(), high.name(), Money.eur(high.spentCents()), Money.eur(high.usualCents()), stale))
+                .map(high -> new MoneyWarningNotifier.HighSpending(high.categoryId(), high.name(), Money.ofCents(high.spentCents()), Money.ofCents(high.usualCents()), stale))
                 .toList();
     }
 

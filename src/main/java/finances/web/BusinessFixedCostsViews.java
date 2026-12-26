@@ -144,7 +144,7 @@ final class BusinessFixedCostsViews {
             return null;
         }
         return BusinessFixedCostsSummary.of(stored.stream().map(cost -> new BusinessFixedCostsSummary.Cost(cost.id(), cost.name(),
-                Money.eur(cost.amountCents()), cost.rhythm(), cost.nextDue(), cost.counterparty())).toList(), today);
+                Money.ofCents(cost.amountCents()), cost.rhythm(), cost.nextDue(), cost.counterparty())).toList(), today);
     }
 
     /** The sub-section of the fixed costs page; null when there is nothing to show. */

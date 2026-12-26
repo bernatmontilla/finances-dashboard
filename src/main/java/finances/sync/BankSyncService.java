@@ -326,7 +326,7 @@ public class BankSyncService {
                     throw new IllegalStateException("The link changed during the fetch.");
                 }
                 if (balance != null) {
-                    accounts.addBankBalance(link.accountId(), finances.money.Money.eur(balance.cents()), balance.date(),
+                    accounts.addBankBalance(link.accountId(), finances.money.Money.ofCents(balance.cents()), balance.date(),
                             balance.type(), balance.asOf(), balance.basis());
                 }
                 BankDeliveryReport delivered = transactions.deliverFromBank(link.accountId(), fetched.batch(), from, fetched.refused() == 0);

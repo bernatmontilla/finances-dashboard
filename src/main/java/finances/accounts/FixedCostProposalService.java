@@ -4,6 +4,7 @@ import finances.accounts.FixedCostException.Reason;
 import finances.accounts.RepeatingCharges.Charge;
 import finances.accounts.RepeatingCharges.Run;
 import finances.money.Money;
+import finances.money.Regional;
 import finances.money.Rhythm;
 import java.sql.ResultSet;
 import java.sql.SQLException;
@@ -106,7 +107,7 @@ public class FixedCostProposalService {
                     long cents = rs.getLong(4);
                     if (open.contains(proposalId) && cents != Long.MIN_VALUE) {
                         result.computeIfAbsent(proposalId, k -> new ArrayList<>()).add(new FixedCostProposalCharge(rs.getLong(2),
-                                LocalDate.parse(rs.getString(3)), Money.eur(-cents), rs.getString(5)));
+                                LocalDate.parse(rs.getString(3)), Money.ofCents(-cents), rs.getString(5)));
                     }
                 });
         return result;
@@ -155,7 +156,7 @@ public class FixedCostProposalService {
                 select id, scope, name, counterparty_name, counterparty_iban, amount_cents, rhythm, first_due, latest_booked, detected_at
                 from fixed_cost_proposal order by id""").query((rs, row) -> new StoredProposal(rs.getLong("id"),
                         Scope.parse(rs.getString("scope")), rs.getString("name"), rs.getString("counterparty_name"),
-                        rs.getString("counterparty_iban"), Money.eur(rs.getLong("amount_cents")), Rhythm.parse(rs.getString("rhythm")),
+                        rs.getString("counterparty_iban"), Money.ofCents(rs.getLong("amount_cents")), Rhythm.parse(rs.getString("rhythm")),
                         LocalDate.parse(rs.getString("first_due")), LocalDate.parse(rs.getString("latest_booked")),
                         Instant.parse(rs.getString("detected_at")))).list();
     }
@@ -191,7 +192,7 @@ public class FixedCostProposalService {
                     long cents = rs.getLong(3);
                     String name = rs.getObject(6) != null && rs.getString(5) != null && !rs.getString(5).isBlank() ? rs.getString(5) : rs.getString(4);
                     return new ExcludedCharge(rs.getLong(1), LocalDate.parse(rs.getString(2)),
-                            Money.eur(cents == Long.MIN_VALUE ? Long.MAX_VALUE : -cents), name, rs.getString(7));
+                            Money.ofCents(cents == Long.MIN_VALUE ? Long.MAX_VALUE : -cents), name, rs.getString(7));
                 }).list();
     }
 
@@ -370,9 +371,10 @@ public class FixedCostProposalService {
             if (id == null) {
                 jdbc.sql("""
                         insert into fixed_cost_proposal (group_key, scope, name, counterparty_name, counterparty_iban, name_key, amount_cents,
-                            rhythm, first_due, latest_booked, detected_at) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""")
+                            rhythm, first_due, latest_booked, detected_at, currency)
+                        values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""")
                         .params(group.key, group.scope.code(), name, group.name, group.iban, group.nameKey == null ? "" : group.nameKey,
-                                newest.cents(), item.run().rhythm().code(), firstDue, newest.booked().toString(), at)
+                                newest.cents(), item.run().rhythm().code(), firstDue, newest.booked().toString(), at, Regional.currency())
                         .update();
                 id = jdbc.sql("select id from fixed_cost_proposal where group_key = ?").param(group.key).query(Long.class).single();
             } else {
@@ -482,13 +484,13 @@ public class FixedCostProposalService {
                        p.latest_booked, (select count(*) from fixed_cost_proposal_charge c where c.proposal_id = p.id) as charges
                 from fixed_cost_proposal p""").query((rs, row) -> new FixedCostProposal(rs.getLong("id"), Scope.parse(rs.getString("scope")),
                         rs.getString("name"), rs.getString("counterparty_name"), rs.getString("counterparty_iban"), rs.getString("name_key"),
-                        Money.eur(rs.getLong("amount_cents")), Rhythm.parse(rs.getString("rhythm")), LocalDate.parse(rs.getString("first_due")),
+                        Money.ofCents(rs.getLong("amount_cents")), Rhythm.parse(rs.getString("rhythm")), LocalDate.parse(rs.getString("first_due")),
                         LocalDate.parse(rs.getString("latest_booked")), rs.getInt("charges"))).list();
     }
 
     private static FixedCostRejection mapRejection(ResultSet rs, int row) throws SQLException {
         return new FixedCostRejection(rs.getLong("id"), Scope.parse(rs.getString("scope")), rs.getString("name"),
-                rs.getString("counterparty_iban"), rs.getString("name_key"), Money.eur(rs.getLong("amount_cents")),
+                rs.getString("counterparty_iban"), rs.getString("name_key"), Money.ofCents(rs.getLong("amount_cents")),
                 Instant.parse(rs.getString("rejected_at")));
     }
 }

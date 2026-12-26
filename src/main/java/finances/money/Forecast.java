@@ -171,20 +171,20 @@ public final class Forecast {
                 inPeriod.add(event);
             }
             if (balance < lowest.amount().cents()) {
-                lowest = new Point(day, Money.eur(balance));
+                lowest = new Point(day, Money.ofCents(balance));
             }
-            days.add(new Point(day, Money.eur(balance)));
+            days.add(new Point(day, Money.ofCents(balance)));
             long held = 0;
             for (Hold hold : holds) {
                 held = Math.addExact(held, hold.on(day).cents());
             }
-            Point free = new Point(day, Money.eur(Math.subtractExact(balance, held)));
+            Point free = new Point(day, Money.ofCents(Math.subtractExact(balance, held)));
             freeDays.add(free);
             if (freeLowest == null || free.amount().cents() < freeLowest.amount().cents()) {
                 freeLowest = free;
             }
             if (day.equals(ends.get(next))) {
-                periods.add(new Period(day, Money.eur(periodStart), Money.eur(balance), free.amount(), inPeriod, lines(inPeriod)));
+                periods.add(new Period(day, Money.ofCents(periodStart), Money.ofCents(balance), free.amount(), inPeriod, lines(inPeriod)));
                 periodStart = balance;
                 inPeriod = new ArrayList<>();
                 while (next < ends.size() && !ends.get(next).isAfter(day)) {
@@ -215,7 +215,7 @@ public final class Forecast {
             } else {
                 Line line = lines.get(at);
                 lines.set(at, new Line(line.date(), line.kind(), line.label(),
-                        Money.eur(Math.addExact(line.amount().cents(), event.amount().cents())), false));
+                        Money.ofCents(Math.addExact(line.amount().cents(), event.amount().cents())), false));
             }
         }
         lines.sort(Comparator.comparing(Line::date).thenComparing(Line::kind).thenComparing(Line::label, String.CASE_INSENSITIVE_ORDER));
@@ -236,7 +236,7 @@ public final class Forecast {
         for (long i = 0; i < days; i++) {
             long upTo = Math.floorDiv(Math.multiplyExact(total.cents(), i + 1), days);
             long before = Math.floorDiv(Math.multiplyExact(total.cents(), i), days);
-            parts.add(Money.eur(upTo - before));
+            parts.add(Money.ofCents(upTo - before));
         }
         return parts;
     }

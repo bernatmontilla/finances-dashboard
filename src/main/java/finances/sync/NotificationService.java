@@ -420,7 +420,7 @@ public class NotificationService {
 
     /** The threshold below which Private free to spend is announced; zero means only below zero. */
     public Money freeToSpendBelow() {
-        return Money.eur(jdbc.sql("select free_to_spend_below_cents from notification_settings where id = 1").query(Long.class).optional().orElse(0L));
+        return Money.ofCents(jdbc.sql("select free_to_spend_below_cents from notification_settings where id = 1").query(Long.class).optional().orElse(0L));
     }
 
     /**
@@ -430,7 +430,7 @@ public class NotificationService {
     public Optional<Money> forecastWarnBelow() {
         return jdbc.sql("select forecast_warn_below_cents from notification_settings where id = 1").query((rs, row) -> {
             long cents = rs.getLong(1);
-            return rs.wasNull() ? Optional.<Money>empty() : Optional.of(Money.eur(cents));
+            return rs.wasNull() ? Optional.<Money>empty() : Optional.of(Money.ofCents(cents));
         }).optional().orElse(Optional.empty());
     }
 
@@ -447,7 +447,7 @@ public class NotificationService {
 
     /** The threshold below which Business available is announced (issue #439); zero means only below zero. */
     public Money businessAvailableBelow() {
-        return Money.eur(jdbc.sql("select business_available_below_cents from notification_settings where id = 1").query(Long.class).optional().orElse(0L));
+        return Money.ofCents(jdbc.sql("select business_available_below_cents from notification_settings where id = 1").query(Long.class).optional().orElse(0L));
     }
 
     // ----- episodes (issue #320)

@@ -441,7 +441,7 @@ class TransactionsController {
                 throw new ResponseStatusException(HttpStatus.NOT_FOUND);
             }
             boolean hasDifference = e.reason() == CategoryException.Reason.SPLIT_SUM_SHORT || e.reason() == CategoryException.Reason.SPLIT_SUM_OVER;
-            showSplitForm(id, model, typed, 0, CategoryViews.errorKey(e), hasDifference ? Money.eur(e.count()).format() : "",
+            showSplitForm(id, model, typed, 0, CategoryViews.errorKey(e), hasDifference ? Money.ofCents(e.count()).format() : "",
                     CategoryViews.splitErrorField(e));
             return "transaction-split";
         }
@@ -490,7 +490,7 @@ class TransactionsController {
                 throw new ResponseStatusException(HttpStatus.NOT_FOUND);
             }
             boolean hasDifference = e.reason() == AdvanceException.Reason.SUM_OVER;
-            showPayback(id, model, entries, AdvanceViews.errorKey(e.reason()), hasDifference ? Money.eur(e.count()).format() : "", null,
+            showPayback(id, model, entries, AdvanceViews.errorKey(e.reason()), hasDifference ? Money.ofCents(e.count()).format() : "", null,
                     e.advanceId());
             return "transaction-payback";
         }

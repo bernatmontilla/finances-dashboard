@@ -285,7 +285,7 @@ public class CsvImportService {
         if (mapping.balance() >= 0) {
             if (!parsed.dailyBalances().isEmpty()) {
                 ImportedBalances recorded = accounts.recordImportedBalances(accountId, parsed.dailyBalances().stream()
-                        .map(b -> new ImportedBalances.Day(Money.eur(b.cents()), b.date(), b.partial())).toList());
+                        .map(b -> new ImportedBalances.Day(Money.ofCents(b.cents()), b.date(), b.partial())).toList());
                 balance = BalanceResult.valueOf(recorded.newest().name());
                 daysAdded = recorded.added();
                 daysKept = recorded.kept();

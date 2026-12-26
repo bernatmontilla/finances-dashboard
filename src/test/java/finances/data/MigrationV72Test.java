@@ -16,7 +16,7 @@ class MigrationV72Test {
     void anOlderDatabaseIsInEnglish(@TempDir Path folder) {
         SQLiteDataSource dataSource = new SQLiteDataSource();
         dataSource.setUrl("jdbc:sqlite:" + folder.resolve("finances.db"));
-        Flyway.configure().dataSource(dataSource).locations("classpath:db/migration").target("70").load().migrate();
+        Flyway.configure().dataSource(dataSource).locations("classpath:db/migration").target("71").load().migrate();
         JdbcClient jdbc = JdbcClient.create(dataSource);
         jdbc.sql("update appearance set theme = 'dark', currency = 'USD'").update();
 

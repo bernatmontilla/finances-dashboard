@@ -318,6 +318,18 @@
       </th:block>
     </section>
 
+    <section id="net-worth">
+      <h2 th:text="#{networth.business.title}"></h2>
+      <p th:if="${netWorthSaved}" class="notice" role="status"><span th:text="#{networth.business.saved}"></span> <a th:href="@{/wealth}" th:text="#{networth.business.see}"></a></p>
+      <p th:unless="${afterTax.configured}" class="muted" id="net-worth-no-source" th:text="#{networth.business.noSource}"></p>
+      <form method="post" th:action="@{/settings/net-worth}">
+        <th:block th:replace="~{fragments :: choices('business', 'networth.business.legend', ${netWorthCodes}, ${netWorthChoice}, 'networth.business.option.', 'networth.business.intro')}"></th:block>
+        <p class="actions">
+          <button type="submit" class="filled" th:text="#{networth.business.save}"></button>
+        </p>
+      </form>
+    </section>
+
     <section id="forecast">
       <h2 th:text="#{forecastwarning.title}"></h2>
       <p class="purpose" th:text="#{forecastwarning.purpose}"></p>

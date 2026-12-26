@@ -77,6 +77,11 @@ public class HeadlineService {
         return new Headlines(privateNumber(active, stale), businessNumber(active), stale);
     }
 
+    /** Business available alone, for a figure that counts it (net worth): the same number as in {@link #headlines()}. */
+    public BusinessNumber business() {
+        return businessNumber(accounts.list(false));
+    }
+
     private PrivateNumber privateNumber(List<AccountSummary> active, Map<Long, Freshness.Stale> stale) {
         List<AccountSummary> counted = active.stream().filter(s -> isOf(s, Scope.PRIVATE)).toList();
         Map<Long, BankBalanceInfo> banks = accounts.latestBankBalances();

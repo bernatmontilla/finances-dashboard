@@ -172,12 +172,9 @@ class DemoScenarioTest {
     }
 
     private static Process start(Path folder, String scenario) throws IOException {
-        int freePort;
-        try (java.net.ServerSocket socket = new java.net.ServerSocket(0)) {
-            freePort = socket.getLocalPort();
-        }
+        // Port 0: the demo takes a free port itself and says which. One picked here and closed again can be taken by another program before the demo starts.
         ProcessBuilder builder = new ProcessBuilder(Path.of(System.getProperty("java.home"), "bin", "java").toString(), "-cp",
-                System.getProperty("java.class.path"), DemoApplication.class.getName(), folder.toString(), String.valueOf(freePort), scenario);
+                System.getProperty("java.class.path"), DemoApplication.class.getName(), folder.toString(), "0", scenario);
         builder.redirectErrorStream(true);
         return builder.start();
     }

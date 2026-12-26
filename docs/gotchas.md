@@ -299,6 +299,9 @@ mention the test here.
 - Which payments are bills is one rule, `finances.sync.Bills` (`docs/decisions/everyday-spending.md`): the forecast and the spending pages both use it. Everyday spending
   plus bills is always all spending; the monthly review, the budgets and `/spending` count both.
 
+- Net worth and the business (`docs/decisions/business-in-net-worth.md`): `NetWorthService.Business` decides what counts. An account line with
+  `counted` false is still in `Wealth.lines` (the investment and debt cards use every line), so a new sum of net worth must filter on it. Business
+  available stands for the business current **and** savings accounts: never add both.
 - Balance history chart (#123): one value per day is `AccountService.dailyHistory`, the carry-forward and the gaps are `finances.money.BalanceSeries` (the
   limit is `FreshnessService.limitDays`, so a gap is where the figure would be stale), the drawing is `finances.web.LineChart` and `fragments :: lineChart`; all
   of it in `long` and never a zero for a missing balance. `thinBankBalances` deletes bank rows only (`as_of_basis is not null`), at the end of `syncAll`.

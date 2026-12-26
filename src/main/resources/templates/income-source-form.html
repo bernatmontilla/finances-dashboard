@@ -8,6 +8,7 @@
   <main id="content" class="narrow" th:with="cancelTo=${source == null and from == 'todo'} ? @{/review/income} : (${source == null and from == 'proposals'} ? @{/income/proposals} : @{/income})">
     <p th:replace="~{fragments :: backLink(${cancelTo})}"></p>
     <h1 th:text="${source == null} ? #{income.new.title} : #{income.edit.title}"></h1>
+    <p class="purpose" th:text="#{income.purpose.source}"></p>
     <p th:replace="~{fragments :: error}"></p>
     <form class="card" method="post" th:action="${source == null} ? @{/income} : @{/income/{id}(id=${source.id})}">
       <input type="hidden" name="from" th:value="${from}" th:if="${source == null and (from == 'todo' or from == 'proposals')}">
@@ -20,6 +21,7 @@
       <div class="field" th:if="${source != null}">
         <input type="hidden" name="kind" th:value="${kind}">
         <p><strong th:text="#{income.kindIs(#{'income.kind.' + ${kind}})}"></strong></p>
+        <p class="muted" th:text="#{'income.kindWhat.' + ${kind}}"></p>
         <p class="muted" th:text="#{income.kindFixed}"></p>
       </div>
       <div class="field" th:if="${source == null or kind == 'repeating'}">

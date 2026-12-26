@@ -109,6 +109,11 @@ public record LineChart(List<String> paths, List<String> putInPaths, int width, 
         return mark != null;
     }
 
+    /** An amount for the caption, a sentence: its minus sign stays on the line of the amount (issue #871). */
+    public String inText(String amount) {
+        return Money.inText(amount);
+    }
+
     public boolean hasZeroLine() {
         return zeroY >= 0;
     }

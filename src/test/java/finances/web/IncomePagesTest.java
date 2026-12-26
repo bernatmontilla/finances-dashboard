@@ -185,7 +185,7 @@ class IncomePagesTest {
         // An expected amount for the month; the difference follows.
         assertThat(post("/income/" + pay + "/expected", Map.of("month", thisMonth().toString(), "amount", "1.234,56")).statusCode())
                 .isEqualTo(302);
-        assertThat(get("/income").body()).contains("expected €1,234.56").contains("received €0.00").contains("↓ -€1,234.56 below");
+        assertThat(get("/income").body()).contains("expected €1,234.56").contains("received €0.00").contains("↓ €1,234.56 below");
 
         // Link the payment by hand: it counts for the source, which takes the payer; the difference closes.
         HttpResponse<String> linked = post("/income/transactions/" + payment + "/link",
@@ -526,7 +526,7 @@ class IncomePagesTest {
         String row = sourceRow(get("/income").body(), pay);
 
         assertThat(row).contains("class=\"progress-bar received\"").contains("aria-hidden=\"true\"").contains("width=\"50%\"").contains("expected €100.00")
-                .contains("received €50.00").contains("↓ -€50.00 below what was expected");
+                .contains("received €50.00").contains("↓ €50.00 below what was expected");
         assertThat(row).containsPattern("<details class=\"details income-menu\"[^>]*>\\s*<summary>Details and changes</summary>");
         String menu = row.substring(row.indexOf("income-menu"));
         assertThat(menu).contains("action=\"/income/" + pay + "/expected\"").contains("name=\"month\"").contains("name=\"amount\"")

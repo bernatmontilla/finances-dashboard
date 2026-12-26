@@ -32,7 +32,7 @@
         </p>
         <p th:if="${page.warns}" class="pending" th:text="${page.lowest.negative} ? #{forecast.lowest.negative} : #{forecast.lowest.threshold(${page.threshold})}"></p>
         <p id="forecast-lowest-free" class="muted forecast-lowest-free" th:if="${page.hasLowestFree()}">
-          <span th:classappend="${page.lowestFree.negative} ? 'negative'" th:text="#{forecast.lowestFree(${page.lowestFree.amount}, ${page.lowestFree.date})}"></span>
+          <span th:classappend="${page.lowestFree.negative} ? 'negative'" th:text="#{forecast.lowestFree(${page.lowestFree.amountInText}, ${page.lowestFree.date})}"></span>
           <a th:href="${'#' + page.lowestFree.periodId}" th:text="#{forecast.lowest.link}"></a>
         </p>
         <div th:replace="~{fragments :: forecastAge(${page.headline}, ${page.basis})}"></div>

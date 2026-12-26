@@ -20,6 +20,10 @@
         </li>
       </ul>
       <p class="notice warning" th:text="#{rules.clearLimits.warning}"></p>
+      <details class="details">
+        <summary th:text="#{details.label}"></summary>
+        <p th:text="#{rules.clearLimits.warning.more}"></p>
+      </details>
       <form class="card" method="post" th:action="@{/rules/clear-limits}">
         <input type="hidden" name="ids" th:each="row : ${flagged}" th:value="${row.id}">
         <p class="actions">

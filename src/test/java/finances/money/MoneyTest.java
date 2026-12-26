@@ -92,6 +92,8 @@ class MoneyTest {
         assertThat(Money.eur(100000000).format()).isEqualTo("€1,000,000.00");
         assertThat(Money.eur(-1234).format()).isEqualTo("-€12.34");
         assertThat(Money.eur(-99).format()).isEqualTo("-€0.99");
+        assertThat(Money.eur(-123456).inText()).as("a word joiner after the minus").isEqualTo("-\u2060€1,234.56");
+        assertThat(Money.eur(1234).inText()).isEqualTo("€12.34");
     }
 
     @Test

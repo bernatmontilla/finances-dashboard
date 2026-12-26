@@ -987,6 +987,15 @@ input, select, textarea { scroll-margin-top: calc(var(--tap) + var(--space-5)); 
 .field input[type="date"], .field input[type="time"] { width: auto; max-width: 100%; }
 .field.field-iban input { max-width: 36ch; }
 .field select { width: auto; min-width: min(12rem, 100%); max-width: 100%; }
+/* A chosen answer that is longer than its list box goes on on a next line instead of being cut at the edge (#871): on a phone, and on a laptop with large text. A browser
+   that cannot size the box by its text keeps one line. */
+@media (max-width: 43.74rem) {
+  @supports (field-sizing: content) {
+    select { field-sizing: content; height: auto; white-space: normal; overflow-wrap: anywhere; }
+    .field select { width: 100%; }
+    .filter-main .field select { white-space: nowrap; }
+  }
+}
 .field input[type="file"] { width: 100%; max-width: 100%; }
 .field [aria-invalid="true"] { border-color: var(--over); border-width: 2px; }
 /* A form or confirm page (issue #728, DESIGN.md "A form"): a back link, the title, one card at reading width. The details line folds the fields that are rarely used. */
@@ -1687,6 +1696,10 @@ table.year-categories .amount, .reservation-standing .amount { white-space: norm
    shrink to the width, and what stood side by side stands under each other, so no word and no amount breaks in the middle. */
 @media (max-width: 17.99rem) {
   :root { --card-padding: var(--space-3); }
+  .filter-main { grid-template-columns: minmax(0, 1fr); }
+  .filter-main .field select { white-space: normal; }
+  .filter-main .filter-q { flex-wrap: wrap; gap: 0; }
+  .filter-main .filter-q input { flex: 1 1 100%; }
   h1 { font-size: min(var(--title-phone), 13vw); }
   h2 { font-size: min(var(--section), 9vw); }
   button, .button, fieldset.choices label.choice-box { padding-inline: var(--space-2); }

@@ -44,8 +44,8 @@
         <input id="name" name="name" type="text" maxlength="100" required th:value="${name}" th:attr="aria-invalid=${errorField == 'name'} ? 'true', aria-describedby=${errorField == 'name'} ? 'name-error'">
         <p th:replace="~{fragments :: fieldError('name')}"></p>
       </div>
-      <th:block th:replace="~{fragments :: choices('scope', 'account.field.scope', ${scopes}, ${scope}, 'scope.', null)}"></th:block>
-      <th:block th:replace="~{fragments :: choices('kind', 'account.field.kind', ${kinds}, ${kind}, 'kind.', 'account.debtHint')}"></th:block>
+      <th:block th:replace="~{fragments :: choices('scope', 'account.field.scope', ${scopes}, ${scope}, 'scope.', 'account.scopeHint')}"></th:block>
+      <th:block th:replace="~{fragments :: choices('kind', 'account.field.kind', ${kinds}, ${kind}, 'kind.', 'account.kindHint')}"></th:block>
       <th:block th:if="${account == null}"><th:block th:replace="~{fragments :: choices('source', 'account.field.source', ${sources}, ${source}, 'source.', 'account.sourceHint')}"></th:block></th:block>
       <div class="field">
         <label for="iban" th:text="#{account.field.iban}"></label>

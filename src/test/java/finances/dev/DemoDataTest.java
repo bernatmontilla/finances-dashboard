@@ -632,6 +632,28 @@ class DemoDataTest {
         assertThat(plain).as("every plain http line of the sources page has its help").isEqualTo(sources.split("\\(plain http\\)", -1).length - 1);
     }
 
+    @Test
+    void theFormsExplainTheirProductWords() throws Exception {
+        fillOnce();
+        String whose = "your own, or that of your business";
+        assertThat(visibleText(page("/accounts/" + anyId("account") + "/edit"))).contains(whose).contains("not counted as free to spend");
+        assertThat(visibleText(page("/reservations/" + anyId("reservation") + "/edit"))).contains(whose).contains("Money you set aside for a bill that is still to come.");
+        String fixedCost = page("/fixed-costs/" + anyId("fixed_cost") + "/edit");
+        assertThat(visibleText(fixedCost)).contains(whose).contains("A bill that keeps coming back");
+        assertThat(fixedCost).contains("the app finds the payment and marks the bill as paid");
+        assertThat(visibleText(page("/income/" + anyId("income_source where builtin is null") + "/edit"))).contains("Where money comes in from").contains("It pays ");
+        assertThat(visibleText(page("/rules/" + anyId("category_rule") + "/edit"))).contains("the shop, company or person on the other side of the payment");
+        assertThat(page("/transfers/own-ibans/" + anyId("own_iban") + "/edit")).contains("<details class=\"help\">").contains("money you moved yourself");
+        assertThat(visibleText(page("/rules/clear-limits"))).contains("since that account changed between private and business").doesNotContain("scope");
+        long out = jdbc.sql("select min(id) from transactions where amount_cents < 0").query(Long.class).single();
+        String split = page("/transactions/" + out + "/split");
+        assertThat(split).containsOnlyOnce("id=\"person-hint\"").contains("aria-describedby=\"person-hint\"").contains("so it is not your spending");
+    }
+
+    private long anyId(String table) {
+        return jdbc.sql("select min(id) from " + table).query(Long.class).single();
+    }
+
     private static String visibleText(String html) {
         String text = html.replaceAll("(?s)<!--.*?-->", "");
         String previous;

@@ -4,6 +4,7 @@ import finances.accounts.FixedCostBasis;
 import finances.accounts.IncomeMonth;
 import finances.accounts.IncomeSource;
 import finances.money.Freshness;
+import finances.money.Money;
 import finances.sync.FreshnessService;
 import java.time.LocalDate;
 import java.time.YearMonth;
@@ -37,7 +38,7 @@ final class IncomeViews {
 
     /**
      * One source this month. {@code expected} is null when nothing is expected; {@code expectedPlain} is the typed form of an irregular
-     * source's expected amount ({@code ""} for none). {@code difference} is received minus expected; {@code differenceCode} is
+     * source's expected amount ({@code ""} for none). {@code difference} is how far received is from expected, without a sign; {@code differenceCode} says which way:
      * {@code above}, {@code below} or {@code even}.
      */
     record SourceRow(long id, String name, boolean repeating, String amount, String rhythmKey, String payer, String expected,
@@ -193,7 +194,7 @@ final class IncomeViews {
         return new SourceRow(source.id(), source.name(), source.isRepeating(), source.amount() == null ? null : source.amount().format(),
                 source.rhythm() == null ? null : "rhythm." + source.rhythm().code(), payer,
                 month.expected().map(m -> m.format()).orElse(null), month.expected().map(m -> AccountsController.plainAmount(m)).orElse(""),
-                month.received().format(), month.difference().format(), difference > 0 ? "above" : difference < 0 ? "below" : "even",
+                month.received().format(), Money.eur(Math.abs(difference)).format(), difference > 0 ? "above" : difference < 0 ? "below" : "even",
                 month.rows().stream().map(r -> received(r, today)).toList(), source.builtIn(), month.percent().isPresent() ? month.percent().getAsInt() : null,
                 month.paused(), pausedNow);
     }

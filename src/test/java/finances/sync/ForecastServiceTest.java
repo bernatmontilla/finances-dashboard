@@ -1112,6 +1112,30 @@ class ForecastServiceTest {
         assertThat(h.fixedCosts.arrivedPayments(YearMonth.of(2026, 12), YearMonth.of(2027, 3))).as("paused and skipped: ordinary spending").isEmpty();
     }
 
+    /** The charges of all fixed costs come from one read: each cost still gets its own only. */
+    @Test
+    void everyFixedCostFindsOnlyThePaymentsOfItsOwnCounterpartyAndAccount() {
+        long groceries = category("Groceries");
+        Account other = account("Sample Savings Bank current", 50_000);
+        h.fixedCosts.create("By name", Scope.PRIVATE, eur("80.00"), Rhythm.MONTHLY, day("2027-01-12"), "Example  ENERGY", null, null);
+        h.fixedCosts.create("By IBAN on one account", Scope.PRIVATE, eur("80.00"), Rhythm.MONTHLY, day("2027-01-12"), "Example Telecom",
+                "NL80SHOP0000000102", other.id());
+        h.fixedCosts.create("By the clean IBAN", Scope.PRIVATE, eur("80.00"), Rhythm.MONTHLY, day("2027-01-12"), null, "NL53SHOP0000000103", null);
+        long byName = book(everyday, "2027-02-11", -9_800, groceries, "NL10SHOP0000000101");
+        h.jdbc.sql("update transactions set counterparty_name = 'example energy' where id = ?").param(byName).update();
+        long onItsAccount = book(other, "2027-02-12", -9_700, groceries, "NL80SHOP0000000102");
+        book(everyday, "2027-02-12", -9_600, groceries, "NL80SHOP0000000102");
+        long clean = book(everyday, "2027-02-13", -9_500, groceries, "NL10SHOP0000000101");
+        long notDerived = book(everyday, "2027-02-14", -9_400, groceries, "NL10SHOP0000000101");
+        h.jdbc.sql("update transactions set counterparty_name = 'Card reader', clean_counterparty_iban = 'nl53 shop 0000000103', clean_version = 1 where id = ?")
+                .param(clean).update();
+        h.jdbc.sql("update transactions set counterparty_name = 'Card reader', clean_counterparty_iban = 'NL53SHOP0000000103', clean_version = null where id = ?")
+                .param(notDerived).update();
+        book(everyday, "2027-02-25", -9_300, groceries, "NL53SHOP0000000103"); // of the counterparty, outside the week around the date
+
+        assertThat(h.fixedCosts.arrivedPayments(YearMonth.of(2027, 2), YearMonth.of(2027, 2))).containsExactlyInAnyOrder(byName, onItsAccount, clean);
+    }
+
     @Test
     void refundsLargerThanTheSpendingGiveNoAverageAndNoHistoryGivesNone() {
         long eatingOut = category("Eating out");

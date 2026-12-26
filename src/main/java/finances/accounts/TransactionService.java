@@ -1,5 +1,7 @@
 package finances.accounts;
 
+import static finances.data.VisitMemory.once;
+
 import finances.money.Money;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
@@ -228,7 +230,8 @@ public class TransactionService {
 
     /** How many transactions the account holds, removed ones included (the private-expenses status). */
     public long storedCount(long accountId) {
-        return jdbc.sql("select count(*) from transactions where account_id = ?").param(accountId).query(Long.class).single();
+        return once(() -> jdbc.sql("select count(*) from transactions where account_id = ?").param(accountId).query(Long.class).single(),
+                this, "storedCount", accountId);
     }
 
     /** How many transactions of the account are counted, that is not marked as no longer reported (the private-expenses source change, issue #681). */
@@ -862,6 +865,10 @@ public class TransactionService {
      * reports: how far back the transactions of an account reach (an account without such a row is not in the map).
      */
     public Map<Long, LocalDate> firstBooked() {
+        return new HashMap<>(once(this::readFirstBooked, this, "firstBooked"));
+    }
+
+    private Map<Long, LocalDate> readFirstBooked() {
         Map<Long, LocalDate> first = new HashMap<>();
         // One step into the index per account, up to its first such row; "min ... group by" reads every transaction there is.
         jdbc.sql("select a.id, (select t.booking_date from transactions t where t.account_id = a.id and t.status = 'booked' and t.is_transfer = 0"
@@ -1149,10 +1156,10 @@ public class TransactionService {
     }
 
     public Transaction get(long id) {
-        return jdbc.sql(SELECT + " where t.id = ?")
+        return once(() -> jdbc.sql(SELECT + " where t.id = ?")
                 .param(id)
                 .query((rs, row) -> transaction(rs))
-                .optional()
+                .optional(), this, "get", id)
                 .orElseThrow(() -> new TransactionException(TransactionException.Reason.NOT_FOUND));
     }
 
@@ -1191,12 +1198,16 @@ public class TransactionService {
      * transaction of any status. An account that only ever has typed balances is not one. One query.
      */
     public Set<Long> accountsThatDeliver() {
-        return new HashSet<>(jdbc.sql("select a.id from account a where a.source in ('bank', 'bookkeeping')"
-                + " or exists (select 1 from transactions t where t.account_id = a.id)").query(Long.class).list());
+        return new HashSet<>(once(() -> jdbc.sql("select a.id from account a where a.source in ('bank', 'bookkeeping')"
+                + " or exists (select 1 from transactions t where t.account_id = a.id)").query(Long.class).list(), this, "accountsThatDeliver"));
     }
 
     /** The same for every account that has had a delivery, keyed by account id. */
     public Map<Long, Instant> lastDelivered() {
+        return new HashMap<>(once(this::readLastDelivered, this, "lastDelivered"));
+    }
+
+    private Map<Long, Instant> readLastDelivered() {
         Map<Long, Instant> delivered = new HashMap<>();
         jdbc.sql("select id, transactions_delivered_at from account where transactions_delivered_at is not null")
                 .query((rs, row) -> {

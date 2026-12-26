@@ -1,6 +1,7 @@
 package finances.accounts;
 
 import finances.money.Money;
+import finances.money.Regional;
 import java.time.Instant;
 import java.time.LocalDate;
 
@@ -14,7 +15,12 @@ public record DebtTerms(long id, long accountId, LocalDate appliesFrom, long rat
         return payment.isZero();
     }
 
-    /** The rate as typed back: {@code 2.565}, always three decimals. */
+    /** The rate as a person reads and types it: {@code 2.565}, or {@code 2,565} in a language with a decimal comma. */
+    public String typedRate() {
+        return Regional.language().decimalText(rateText());
+    }
+
+    /** The rate for a file: {@code 2.565}, always three decimals. */
     public String rateText() {
         return rateThousandths / 1000 + "." + String.format("%03d", rateThousandths % 1000);
     }

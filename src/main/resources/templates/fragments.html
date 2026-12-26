@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en" th:with="themeValue=${@theme.value()}" th:data-theme="${themeValue}">
+<html lang="en" th:lang="${#locale.language}" th:with="themeValue=${@theme.value()}" th:data-theme="${themeValue}">
 <!-- The shared layout (issue #78): every page takes its head, its navigation and its footer from here. -->
 <head th:fragment="pageHead(title)">
   <meta charset="utf-8">
@@ -569,6 +569,12 @@
     <th:block th:if="${setup.start}">
       <h2 id="setup-title" th:text="#{setup.title}"></h2>
       <p class="muted" th:text="#{setup.intro}"></p>
+      <!-- The other languages in their own words: who needs one cannot read this page. -->
+      <form method="post" th:action="@{/settings/language}" class="setup-language">
+        <input type="hidden" name="from" th:value="'today'">
+        <span th:text="#{setup.language}"></span>
+        <button th:each="code : ${@regional.otherLanguages()}" type="submit" class="link" name="language" th:value="${code}" th:lang="${code}" th:text="#{'language.option.' + ${code}}"></button>
+      </form>
       <p><span th:text="#{setup.currency(${@regional.name()})}"></span> <a th:if="${@regional.canChange()}" th:href="@{/settings/appearance#currency}" th:text="#{setup.currency.change}"></a></p>
       <div th:replace="~{fragments :: setupSteps(${setup})}"></div>
     </th:block>

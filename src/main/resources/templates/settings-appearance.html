@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en" th:with="themeValue=${@theme.value()}" th:data-theme="${themeValue}">
+<html lang="en" th:lang="${#locale.language}" th:with="themeValue=${@theme.value()}" th:data-theme="${themeValue}">
 <head th:replace="~{fragments :: pageHead(~{::title})}">
   <title th:text="#{nav.settings.appearance}"></title>
 </head>
@@ -10,9 +10,18 @@
     <div th:replace="~{fragments :: settingsTabs('appearance')}"></div>
     <p class="purpose" th:text="#{theme.purpose}"></p>
     <p th:replace="~{fragments :: error}"></p>
+    <p th:if="${languageSaved}" class="notice" role="status" th:text="#{language.saved}"></p>
     <p th:if="${themeSaved}" class="notice" role="status" th:text="#{theme.saved}"></p>
     <p th:if="${pagesSaved}" class="notice" role="status" th:text="#{pages.saved}"></p>
     <p th:if="${currencySaved}" class="notice" role="status" th:text="#{region.currency.saved}"></p>
+    <section>
+      <form method="post" th:action="@{/settings/language}">
+        <th:block th:replace="~{fragments :: choices('language', 'language.legend', ${languageCodes}, ${languageChoice}, 'language.option.', 'language.intro')}"></th:block>
+        <p class="actions">
+          <button type="submit" class="filled" th:text="#{language.save}"></button>
+        </p>
+      </form>
+    </section>
     <section id="currency">
       <!-- Only before the first amount (docs/decisions/main-currency.md): nothing is converted, so a later change would give every figure another meaning. -->
       <form th:if="${currencyCanChange}" method="post" th:action="@{/settings/currency}">

@@ -5,6 +5,7 @@ import finances.accounts.BalanceEntry;
 import finances.money.BalanceSeries;
 import finances.money.Money;
 import finances.money.MonthlyReview;
+import finances.money.Regional;
 import finances.money.Runway;
 import finances.sync.BusinessRunwayService;
 import finances.sync.FreshnessService;
@@ -186,7 +187,7 @@ final class RunwayViews {
         if (!open.isEmpty()) {
             segments.add(new BalanceSeries.Segment(open));
         }
-        return known < 2 ? null : LineChart.ofNumbers(segments, tenths -> tenths / 10 + "." + tenths % 10).orElse(null);
+        return known < 2 ? null : LineChart.ofNumbers(segments, tenths -> Regional.language().decimalText(tenths / 10 + "." + tenths % 10)).orElse(null);
     }
 
     /** The average spending, shown whenever there is one to show (also while a balance is unknown), also when it is zero or below. */

@@ -157,8 +157,9 @@ bind the code.
 - Domain rules live in the domain packages under `finances` (`money`, `accounts`, `sync`,
   `importing`, `backup`), never in controllers or templates. A calculation that ends up on a
   page has a unit test that does not start the web layer.
-- Every text a user sees is in `messages.properties` (English), never in a template or in Java;
-  a guard test enforces it.
+- Every text a user sees is in `messages.properties` (English), never in a template or in Java, and
+  in Dutch and Spanish in `messages_nl.properties` and `messages_es.properties` in the same PR, with
+  the words of `docs/decisions/languages.md`; guard tests enforce it.
 - Every page works at phone width (360 px) without horizontal scrolling, uses the whole screen on a
   laptop, and works in light and dark. It follows *Look and use* in `docs/product/PRODUCT.md`:
   number first and details folded, colour never alone, WCAG 2.2 AA, and it works without the one

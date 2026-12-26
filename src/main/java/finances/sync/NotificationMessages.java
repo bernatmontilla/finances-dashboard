@@ -1,20 +1,20 @@
 package finances.sync;
 
 import finances.money.Money;
+import finances.money.Regional;
 import finances.money.SpendingSignals;
 import java.text.MessageFormat;
 import java.time.LocalDate;
 import java.time.YearMonth;
 import java.util.List;
 import java.util.Locale;
-import java.util.ResourceBundle;
 
 /**
  * Builds the message of each kind of notification, from the facts of the event and the owner's switch <em>include amounts and names</em>
  * (docs/decisions/arch-notifications-ntfy.md). By default a message names the kind of event and the owner's own labels for a category, budget or
  * savings goal, never an amount, counterparty, fixed-cost or account name, person or IBAN; with the switch on it may add amounts and fixed-cost,
  * account and counterparty names; a person's name and an IBAN are never in a message. {@code NotificationPrivacyTest} builds every kind with the
- * switch off and on and fails for a kind it has no fixture for. The texts are in {@code messages.properties}, like every text a person reads.
+ * switch off and on and fails for a kind it has no fixture for. The texts are in the message files, like every text a person reads, and in the language of the installation.
  */
 public final class NotificationMessages {
 
@@ -297,10 +297,10 @@ public final class NotificationMessages {
     }
 
     private static String format(String key, Object... arguments) {
-        return new MessageFormat(text(key), Locale.ROOT).format(arguments);
+        return new MessageFormat(text(key), Regional.locale()).format(arguments);
     }
 
     private static String text(String key) {
-        return ResourceBundle.getBundle("messages", Locale.ROOT).getString(key);
+        return Regional.language().text(key);
     }
 }

@@ -7,9 +7,9 @@ import java.util.Set;
 import java.util.TreeSet;
 
 /**
- * What is the same for every amount of one installation: its currency ({@code docs/decisions/main-currency.md}). An installation has exactly one, so
- * it is held here once instead of being handed to every calculation. The database is where it is kept; {@code finances.settings.RegionalService} is the
- * only one that writes it here (at start-up, on every page and when the owner changes it). Until then, and in tests of a calculation, it is the euro.
+ * What is the same for every amount and every page of one installation: its currency ({@code docs/decisions/main-currency.md}) and its language
+ * ({@code docs/decisions/languages.md}). An installation has exactly one of each, so they are held here once instead of being handed to every calculation. The database is where it is kept; {@code finances.settings.RegionalService} is the
+ * only one that writes it here (at start-up, on every page and when the owner changes it). Until then, and in tests of a calculation, it is the euro in English.
  */
 public final class Regional {
 
@@ -23,6 +23,7 @@ public final class Regional {
     private static final Set<String> SUPPORTED = supportedCodes();
 
     private static volatile String currency = DEFAULT_CURRENCY;
+    private static volatile Language language = Language.ENGLISH;
 
     private Regional() {
     }
@@ -38,6 +39,21 @@ public final class Regional {
             throw new UnsupportedCurrencyException();
         }
         currency = code;
+    }
+
+    /** The language every page, message and amount is written in. */
+    public static Language language() {
+        return language;
+    }
+
+    /** {@link #language()} for what Java names or writes itself: months, countries, currencies. */
+    public static Locale locale() {
+        return language.locale();
+    }
+
+    /** Takes over what the installation's database says. */
+    public static void useLanguage(Language chosen) {
+        language = chosen;
     }
 
     /**

@@ -456,7 +456,7 @@ public class IncomeService {
     /**
      * Makes sure the built-in source "Paid by the business" exists (issue #296); does nothing when it does. The private-expenses service
      * calls it when an expense is stored, and the migration V30 adds it for an installation that already holds some. A source made again
-     * takes the name the owner last chose for it (issue #623, {@code business_paid_name}), else {@link #BUSINESS_PAID_NAME}.
+     * takes the name the owner last chose for it (issue #623, {@code business_paid_name}), else {@link #BUSINESS_PAID_NAME} in the installation's language.
      */
     @Transactional
     public void ensureBusinessPaidSource() {
@@ -464,7 +464,7 @@ public class IncomeService {
                 insert into income_source (name, kind, builtin, created_at, currency)
                 select ifnull((select name from business_paid_name where id = 1), ?), 'irregular', ?, ?, ?
                 where not exists (select 1 from income_source where builtin = ?)""")
-                .params(BUSINESS_PAID_NAME, BUSINESS_PAID, now(), Regional.currency(), BUSINESS_PAID).update();
+                .params(Regional.language().text("builtin.income.businessPaid"), BUSINESS_PAID, now(), Regional.currency(), BUSINESS_PAID).update();
     }
 
     /** Changes a source. Its kind never changes: remove it and add another. Expected amounts and the owner's choices stay. */

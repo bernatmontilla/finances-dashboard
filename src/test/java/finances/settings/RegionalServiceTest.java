@@ -3,6 +3,7 @@ package finances.settings;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import finances.money.Language;
 import finances.money.Regional;
 import java.nio.file.Path;
 import java.util.List;
@@ -16,7 +17,7 @@ import org.springframework.jdbc.datasource.DataSourceTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.sqlite.SQLiteDataSource;
 
-/** The currency of the installation (docs/decisions/main-currency.md) on a real, migrated SQLite file, without the web layer. Fictional data only. */
+/** The currency (docs/decisions/main-currency.md) and the language (docs/decisions/languages.md) of the installation on a real, migrated SQLite file, without the web layer. Fictional data only. */
 class RegionalServiceTest {
 
     @TempDir
@@ -38,6 +39,84 @@ class RegionalServiceTest {
     @AfterEach
     void backToTheDefault() {
         Regional.useCurrency(Regional.DEFAULT_CURRENCY);
+        Regional.useLanguage(Language.ENGLISH);
+    }
+
+    private List<String> categories() {
+        return jdbc.sql("select name from category order by id").query(String.class).list();
+    }
+
+    @Test
+    void theStarterCategoriesAreTheOnesTheMessagesName() {
+        assertThat(RegionalService.STARTER_CATEGORIES.stream().map(key -> Language.ENGLISH.text("builtin.category." + key)).toList()).isEqualTo(categories());
+        assertThat(jdbc.sql("select id from category order by id").query(Integer.class).list()).as("they are found by their id")
+                .isEqualTo(java.util.stream.IntStream.rangeClosed(1, RegionalService.STARTER_CATEGORIES.size()).boxed().toList());
+    }
+
+    @Test
+    void aNewLanguageIsKeptAndTheNamesTheApplicationGaveGoAlong() {
+        jdbc.sql("insert into account (id, name, scope, kind, source, created_at) values (1, 'Private expenses (bookkeeping)', 'private', 'current', 'bookkeeping', 'x')").update();
+        jdbc.sql("insert into income_source (name, kind, builtin, created_at) values ('Paid by the business', 'irregular', 'business_paid', 'x')").update();
+
+        regional.chooseLanguage(Language.DUTCH);
+
+        assertThat(Regional.language()).isEqualTo(Language.DUTCH);
+        assertThat(categories()).containsExactly("Boodschappen", "Wonen", "Energie", "Gezondheid", "Winkelen", "Uit eten", "Verzekeringen", "Telecom", "Vervoer",
+                "Abonnementen", "Inkomsten", "Belastingen", "Zakelijke kosten");
+        assertThat(jdbc.sql("select name from account").query(String.class).single()).isEqualTo("Privé-uitgaven (boekhouding)");
+        assertThat(jdbc.sql("select name from income_source").query(String.class).single()).isEqualTo("Betaald door de zaak");
+        Regional.useLanguage(Language.ENGLISH);
+        regional.refresh();
+        assertThat(Regional.language()).as("read again from the database, as after a restart or a restore").isEqualTo(Language.DUTCH);
+
+        regional.chooseLanguage(Language.SPANISH);
+        assertThat(categories()).contains("Supermercado", "Energía", "Gastos del negocio");
+        regional.chooseLanguage(Language.ENGLISH);
+        assertThat(categories()).contains("Groceries", "Energy", "Business costs").doesNotContain("Supermercado");
+    }
+
+    @Test
+    void aNameOfTheOwnerNeverChangesWithTheLanguage() {
+        jdbc.sql("update category set name = 'Food' where name = 'Groceries'").update();
+        jdbc.sql("insert into category (name, created_at) values ('WONEN', 'x'), ('Hobby', 'x'), ('Energía verde', 'x')").update();
+        jdbc.sql("insert into account (id, name, scope, kind, source, created_at) values (1, 'Private expenses (bookkeeping)', 'private', 'current', 'manual', 'x')").update();
+        jdbc.sql("insert into income_source (name, kind, builtin, created_at) values ('Paid by the business', 'irregular', 'business_paid', 'x')").update();
+        jdbc.sql("insert into business_paid_name (id, name, changed_at) values (1, 'Paid by the business', 'x')").update();
+
+        regional.chooseLanguage(Language.DUTCH);
+
+        assertThat(categories()).as("its own name, and a starter whose new name is taken").contains("Food", "Housing", "WONEN", "Hobby", "Energía verde", "Energie")
+                .doesNotContain("Boodschappen", "Wonen");
+        assertThat(jdbc.sql("select name from account").query(String.class).single()).as("an account of the owner").isEqualTo("Private expenses (bookkeeping)");
+        assertThat(jdbc.sql("select name from income_source").query(String.class).single()).as("a name the owner chose").isEqualTo("Paid by the business");
+    }
+
+    @Test
+    void aCategoryTheOwnerMadeIsNotTakenForAStarterOfTheSameName() {
+        jdbc.sql("update category set name = 'Food' where name = 'Groceries'").update();
+        jdbc.sql("insert into category (name, created_at) values ('Boodschappen', 'x')").update();
+
+        regional.chooseLanguage(Language.DUTCH);
+        regional.chooseLanguage(Language.ENGLISH);
+
+        assertThat(categories()).contains("Food", "Boodschappen").doesNotContain("Groceries");
+    }
+
+    @Test
+    void aStarterThatHadToKeepItsNameStillGoesAlongLater() {
+        jdbc.sql("insert into category (name, created_at) values ('Gezondheid', 'x')").update();
+
+        regional.chooseLanguage(Language.DUTCH);
+        assertThat(categories()).contains("Health", "Gezondheid");
+        regional.chooseLanguage(Language.SPANISH);
+        assertThat(categories()).contains("Salud", "Gezondheid").doesNotContain("Health");
+    }
+
+    @Test
+    void aLanguageThisVersionDoesNotKnowIsReadAsEnglish() {
+        jdbc.sql("update appearance set language = 'xx'").update();
+        regional.refresh();
+        assertThat(Regional.language()).isEqualTo(Language.ENGLISH);
     }
 
     private void account() {

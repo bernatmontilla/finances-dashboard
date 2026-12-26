@@ -108,7 +108,7 @@ public class AccountService {
         if (existing.isPresent()) {
             return existing.get();
         }
-        return insert(BOOKKEEPING_ACCOUNT_NAME, Scope.PRIVATE, Kind.CURRENT, null, Source.BOOKKEEPING);
+        return insert(Regional.language().text("builtin.account.bookkeeping"), Scope.PRIVATE, Kind.CURRENT, null, Source.BOOKKEEPING);
     }
 
     /**

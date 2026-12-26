@@ -38,7 +38,7 @@ class DesignGuardTest {
 
     @Test
     void noMessageValueSaysStale() {
-        assertThat(staleWords(ResourceBundle.getBundle("messages"))).as("messages that show the word stale: say out of date").isEmpty();
+        assertThat(staleWords(ResourceBundle.getBundle("messages", java.util.Locale.ROOT))).as("messages that show the word stale: say out of date").isEmpty();
     }
 
     @Test
@@ -347,7 +347,7 @@ class DesignGuardTest {
     @Test
     void noTemplateAndNoMessageWritesTheSignOfAnAmount() throws IOException {
         assertThat(signsInTemplates(Path.of("src/main/resources/templates"))).as("a sign comes from AmountText.signed only").isEmpty();
-        assertThat(signsInMessages(ResourceBundle.getBundle("messages"), SIGN_ALLOWED)).as("a message with a sign before a placeholder").isEmpty();
+        assertThat(signsInMessages(ResourceBundle.getBundle("messages", java.util.Locale.ROOT), SIGN_ALLOWED)).as("a message with a sign before a placeholder").isEmpty();
     }
 
     @Test
@@ -510,7 +510,7 @@ class DesignGuardTest {
     void aWarningNoticeDrawsItsOwnSignAndItsMessageDoesNotRepeatIt() throws IOException {
         String css = COMMENT.matcher(Files.readString(CSS)).replaceAll("");
         assertThat(css).as("the warning component draws the sign").containsPattern("\\.notice\\.warning::before \\{[^}]*content: \"\\\\26A0\"");
-        ResourceBundle messages = ResourceBundle.getBundle("messages");
+        ResourceBundle messages = ResourceBundle.getBundle("messages", java.util.Locale.ROOT);
         List<String[]> notices = new ArrayList<>();
         try (Stream<Path> files = Files.walk(Path.of("src/main/resources/templates"))) {
             for (Path file : files.filter(f -> f.toString().endsWith(".html")).toList()) {

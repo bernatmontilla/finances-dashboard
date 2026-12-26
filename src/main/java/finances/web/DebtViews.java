@@ -89,7 +89,7 @@ public record DebtViews(String kindKey, String kindCode, String kindHintKey, Lis
     static DebtViews of(DebtKind kind, List<DebtTerms> terms, List<BalanceEntry> days, LocalDate today, DebtLender lender, List<DebtProposal> proposals,
             List<DebtLink> links, List<DebtProposal> dismissed) {
         List<TermsRow> rows = terms.reversed().stream()
-                .map(t -> new TermsRow(t.id(), DateText.longDate(t.appliesFrom()), t.rateText(), t.isPause() ? "" : t.payment().format(), t.isPause()))
+                .map(t -> new TermsRow(t.id(), DateText.longDate(t.appliesFrom()), t.typedRate(), t.isPause() ? "" : t.payment().format(), t.isPause()))
                 .toList();
         List<Line> lines = new ArrayList<>();
         if (days.isEmpty()) {

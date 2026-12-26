@@ -138,7 +138,7 @@ public class RunwayService {
         Optional<FixedCostBasis> basis = budgets.basis();
         if (!hasSavings) {
             return new Estimate(thisMonth, today, false, !investmentLines.isEmpty(), Runway.tooLarge(0), Runway.tooLarge(0), OptionalLong.empty(),
-                    OptionalLong.empty(), List.of(), List.of(), Money.eur(0), Money.eur(0), lines, List.of(), basis, List.of());
+                    OptionalLong.empty(), List.of(), List.of(), Money.ofCents(0), Money.ofCents(0), lines, List.of(), basis, List.of());
         }
         Optional<YearMonth> historyStart = reviews.historyStart();
         int n = MonthlyReview.averageMonths(thisMonth, historyStart);
@@ -215,7 +215,7 @@ public class RunwayService {
         } catch (ArithmeticException e) {
             return null;
         }
-        return Money.eur(total);
+        return Money.ofCents(total);
     }
 
     /**

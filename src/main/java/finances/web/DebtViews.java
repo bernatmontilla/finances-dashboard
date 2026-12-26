@@ -134,7 +134,7 @@ public record DebtViews(String kindKey, String kindCode, String kindHintKey, Lis
             } else if (d.cents() == 0) {
                 lines.add(Line.of("debt.difference.none", on));
             } else {
-                lines.add(Line.of("debt.difference", d.cents() > 0 ? "+" + Money.eur(d.cents()).format() : "\u2212" + Money.eur(-d.cents()).format(), on)); // U+2212: no line break after it
+                lines.add(Line.of("debt.difference", d.cents() > 0 ? "+" + Money.ofCents(d.cents()).format() : "\u2212" + Money.ofCents(-d.cents()).format(), on)); // U+2212: no line break after it
             }
         });
 
@@ -143,9 +143,9 @@ public record DebtViews(String kindKey, String kindCode, String kindHintKey, Lis
                 if (y.tooLarge()) {
                     lines.add(Line.plain("debt.interest.tooLarge", Integer.toString(year)));
                 } else if (y.from().getMonthValue() == 1) {
-                    lines.add(Line.of("debt.interest.year", Integer.toString(year), Money.eur(y.cents()).format(), on));
+                    lines.add(Line.of("debt.interest.year", Integer.toString(year), Money.ofCents(y.cents()).format(), on));
                 } else {
-                    lines.add(Line.of("debt.interest.yearFrom", Integer.toString(year), Money.eur(y.cents()).format(), on, DateText.monthAndYear(y.from())));
+                    lines.add(Line.of("debt.interest.yearFrom", Integer.toString(year), Money.ofCents(y.cents()).format(), on, DateText.monthAndYear(y.from())));
                 }
             }, () -> lines.add(Line.plain("debt.interest.none", Integer.toString(year))));
         }
@@ -154,7 +154,7 @@ public record DebtViews(String kindKey, String kindCode, String kindHintKey, Lis
         switch (projection.outcome()) {
             case PAID_OFF -> {
                 lines.add(Line.of("debt.payoff", DateText.monthAndYear(YearMonth.from(projection.payoff())), on));
-                lines.add(Line.of("debt.toPay", Money.eur(projection.interestToPay()).format(), on));
+                lines.add(Line.of("debt.toPay", Money.ofCents(projection.interestToPay()).format(), on));
             }
             case ALREADY_PAID -> lines.add(Line.of("debt.payoff.paid", on));
             case TOO_LONG -> lines.add(Line.of("debt.payoff.tooLong", on));
@@ -176,7 +176,7 @@ public record DebtViews(String kindKey, String kindCode, String kindHintKey, Lis
             if (t.tooLarge()) {
                 lines.add(Line.plain("debt.calculated.tooLarge"));
             } else {
-                lines.add(Line.of("debt.calculated", Money.eur(t.cents()).format(), on, DateText.longDate(t.newestPaid())));
+                lines.add(Line.of("debt.calculated", Money.ofCents(t.cents()).format(), on, DateText.longDate(t.newestPaid())));
             }
         }, () -> lines.add(Line.plain("debt.calculated.none", on)));
         List<YearMonth> assumed = DebtSchedule.assumedMonths(balances, terms, paid, today);

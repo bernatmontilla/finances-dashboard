@@ -59,13 +59,13 @@ public final class BusinessFixedCostsSummary {
         long perYear = 0;
         for (Entry entry : entries) {
             Cost cost = entry.cost();
-            if (!Money.EUR.equals(cost.amount().currency())) {
-                throw new IllegalArgumentException("Business fixed costs are in euro.");
+            if (!Regional.currency().equals(cost.amount().currency())) {
+                throw new IllegalArgumentException("Business fixed costs are in the installation's currency.");
             }
             perYear = Math.addExact(perYear, cost.rhythm().yearlyCents(cost.amount().cents()));
         }
         List<Entry> toCome = entries.stream().filter(Entry::stillToCome).toList();
-        return new Summary(entries, toCome, Money.eur(Math.ceilDiv(perYear, 12L)), Money.eur(perYear),
+        return new Summary(entries, toCome, Money.ofCents(Math.ceilDiv(perYear, 12L)), Money.ofCents(perYear),
                 Money.sum(toCome.stream().map(entry -> entry.cost().amount()).toList()));
     }
 }

@@ -4,6 +4,7 @@ import finances.accounts.IncomeException.Reason;
 import finances.accounts.RepeatingCharges.Charge;
 import finances.accounts.RepeatingCharges.Run;
 import finances.money.Money;
+import finances.money.Regional;
 import finances.money.Rhythm;
 import java.sql.ResultSet;
 import java.sql.SQLException;
@@ -102,7 +103,7 @@ public class IncomeProposalService {
                     long proposalId = rs.getLong(1);
                     if (open.contains(proposalId)) {
                         result.computeIfAbsent(proposalId, k -> new ArrayList<>()).add(new IncomeProposalCharge(rs.getLong(2),
-                                LocalDate.parse(rs.getString(3)), Money.eur(rs.getLong(4)), rs.getString(5)));
+                                LocalDate.parse(rs.getString(3)), Money.ofCents(rs.getLong(4)), rs.getString(5)));
                     }
                 });
         return result;
@@ -118,7 +119,7 @@ public class IncomeProposalService {
         return jdbc.sql("""
                 select id, name, counterparty_name, counterparty_iban, amount_cents, rhythm, first_due, latest_booked, detected_at
                 from income_proposal order by id""").query((rs, row) -> new StoredIncomeProposal(rs.getLong("id"), rs.getString("name"),
-                        rs.getString("counterparty_name"), rs.getString("counterparty_iban"), Money.eur(rs.getLong("amount_cents")),
+                        rs.getString("counterparty_name"), rs.getString("counterparty_iban"), Money.ofCents(rs.getLong("amount_cents")),
                         Rhythm.parse(rs.getString("rhythm")), LocalDate.parse(rs.getString("first_due")),
                         LocalDate.parse(rs.getString("latest_booked")), Instant.parse(rs.getString("detected_at")))).list();
     }
@@ -260,9 +261,10 @@ public class IncomeProposalService {
             if (id == null) {
                 jdbc.sql("""
                         insert into income_proposal (group_key, name, counterparty_name, counterparty_iban, name_key, amount_cents,
-                            kind, rhythm, first_due, latest_booked, detected_at) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""")
+                            kind, rhythm, first_due, latest_booked, detected_at, currency)
+                        values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""")
                         .params(group.key, name, group.name, group.iban, group.nameKey, item.cents(), item.kind().code(), rhythmCode(item),
-                                text(item.firstDue()), item.latestBooked().toString(), at)
+                                text(item.firstDue()), item.latestBooked().toString(), at, Regional.currency())
                         .update();
                 id = jdbc.sql("select id from income_proposal where group_key = ?").param(group.key).query(Long.class).single();
             } else {
@@ -337,7 +339,7 @@ public class IncomeProposalService {
                        p.latest_booked, (select count(*) from income_proposal_charge c where c.proposal_id = p.id) as charges
                 from income_proposal p""").query((rs, row) -> new IncomeProposal(rs.getLong("id"), rs.getString("name"),
                         rs.getString("counterparty_name"), rs.getString("counterparty_iban"), rs.getString("name_key"),
-                        IncomeKind.parse(rs.getString("kind")), Money.eur(rs.getLong("amount_cents")),
+                        IncomeKind.parse(rs.getString("kind")), Money.ofCents(rs.getLong("amount_cents")),
                         rs.getString("rhythm") == null ? null : Rhythm.parse(rs.getString("rhythm")),
                         rs.getString("first_due") == null ? null : LocalDate.parse(rs.getString("first_due")),
                         LocalDate.parse(rs.getString("latest_booked")), rs.getInt("charges"))).list();
@@ -345,6 +347,6 @@ public class IncomeProposalService {
 
     private static IncomeRejection mapRejection(ResultSet rs, int row) throws SQLException {
         return new IncomeRejection(rs.getLong("id"), rs.getString("name"), rs.getString("counterparty_iban"), rs.getString("name_key"),
-                Money.eur(rs.getLong("amount_cents")), Instant.parse(rs.getString("rejected_at")));
+                Money.ofCents(rs.getLong("amount_cents")), Instant.parse(rs.getString("rejected_at")));
     }
 }

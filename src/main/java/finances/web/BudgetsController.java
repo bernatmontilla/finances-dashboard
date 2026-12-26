@@ -5,6 +5,7 @@ import finances.categories.BudgetException;
 import finances.categories.BudgetService;
 import finances.money.AmountFormatException;
 import finances.money.Money;
+import finances.money.Regional;
 import finances.sync.FreshnessService;
 import jakarta.servlet.http.HttpServletResponse;
 import java.time.DateTimeException;
@@ -96,10 +97,10 @@ class BudgetsController {
             long id = parseId(category);
             long cents = Money.parse(amount).cents();
             if (from.isBlank()) {
-                budgets.set(id, cents, Money.EUR);
+                budgets.set(id, cents, Regional.currency());
                 return "redirect:/budgets";
             }
-            budgets.set(id, cents, Money.EUR, readMonth(from));
+            budgets.set(id, cents, Regional.currency(), readMonth(from));
             return "redirect:/budgets#planned";
         } catch (DateTimeException e) {
             model.addAttribute("errorField", fieldOf("error.budget.month_invalid", rowId));

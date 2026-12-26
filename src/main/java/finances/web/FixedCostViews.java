@@ -537,7 +537,7 @@ final class FixedCostViews {
 
     /** What an amount adds up to in a year, or null when it is charged once a year. */
     private static String perYear(finances.money.Money amount, finances.money.Rhythm rhythm) {
-        return rhythm.perYear() == 1 ? null : finances.money.Money.eur(rhythm.yearlyCents(amount.cents())).format();
+        return rhythm.perYear() == 1 ? null : finances.money.Money.ofCents(rhythm.yearlyCents(amount.cents())).format();
     }
 
     private static FlagRow flagRow(FixedCostFlag flag) {

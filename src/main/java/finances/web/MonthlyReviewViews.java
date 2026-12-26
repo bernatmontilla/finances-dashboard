@@ -248,7 +248,7 @@ final class MonthlyReviewViews {
         List<SourceView> sources = income.sources().stream().map(source -> {
             long difference = source.difference().cents();
             return new SourceView(source.source().name(), source.expected().map(Money::format).orElse(null), source.received().format(),
-                    Money.eur(Math.abs(difference)).format(), difference > 0 ? "above" : difference < 0 ? "below" : "even",
+                    Money.ofCents(Math.abs(difference)).format(), difference > 0 ? "above" : difference < 0 ? "below" : "even",
                     source.rows().stream().map(row -> row(row, false)).toList());
         }).toList();
         return new IncomeView(sources, income.expectedTotal().format(), income.receivedFromSources().format(), income.otherTotal().format(),
@@ -270,7 +270,7 @@ final class MonthlyReviewViews {
         long scale = scale(result.lines(), result.noCategory());
         List<LineView> lines = result.lines().stream().map(line -> line(line, review.leftOut(line.categoryId()), review.month(), scale)).toList();
         return new SpendingView(result.averageMonths(), lines, line(result.noCategory(), review.leftOut(null), review.month(), scale),
-                Money.eur(result.totalSpentCents()).format(), usual(result.totalDifferenceCents(), result.totalAverageCents()),
+                Money.ofCents(result.totalSpentCents()).format(), usual(result.totalDifferenceCents(), result.totalAverageCents()),
                 through(review.month(), today));
     }
 
@@ -285,7 +285,7 @@ final class MonthlyReviewViews {
             return null;
         }
         long cents = difference.getAsLong();
-        return new UsualView("monthlyReview.difference." + code(cents), Money.eur(Math.abs(cents)).format(), Money.eur(average.getAsLong()).format());
+        return new UsualView("monthlyReview.difference." + code(cents), Money.ofCents(Math.abs(cents)).format(), Money.ofCents(average.getAsLong()).format());
     }
 
     /** {@code above}, {@code below} or {@code even}: the sign of a difference as the end of a message key. */
@@ -308,25 +308,25 @@ final class MonthlyReviewViews {
     static LineView line(MonthlyReview.Line line, List<SpendingService.LeftOut> left, YearMonth month, long scale) {
         long leftTotal = left.stream().mapToLong(SpendingService.LeftOut::cents).reduce(0L, Math::addExact);
         long difference = line.differenceCents().orElse(0);
-        return new LineView(line.name(), line.archived(), Money.eur(line.spentCents()).format(),
-                line.averageCents().isPresent() ? Money.eur(line.averageCents().getAsLong()).format() : null,
-                line.differenceCents().isPresent() ? Money.eur(Math.abs(difference)).format() : null, code(difference),
+        return new LineView(line.name(), line.archived(), Money.ofCents(line.spentCents()).format(),
+                line.averageCents().isPresent() ? Money.ofCents(line.averageCents().getAsLong()).format() : null,
+                line.differenceCents().isPresent() ? Money.ofCents(Math.abs(difference)).format() : null, code(difference),
                 categoryHref(month, line.categoryId()),
-                Money.eur(leftTotal).format(), left.stream().map(row -> new RowView(row.transactionId(), DateText.longDate(row.booked()),
-                        row.counterparty(), null, AmountText.signed(Money.eur(row.cents())), null)).toList(),
+                Money.ofCents(leftTotal).format(), left.stream().map(row -> new RowView(row.transactionId(), DateText.longDate(row.booked()),
+                        row.counterparty(), null, AmountText.signed(Money.ofCents(row.cents())), null)).toList(),
                 line.categoryId() == null ? null : CategoryColour.cssClass(line.categoryId()), YearlyReviewViews.bar(line.spentCents(), scale),
                 YearlyReviewViews.bar(line.averageCents().orElse(0), scale));
     }
 
     private static ChangeView change(MonthlyReview.Change change, MonthlyReviewService.Review review) {
         return new ChangeView(change.above() ? "monthlyReview.change.above" : "monthlyReview.change.below", change.name(),
-                Money.eur(Math.abs(change.differenceCents())).format(), categoryHref(review.month(), change.categoryId()),
+                Money.ofCents(Math.abs(change.differenceCents())).format(), categoryHref(review.month(), change.categoryId()),
                 behind(review.behind(change.categoryId())));
     }
 
     static List<PayeeChangeView> behind(List<MonthlyReview.PayeeLine> payees) {
         return payees.stream().map(payee -> new PayeeChangeView("monthlyReview.behind." + code(payee.differenceCents().orElse(0)), payee.name(),
-                Money.eur(Math.abs(payee.differenceCents().orElse(0))).format())).toList();
+                Money.ofCents(Math.abs(payee.differenceCents().orElse(0))).format())).toList();
     }
 
     /** The page of one category in one month (its counterparties, then their payments); {@code none} for no category. */
@@ -335,8 +335,8 @@ final class MonthlyReviewViews {
     }
 
     private static SavingsView savings(MonthlyReview.Result result) {
-        return new SavingsView(Money.eur(result.incomeCents()).format(), Money.eur(result.totalSpentCents()).format(),
-                Money.eur(result.savingsCents()).format(),
+        return new SavingsView(Money.ofCents(result.incomeCents()).format(), Money.ofCents(result.totalSpentCents()).format(),
+                Money.ofCents(result.savingsCents()).format(),
                 result.savingsPercent().isPresent() ? Long.valueOf(result.savingsPercent().getAsLong()) : null, result.savingsCents() < 0);
     }
 

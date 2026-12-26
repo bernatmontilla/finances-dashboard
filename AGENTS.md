@@ -118,7 +118,8 @@ Use the `explorer` subagent for searches across many files, so your own context 
    fixed-cost or account name unless the owner turned on *include amounts and names*; a person's name
    and an IBAN never.
 8. **Money is integer cents (`long`) with a currency**: never `double`, `float` or decimal
-   arithmetic on amounts. Euro only; another currency is refused, not converted. Times are stored
+   arithmetic on amounts. One currency per installation (`Regional.currency()`, the euro unless the
+   owner chose another before the first amount); another one is refused, not converted, and no code names the euro itself. Times are stored
    in UTC, booking dates as plain dates.
 9. **No figure without its age**: every amount that comes from a source is shown with when it was
    last correct, and as stale when the source failed, expired or is too old.

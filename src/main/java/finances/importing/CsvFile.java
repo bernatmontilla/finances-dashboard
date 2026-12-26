@@ -4,6 +4,7 @@ import finances.accounts.DeliveredTransaction;
 import finances.accounts.TransactionStatus;
 import finances.money.AmountFormatException;
 import finances.money.Money;
+import finances.money.Regional;
 import java.nio.ByteBuffer;
 import java.nio.charset.CharacterCodingException;
 import java.nio.charset.CodingErrorAction;
@@ -231,7 +232,7 @@ public final class CsvFile {
                 throw new RowRefused(RefusalReason.DUPLICATE_REFERENCE);
             }
 
-            DeliveredTransaction delivered = new DeliveredTransaction(date, null, cents, Money.EUR, optional(cells, mapping.name()),
+            DeliveredTransaction delivered = new DeliveredTransaction(date, null, cents, Regional.currency(), optional(cells, mapping.name()),
                     optional(cells, mapping.iban()), optional(cells, mapping.description()), TransactionStatus.BOOKED,
                     reference, String.join("\t", cells));
             if (!reference.isEmpty() && conflicts.test(delivered)) {

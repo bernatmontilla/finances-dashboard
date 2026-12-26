@@ -46,7 +46,7 @@ final class HistoryCleanupViews {
 
     static GroupView group(CategoryService.OlderGroup group, List<Category> categories, Suggestions.Suggestion suggestion) {
         Scope scope = group.scope();
-        return new GroupView(scope.code(), group.key(), group.name(), group.count(), Money.eur(group.sumCents()).format(), group.sumCents() > 0,
+        return new GroupView(scope.code(), group.key(), group.name(), group.count(), Money.ofCents(group.sumCents()).format(), group.sumCents() > 0,
                 DateText.longDate(group.first()), DateText.longDate(group.last()), suggestion == null ? null : CategoryViews.suggestionView(suggestion),
                 CategoryViews.optionsFor(categories, scope, null), group.newestId());
     }

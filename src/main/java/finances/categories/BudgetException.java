@@ -13,7 +13,7 @@ public class BudgetException extends RuntimeException {
         LIMIT_ZERO,
         LIMIT_NEGATIVE,
         LIMIT_TOO_LARGE,
-        /** The amount is in a currency other than euro: it is refused, not converted (hard rule 8). */
+        /** The amount is in a currency other than the installation's: it is refused, not converted (hard rule 8). */
         NOT_EURO,
         /** Removing a budget that no limit applies to this month. */
         NO_BUDGET,

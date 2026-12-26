@@ -41,14 +41,14 @@ public record InvestmentViews(String value, String valueDate, boolean hasFlows, 
 
     static List<ProposalRow> proposals(List<InvestmentFlowProposal> proposals) {
         return proposals.stream().map(p -> new ProposalRow(p.transactionId(), !p.amount().isNegative(),
-                Money.eur(Math.abs(p.amount().cents())).format(), DateText.longDate(p.date()), p.otherAccountName(),
-                p.matches().stream().map(f -> new MatchRow(f.id(), Money.eur(Math.abs(f.amount().cents())).format(), DateText.longDate(f.date()))).toList()))
+                Money.ofCents(Math.abs(p.amount().cents())).format(), DateText.longDate(p.date()), p.otherAccountName(),
+                p.matches().stream().map(f -> new MatchRow(f.id(), Money.ofCents(Math.abs(f.amount().cents())).format(), DateText.longDate(f.date()))).toList()))
                 .toList();
     }
 
     static List<RejectedRow> rejected(List<InvestmentFlowRejection> rejections) {
         return rejections.stream().map(r -> new RejectedRow(r.transactionId(), !r.amount().isNegative(),
-                Money.eur(Math.abs(r.amount().cents())).format(), DateText.longDate(r.date()))).toList();
+                Money.ofCents(Math.abs(r.amount().cents())).format(), DateText.longDate(r.date()))).toList();
     }
 
     static InvestmentViews of(List<InvestmentFlow> flows, BalanceEntry newest) {
@@ -56,18 +56,18 @@ public record InvestmentViews(String value, String valueDate, boolean hasFlows, 
         InvestmentResult result = InvestmentResult.of(plain,
                 newest == null ? null : new InvestmentResult.Value(newest.date(), newest.amount().cents()));
         String since = result.putInSince().isPresent() && result.putInSince().getAsLong() != 0
-                ? Money.eur(result.putInSince().getAsLong()).format() : null;
+                ? Money.ofCents(result.putInSince().getAsLong()).format() : null;
         List<FlowRow> rows = flows.reversed().stream()
-                .map(f -> new FlowRow(f.id(), !f.amount().isNegative(), Money.eur(Math.abs(f.amount().cents())).format(), DateText.longDate(f.date()), f.linked()))
+                .map(f -> new FlowRow(f.id(), !f.amount().isNegative(), Money.ofCents(Math.abs(f.amount().cents())).format(), DateText.longDate(f.date()), f.linked()))
                 .toList();
         return new InvestmentViews(
                 newest == null ? null : newest.amount().format(),
                 newest == null ? null : DateText.longDate(newest.date()),
                 !flows.isEmpty(),
-                flows.isEmpty() || result.putIn().isEmpty() ? null : Money.eur(result.putIn().getAsLong()).format(),
-                result.putInAtValue().isPresent() ? Money.eur(result.putInAtValue().getAsLong()).format() : null,
+                flows.isEmpty() || result.putIn().isEmpty() ? null : Money.ofCents(result.putIn().getAsLong()).format(),
+                result.putInAtValue().isPresent() ? Money.ofCents(result.putInAtValue().getAsLong()).format() : null,
                 since,
-                result.gain().isPresent() ? Money.eur(result.gain().getAsLong()).format() : null,
+                result.gain().isPresent() ? Money.ofCents(result.gain().getAsLong()).format() : null,
                 result.tenthsOfPercent().isPresent() ? InvestmentResult.percent(result.tenthsOfPercent().getAsLong()) : null,
                 newest != null && !result.putInBeforeValue(),
                 rows);

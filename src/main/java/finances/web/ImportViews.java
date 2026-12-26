@@ -238,7 +238,7 @@ final class ImportViews {
             refusedCount = parsed.refused().size();
             parsed.refused().stream().limit(REFUSED_SHOWN).forEach(r -> refused.add(refused(r)));
             if (parsed.balance() != null) {
-                balance = Money.eur(parsed.balance().cents()).format();
+                balance = Money.ofCents(parsed.balance().cents()).format();
                 balanceDate = DateText.longDate(parsed.balance().date());
             }
             undeterminable = parsed.balanceUndeterminable();

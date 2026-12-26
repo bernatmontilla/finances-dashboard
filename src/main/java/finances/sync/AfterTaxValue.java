@@ -15,7 +15,7 @@ public record AfterTaxValue(long id, Instant receivedAt, Instant asOf, long avai
     /** A line of what the source held back. */
     public record Reserved(String label, long amountCents) {
         public Money amount() {
-            return Money.eur(amountCents);
+            return Money.ofCents(amountCents);
         }
     }
 
@@ -24,7 +24,7 @@ public record AfterTaxValue(long id, Instant receivedAt, Instant asOf, long avai
     }
 
     public Money available() {
-        return Money.eur(availableCents);
+        return Money.ofCents(availableCents);
     }
 
     public boolean hasGross() {
@@ -32,7 +32,7 @@ public record AfterTaxValue(long id, Instant receivedAt, Instant asOf, long avai
     }
 
     public Money gross() {
-        return grossBalanceCents == null ? null : Money.eur(grossBalanceCents);
+        return grossBalanceCents == null ? null : Money.ofCents(grossBalanceCents);
     }
 
     /** The same answer again: same moment, amounts and lines (when it was received does not matter). */

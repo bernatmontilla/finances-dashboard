@@ -23,7 +23,7 @@ public class LinkException extends RuntimeException {
         /** A request to Enable Banking failed; {@link #api()} says how. */
         BANK_API,
         NOT_FOUND,
-        /** The account is in another currency than the euro. */
+        /** The account is in another currency than the installation's. */
         UNSUPPORTED_CURRENCY,
         /** The account is already an account of the app. */
         ALREADY_LINKED,

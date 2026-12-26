@@ -1,5 +1,6 @@
 package finances.sync;
 
+import finances.money.Regional;
 import finances.money.Rhythm;
 import java.math.BigInteger;
 import java.time.Duration;
@@ -101,7 +102,7 @@ public final class BusinessFixedCostsMapping {
         if (currency == null) {
             throw new Refused(BusinessFixedCostsReason.MISSING_FIELD, "currency");
         }
-        if (!currency.isString() || !"EUR".equals(currency.stringValue())) {
+        if (!currency.isString() || !Regional.currency().equals(currency.stringValue())) {
             throw new Refused(BusinessFixedCostsReason.CURRENCY, "currency");
         }
         JsonNode list = present(root, "fixed_costs");

@@ -352,8 +352,8 @@ class DataExportTest {
     void theThemeIsTheNineteenthToLastFileWithOneRowSystemAndNoMomentUntilTheOwnerSaves() throws IOException {
         assertThat(DataExport.ENTRIES.get(DataExport.ENTRIES.size() - 20)).isEqualTo("appearance.csv");
         assertThat(rows("appearance.csv")).hasSize(1);
-        assertThat(rows("appearance.csv").getFirst()).containsEntry("theme", "system").containsEntry("changed_at", "").containsEntry("menu_pages", "used");
-        assertThat(DataExport.APPEARANCE_COLUMNS).as("a new column is the last one (the contract)").containsExactly("theme", "changed_at", "menu_pages", "setup_hidden_at");
+        assertThat(rows("appearance.csv").getFirst()).containsEntry("theme", "system").containsEntry("changed_at", "").containsEntry("menu_pages", "used").containsEntry("currency", "EUR");
+        assertThat(DataExport.APPEARANCE_COLUMNS).as("a new column is the last one (the contract)").containsExactly("theme", "changed_at", "menu_pages", "setup_hidden_at", "currency");
 
         new finances.settings.ThemeService(jdbc, CLOCK).set(finances.settings.Theme.DARK);
         new finances.settings.OptionalPages(jdbc).choose(finances.settings.OptionalPages.Choice.ALL);

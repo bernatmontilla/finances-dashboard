@@ -786,8 +786,8 @@ final class CategoryViews {
 
     static SplitView splitView(Split split, List<Advance> advances) {
         List<PartView> parts = split.parts().stream()
-                .map(p -> new PartView(p.categoryId(), p.categoryName(), p.archived(), AmountText.signed(Money.eur(p.amountCents())),
-                        TransactionViews.isIncoming(Money.eur(p.amountCents())), p.note()))
+                .map(p -> new PartView(p.categoryId(), p.categoryName(), p.archived(), AmountText.signed(Money.ofCents(p.amountCents())),
+                        TransactionViews.isIncoming(Money.ofCents(p.amountCents())), p.note()))
                 .toList();
         Map<Long, Advance> byId = new HashMap<>();
         advances.forEach(a -> byId.put(a.id(), a));
@@ -795,14 +795,14 @@ final class CategoryViews {
             Advance known = byId.get(a.id());
             String state = known == null || !known.counted() ? "notCounted" : known.hasWriteOff() ? "writtenOff"
                     : known.hasOpenRest() ? known.partlyRepaid() ? "partly" : "open" : "repaid";
-            return new AdvanceView(a.person(), Money.eur(Math.abs(a.amountCents())).format(), a.note(),
-                    known == null ? Money.eur(0).format() : Money.eur(known.hasWriteOff() ? known.writeOff().cents() : known.openCents()).format(), state);
+            return new AdvanceView(a.person(), Money.ofCents(Math.abs(a.amountCents())).format(), a.note(),
+                    known == null ? Money.ofCents(0).format() : Money.ofCents(known.hasWriteOff() ? known.writeOff().cents() : known.openCents()).format(), state);
         }).toList();
         boolean locked = advances.stream().anyMatch(a -> !a.settlements().isEmpty() || a.hasWriteOff());
         List<NoCategoryPartView> none = split.noCategory().stream()
-                .map(n -> new NoCategoryPartView(AmountText.signed(Money.eur(n.amountCents())), TransactionViews.isIncoming(Money.eur(n.amountCents())), n.note()))
+                .map(n -> new NoCategoryPartView(AmountText.signed(Money.ofCents(n.amountCents())), TransactionViews.isIncoming(Money.ofCents(n.amountCents())), n.note()))
                 .toList();
-        return new SplitView(parts, none, advanced, split.needsReview(), Money.eur(split.madeForCents()).format(), Money.eur(split.currentCents()).format(),
+        return new SplitView(parts, none, advanced, split.needsReview(), Money.ofCents(split.madeForCents()).format(), Money.ofCents(split.currentCents()).format(),
                 locked);
     }
 

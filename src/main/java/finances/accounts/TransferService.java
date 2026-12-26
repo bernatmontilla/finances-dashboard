@@ -610,7 +610,7 @@ public class TransferService {
                 .params(mine.account(), -mine.cents(), mine.day().toString(), "-" + PAIR_DAYS + " days", mine.day().toString(), "+" + PAIR_DAYS + " days")
                 .query((rs, n) -> side(rs)).list());
         found.sort(Comparator.comparingLong((Side c) -> Math.abs(c.day().toEpochDay() - mine.day().toEpochDay())).thenComparingLong(Side::id));
-        return found.stream().map(c -> new TransferCandidate(c.id(), c.accountName(), c.day(), Money.eur(c.cents()))).toList();
+        return found.stream().map(c -> new TransferCandidate(c.id(), c.accountName(), c.day(), Money.ofCents(c.cents()))).toList();
     }
 
     /**
@@ -834,7 +834,7 @@ public class TransferService {
             for (Cand in : matches) {
                 if (proposable(out, in, rejected)) {
                     found.add(new TransferProposal(out.side().id(), in.side().id(), out.side().accountName(), in.side().accountName(), out.side().day(),
-                            in.side().day(), Money.eur(-cents), basis(out, in)));
+                            in.side().day(), Money.ofCents(-cents), basis(out, in)));
                 }
             }
         });
@@ -1000,7 +1000,7 @@ public class TransferService {
                 order by r.set_at desc, r.out_transaction_id, r.in_transaction_id""")
                 .query((rs, n) -> new TransferProposal(rs.getLong("out_transaction_id"), rs.getLong("in_transaction_id"), rs.getString("out_account"),
                         rs.getString("in_account"), LocalDate.parse(rs.getString("out_date")), LocalDate.parse(rs.getString("in_date")),
-                        Money.eur(-rs.getLong("amount_cents"))))
+                        Money.ofCents(-rs.getLong("amount_cents"))))
                 .list();
     }
 

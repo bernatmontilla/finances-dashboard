@@ -63,9 +63,9 @@ public class WeeklySpendingNotifier {
             if (week.usualCents().isEmpty() || week.spentCents() == 0 && week.usualCents().getAsLong() == 0) {
                 return false;
             }
-            Money above = week.above().map(category -> Money.eur(category.differenceCents())).orElse(null);
+            Money above = week.above().map(category -> Money.ofCents(category.differenceCents())).orElse(null);
             return notifications.send(NotificationKind.WEEKLY_SPENDING, WeeklyDigestNotifier.subject("weekly_spending", due),
-                    NotificationMessages.weeklySpending(week.level().orElseThrow(), week.to(), Money.eur(week.spentCents()), Money.eur(week.usualCents().getAsLong()),
+                    NotificationMessages.weeklySpending(week.level().orElseThrow(), week.to(), Money.ofCents(week.spentCents()), Money.ofCents(week.usualCents().getAsLong()),
                             facts.category(), above, week.above().flatMap(SpendingSignals.Above::payee).orElse(null), notifications.includeAmountsAndNames(),
                             !week.complete()))
                     == NotificationService.Outcome.FAILED;

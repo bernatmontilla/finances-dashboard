@@ -62,12 +62,12 @@ answer cannot see it, and the dashboard says so in the source status.
 |---|---|---|
 | `contract_version` | yes | The integer `1`. |
 | `as_of` | yes | When the tool's books were last brought up to date: ISO 8601 with offset or `Z`. |
-| `currency` | yes | `"EUR"`. Anything else is refused. |
+| `currency` | yes | The currency of the dashboard as an ISO 4217 code: `"EUR"`, unless its owner chose another one. Anything else is refused. |
 | `from` | no | The `from` of the request, echoed. When present it must match. |
 | `expenses` | yes | Every private expense booked on or after `from`; an empty list when there are none. |
 | `id` | yes | The tool's own identifier of the expense: stable, unique, never reused. At most 100 characters; a longer one refuses the answer, it is never truncated. |
 | `booking_date` | yes | ISO `YYYY-MM-DD`, on or after `from`. |
-| `amount_cents` | yes | Integer euro cents spent, **positive** (an expense of 12.34 is `1234`). A refund of a private expense is negative. Within the safe integer range, from -(2^53 - 1) to 2^53 - 1. |
+| `amount_cents` | yes | Integer cents spent, **positive** (an expense of 12.34 is `1234`). A refund of a private expense is negative. Within the safe integer range, from -(2^53 - 1) to 2^53 - 1. |
 | `counterparty` | no | Who was paid, as the tool knows it. |
 | `counterparty_iban` | no | The IBAN the business account paid to (or, for a refund, received from), as the bank delivered it. The dashboard compares it after removing spaces and upper-casing it; it is at most 34 characters. A malformed or longer value is not a reason to refuse the answer: that expense counts as a private purchase. Added later to version 1; a source without it stays valid. The dashboard uses it to recognise money moved to or from the owner's own accounts (*Money between own accounts* below). |
 | `description` | no | Free text. |

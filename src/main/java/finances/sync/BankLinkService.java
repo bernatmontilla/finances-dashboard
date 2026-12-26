@@ -5,6 +5,7 @@ import finances.accounts.AccountService;
 import finances.accounts.Kind;
 import finances.accounts.Scope;
 import finances.accounts.Source;
+import finances.money.Regional;
 import finances.outbound.BankApiException;
 import finances.outbound.EnableBankingClient;
 import java.net.URI;
@@ -215,7 +216,7 @@ public class BankLinkService {
                 sessions.write(consentId[0], sessionId, tag);
                 for (BankMapping.Offered account : offered) {
                     Optional<BankAccountLink> known = store.linkedWithKey(account.hash(), account.iban());
-                    if (known.isPresent() && "EUR".equals(account.currency())) {
+                    if (known.isPresent() && Regional.currency().equals(account.currency())) {
                         store.rebind(known.get().id(), consentId[0], account.uid(), account.iban(), account.holder(), account.details(),
                                 account.cashAccountType());
                         reattached.add(known.get().id());
@@ -224,7 +225,7 @@ public class BankLinkService {
                     }
                     store.insertOffered(consentId[0], account.uid(), account.hash(), account.iban(), account.holder(), account.details(),
                             account.currency(), account.cashAccountType());
-                    counts["EUR".equals(account.currency()) ? 0 : 1]++;
+                    counts[Regional.currency().equals(account.currency()) ? 0 : 1]++;
                 }
             });
         } catch (RuntimeException e) {

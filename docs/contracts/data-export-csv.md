@@ -41,8 +41,8 @@ next to this one.
   a single `'` in front. Only text columns are guarded; ids (`id`, `*_id`), `position`, dates,
   moments, amounts and cents are written as they are, so `-12.34` stays a number. Names, labels,
   IBANs and codes are text.
-- Amounts are euros as a decimal with a point and two decimals (`-1234.56`), next to the exact whole
-  cents. The currency is always `EUR`. Dates are ISO `yyyy-MM-dd`. A moment is UTC, as
+- Amounts are a decimal with a point and two decimals (`-1234.56`), next to the exact whole
+  cents. The currency is the one of the installation, the same on every row: `EUR` unless the owner chose another one. Dates are ISO `yyyy-MM-dd`. A moment is UTC, as
   `2026-10-10T08:00:00Z`. A yes/no flag is `yes` or `no`. A missing value is an empty field.
 - Rows are ordered by `id`, oldest first, except `rules.csv` (by `position`) and the files with no
   `id`, which are ordered by their key: `fixed_cost_id` then `month` (`fixed_cost_paid.csv`,
@@ -74,7 +74,7 @@ because transactions name it.
 | `kind` | `current`, `savings`, `investment` or `debt` |
 | `source` | `manual`, `csv`, `bank` or `bookkeeping` |
 | `iban` | the IBAN; empty when none |
-| `currency` | `EUR` |
+| `currency` | the currency of the installation, `EUR` by default |
 | `archived` | `yes` when archived |
 | `archived_on` | the day it was archived, `yyyy-MM-dd`; empty when it is not archived, or was archived before the day was stored (added at the end: issue #328) |
 
@@ -90,9 +90,9 @@ has a `balance_type` and an `as_of_basis`, and an `as_of` unless the basis is `b
 | `account_id` | the account |
 | `account` | the account's name |
 | `balance_date` | the day the balance is from |
-| `amount` | decimal euros |
+| `amount` | decimal amount |
 | `amount_cents` | the same in whole cents |
-| `currency` | `EUR` |
+| `currency` | the currency of the installation, `EUR` by default |
 | `entered_at` | when it was stored (UTC) |
 | `balance_type` | the bank's balance type (for example booked or available); empty for a typed or imported one |
 | `as_of` | when the bank says the balance was correct (UTC); empty for a typed or imported one and when `as_of_basis` is `bank_date` (the age is then the day `balance_date`) |
@@ -137,9 +137,9 @@ Open and closed reservations. What is reserved so far on a day is worked out fro
 | `id` | the reservation's number |
 | `name` | the name |
 | `scope` | `private` or `business` |
-| `amount` | the amount to reserve, decimal euros |
+| `amount` | the amount to reserve, decimal amount |
 | `amount_cents` | the same in whole cents |
-| `currency` | `EUR` |
+| `currency` | the currency of the installation, `EUR` by default |
 | `due_date` | the day it is due |
 | `yearly` | `yes` when it comes round every year |
 | `status` | `open` or `closed` |
@@ -149,7 +149,7 @@ Open and closed reservations. What is reserved so far on a day is worked out fro
 | `created_at` | when it was created (UTC) |
 | `changed_at` | when the owner last edited it (UTC); empty until then |
 | `anchor_date` | the day `anchor_amount` was reserved |
-| `anchor_amount` | how much was reserved on `anchor_date`, decimal euros |
+| `anchor_amount` | how much was reserved on `anchor_date`, decimal amount |
 | `anchor_cents` | the same in whole cents |
 
 ## fixed_costs.csv
@@ -161,9 +161,9 @@ Running, paused and ended fixed costs.
 | `id` | the fixed cost's number |
 | `name` | the name |
 | `scope` | `private` or `business` |
-| `amount` | the amount of one charge, decimal euros |
+| `amount` | the amount of one charge, decimal amount |
 | `amount_cents` | the same in whole cents |
-| `currency` | `EUR` |
+| `currency` | the currency of the installation, `EUR` by default |
 | `rhythm` | how often it is charged (for example `monthly`, `half_yearly`, `yearly`) |
 | `first_due` | the first charge; sets the day and the months |
 | `counterparty` | who is paid; may be empty |
@@ -187,11 +187,11 @@ Every distinct value the after-tax source answered, oldest first.
 | `id` | the value's number |
 | `received_at` | when we received it (UTC) |
 | `as_of` | when the source says it calculated it (UTC) |
-| `available` | what the source says is free after tax, decimal euros |
+| `available` | what the source says is free after tax, decimal amount |
 | `available_cents` | the same in whole cents |
-| `gross_balance` | the gross balance the source sent, decimal euros; empty when none |
+| `gross_balance` | the gross balance the source sent, decimal amount; empty when none |
 | `gross_balance_cents` | the same in whole cents; empty when none |
-| `currency` | `EUR` |
+| `currency` | the currency of the installation, `EUR` by default |
 | `mismatch` | `yes` when gross minus the reserved lines is not `available` |
 | `set_apart` | `yes` when the value comes from an earlier after-tax source than the configured one and is set apart: it is not the current value and not in the history (issue #45); `no` otherwise, and `no` for every row when no source is configured. A database from before this column exports `no`. Set-apart values and their lines stay in both files until the owner removes them |
 
@@ -204,9 +204,9 @@ What the source held back, one row per line, in the order the source sent them.
 | `value_id` | the value in `after_tax_values.csv` |
 | `position` | the line's place in the source's order, from 0 |
 | `label` | the source's label for the line |
-| `amount` | decimal euros |
+| `amount` | decimal amount |
 | `amount_cents` | the same in whole cents |
-| `currency` | `EUR` |
+| `currency` | the currency of the installation, `EUR` by default |
 
 ## fixed_cost_paid.csv
 
@@ -264,9 +264,9 @@ The charges whose price the owner accepted as it was ("keep the amount").
 | `fixed_cost_id` | the fixed cost |
 | `fixed_cost` | its name |
 | `transaction_id` | the charge, in `transactions.csv` |
-| `amount` | the price that was kept, decimal euros, positive (the charge is negative in `transactions.csv`); empty when it was not stored |
+| `amount` | the price that was kept, decimal amount, positive (the charge is negative in `transactions.csv`); empty when it was not stored |
 | `amount_cents` | the same in whole cents; empty when it was not stored |
-| `currency` | `EUR` |
+| `currency` | the currency of the installation, `EUR` by default |
 | `kept_at` | when it was kept (UTC) |
 
 ## fixed_cost_proposals.csv
@@ -283,9 +283,9 @@ when the proposal was first stored.
 | `scope` | `private` or `business` |
 | `counterparty` | who was paid; may be empty |
 | `counterparty_iban` | the IBAN of who was paid; may be empty |
-| `amount` | the amount of the newest charge, decimal euros, positive |
+| `amount` | the amount of the newest charge, decimal amount, positive |
 | `amount_cents` | the same in whole cents |
-| `currency` | `EUR` |
+| `currency` | the currency of the installation, `EUR` by default |
 | `rhythm` | how often it repeats (for example `monthly`, `yearly`) |
 | `first_due` | the booking date of the oldest charge of the run; sets the day and the first month |
 | `latest_booked` | the booking date of the newest charge |
@@ -310,9 +310,9 @@ What the owner said is not a fixed cost ("not a fixed cost").
 | `scope` | `private` or `business` |
 | `name` | the name of the proposal that was rejected |
 | `counterparty_iban` | its IBAN; may be empty |
-| `amount` | its amount, decimal euros |
+| `amount` | its amount, decimal amount |
 | `amount_cents` | the same in whole cents |
-| `currency` | `EUR` |
+| `currency` | the currency of the installation, `EUR` by default |
 | `rejected_at` | when it was rejected (UTC) |
 
 ## income_sources.csv
@@ -325,9 +325,9 @@ worked out from the booked incoming transactions and belongs with its age on the
 | `id` | the source's number |
 | `name` | the name |
 | `kind` | `repeating` or `irregular` |
-| `amount` | the amount of one payment, decimal euros; empty for an irregular source |
+| `amount` | the amount of one payment, decimal amount; empty for an irregular source |
 | `amount_cents` | the same in whole cents; empty for an irregular source |
-| `currency` | `EUR` |
+| `currency` | the currency of the installation, `EUR` by default |
 | `rhythm` | how often it pays (for example `monthly`, `yearly`); empty for an irregular source |
 | `first_due` | the first expected payment; empty for an irregular source |
 | `ended_on` | the last day it may pay; empty until ended and for an irregular source |
@@ -346,9 +346,9 @@ The amount the owner expects from an irregular source in one month.
 | `source_id` | the source |
 | `source` | its name |
 | `month` | the month |
-| `amount` | the expected amount, decimal euros |
+| `amount` | the expected amount, decimal amount |
 | `amount_cents` | the same in whole cents |
-| `currency` | `EUR` |
+| `currency` | the currency of the installation, `EUR` by default |
 | `set_at` | when it was set (UTC) |
 
 ## income_choices.csv
@@ -373,9 +373,9 @@ greatest `from_month` not after it. What was spent is not a column.
 | `category_id` | the category |
 | `category` | its name |
 | `from_month` | the first month the limit applies to |
-| `limit` | the monthly limit, decimal euros; empty when the budget was removed from this month on |
+| `limit` | the monthly limit, decimal amount; empty when the budget was removed from this month on |
 | `limit_cents` | the same in whole cents; empty when removed |
-| `currency` | `EUR` |
+| `currency` | the currency of the installation, `EUR` by default |
 | `set_at` | when it was set (UTC) |
 
 ## transfer_choices.csv
@@ -409,9 +409,9 @@ the amount since and the split needs review (worked out by the reader, not a col
 | Column | Content |
 |---|---|
 | `transaction_id` | the transaction, in `transactions.csv` |
-| `amount` | the amount the split was made for, decimal euros, signed like the transaction |
+| `amount` | the amount the split was made for, decimal amount, signed like the transaction |
 | `amount_cents` | the same in whole cents |
-| `currency` | `EUR` |
+| `currency` | the currency of the installation, `EUR` by default |
 | `set_at` | when the split was saved (UTC) |
 
 ## split_parts.csv
@@ -428,9 +428,9 @@ of `splits.csv`; the advanced parts make up the rest. The same holds for a part 
 | `position` | the part's place, from 1 |
 | `category_id` | the part's category |
 | `category` | its name |
-| `amount` | the part's amount, decimal euros, signed like the transaction |
+| `amount` | the part's amount, decimal amount, signed like the transaction |
 | `amount_cents` | the same in whole cents |
-| `currency` | `EUR` |
+| `currency` | the currency of the installation, `EUR` by default |
 | `note` | the owner's note; may be empty |
 
 ## category_choices.csv
@@ -470,9 +470,9 @@ in of an account is the sum of its rows. Ordered by `id`.
 | `account` | the account's name |
 | `flow_date` | the day the money moved |
 | `direction` | `deposit` or `withdrawal` |
-| `amount` | decimal euros, negative for a withdrawal |
+| `amount` | decimal amount, negative for a withdrawal |
 | `amount_cents` | the same in whole cents |
-| `currency` | `EUR` |
+| `currency` | the currency of the installation, `EUR` by default |
 | `entered_at` | when it was typed in (UTC) |
 | `transaction_id` | the transaction it was confirmed from or linked to, in `transactions.csv` (issue #279); empty for an entry no transaction backs |
 
@@ -489,11 +489,11 @@ account's newest balance and today, so they are not in this file. A reached goal
 | `account_id` | the account, in `accounts.csv` |
 | `account` | the account's name |
 | `name` | the goal's name (text) |
-| `target` | decimal euros |
+| `target` | decimal amount |
 | `target_cents` | the same in whole cents |
-| `currency` | `EUR` |
+| `currency` | the currency of the installation, `EUR` by default |
 | `target_date` | the day the goal is meant to be reached; empty when there is none |
-| `share` | decimal euros of the account's balance set aside for the goal; empty when it has no fixed share: it is then filled from what the balance leaves for it (all of it when it is the only open goal) |
+| `share` | decimal amount of the account's balance set aside for the goal; empty when it has no fixed share: it is then filled from what the balance leaves for it (all of it when it is the only open goal) |
 | `share_cents` | the same in whole cents; empty with no share |
 | `status` | `active`, `paused` or `reached` |
 | `created_at` | when it was entered (UTC) |
@@ -525,9 +525,9 @@ on a day are the row with the newest `applies_from` on or before it. Ordered by 
 | `applies_from` | the day the terms apply from |
 | `rate_percent` | the yearly interest rate in percent, with three decimals (`2.565`) |
 | `rate_thousandths` | the same in thousandths of a percent (`2565`) |
-| `monthly_amount` | the monthly payment, decimal euros |
+| `monthly_amount` | the monthly payment, decimal amount |
 | `monthly_amount_cents` | the same in whole cents |
-| `currency` | `EUR` |
+| `currency` | the currency of the installation, `EUR` by default |
 | `pause` | `yes` when the payment is 0 (a pause of a student loan) |
 | `entered_at` | when it was typed in (UTC) |
 
@@ -541,7 +541,8 @@ database from before this file existed exports `system` with an empty `changed_a
 | `theme` | `system` (follow the device), `light` or `dark` |
 | `changed_at` | when the owner last saved the theme (UTC); empty until the first save |
 | `menu_pages` | which saving and budget pages the menu shows: `used` (only the ones in use, the default) or `all`. Added later, after the columns before it |
-| `setup_hidden_at` | when the owner hid the first setup list on Today (UTC); empty while it may be shown. Added later, as the last column |
+| `setup_hidden_at` | when the owner hid the first setup list on Today (UTC); empty while it may be shown. Added later, after the columns before it |
+| `currency` | the currency of every amount of the installation (ISO 4217), `EUR` until the owner chooses another one. Added later, as the last column |
 
 ## inbox_start.csv
 
@@ -594,9 +595,9 @@ file with no rows is still there, holding the header line only.
 | `transaction_id` | the transaction that was paid, in `transactions.csv` |
 | `position` | the place among the advanced parts of that transaction, from 1 (its own count, apart from the category parts) |
 | `person` | the name the part is advanced for, as the owner typed it (text) |
-| `amount` | what was advanced, decimal euros, negative like the transaction |
+| `amount` | what was advanced, decimal amount, negative like the transaction |
 | `amount_cents` | the same in whole cents |
-| `currency` | `EUR` |
+| `currency` | the currency of the installation, `EUR` by default |
 | `note` | the owner's note; may be empty |
 | `written_off_at` | when the owner wrote the advance off (UTC); empty when it was not (issue #517, added at the end) |
 | `written_off_category_id` | the category the written-off rest counts in, a `category_id` of `categories.csv`; empty when not written off (issue #517) |
@@ -617,9 +618,9 @@ there, holding the header line only.
 |---|---|
 | `advance_id` | the advance, in `advances.csv` |
 | `transaction_id` | the incoming transaction that paid back, in `transactions.csv` |
-| `amount` | the part of that transaction that paid back this advance, decimal euros, more than zero |
+| `amount` | the part of that transaction that paid back this advance, decimal amount, more than zero |
 | `amount_cents` | the same in whole cents |
-| `currency` | `EUR` |
+| `currency` | the currency of the installation, `EUR` by default |
 | `set_at` | when the owner linked it (UTC) |
 
 ## fixed_cost_proposal_exclusions.csv
@@ -684,9 +685,9 @@ file with no rows is still there, holding the header line only.
 | `id` | the part's number; it stays the same while the split's part keeps its place |
 | `transaction_id` | the transaction that was split, in `transactions.csv` |
 | `position` | the place among the parts without a category of that transaction, from 1 (its own count, apart from the other kinds of part) |
-| `amount` | the size of the part, decimal euros, with the sign of the transaction |
+| `amount` | the size of the part, decimal amount, with the sign of the transaction |
 | `amount_cents` | the same in whole cents |
-| `currency` | `EUR` |
+| `currency` | the currency of the installation, `EUR` by default |
 | `note` | the owner's note; may be empty |
 
 ## debt_fixed_costs.csv
@@ -758,9 +759,9 @@ from the incoming transactions; each detection brings its amount, rhythm and dat
 | `name` | the name it was given (the payer) |
 | `counterparty` | who paid; may be empty |
 | `counterparty_iban` | the IBAN of who paid; may be empty |
-| `amount` | the amount of the newest payment, decimal euros, positive |
+| `amount` | the amount of the newest payment, decimal amount, positive |
 | `amount_cents` | the same in whole cents |
-| `currency` | `EUR` |
+| `currency` | the currency of the installation, `EUR` by default |
 | `rhythm` | how often it repeats (for example `monthly`, `yearly`) |
 | `first_due` | the booking date of the newest payment of the run (the day it would be due) |
 | `latest_booked` | the booking date of the newest payment |
@@ -784,9 +785,9 @@ What the owner said is not an income source ("not an income source"). This is th
 | `id` | the rejection's number |
 | `name` | the name of the proposal that was rejected |
 | `counterparty_iban` | its IBAN; may be empty |
-| `amount` | its amount, decimal euros |
+| `amount` | its amount, decimal amount |
 | `amount_cents` | the same in whole cents |
-| `currency` | `EUR` |
+| `currency` | the currency of the installation, `EUR` by default |
 | `rejected_at` | when it was rejected (UTC) |
 
 ## business_fixed_costs.csv
@@ -801,9 +802,9 @@ valid answer has come, and a valid empty list empties the file: then it holds th
 |---|---|
 | `source_ref` | the tool's own identifier of the cost; text, so guarded like a name |
 | `name` | what the tool calls it |
-| `amount` | the amount of one charge, decimal euros, 0 or more |
+| `amount` | the amount of one charge, decimal amount, 0 or more |
 | `amount_cents` | the same in whole cents |
-| `currency` | `EUR` |
+| `currency` | the currency of the installation, `EUR` by default |
 | `rhythm` | how often it is charged: `monthly`, `two_monthly`, `quarterly`, `half_yearly` or `yearly` |
 | `next_due` | the date of the next charge the tool has not seen paid |
 | `counterparty` | who is paid, as the tool knows it; may be empty |

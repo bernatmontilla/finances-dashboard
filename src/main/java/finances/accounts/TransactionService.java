@@ -3,6 +3,7 @@ package finances.accounts;
 import static finances.data.VisitMemory.once;
 
 import finances.money.Money;
+import finances.money.Regional;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
@@ -100,7 +101,7 @@ public class TransactionService {
      * fingerprint of booking date, amount, counterparty and normalised description, counting the
      * identical ones of a batch apart. A pending transaction that arrives as booked, with the same
      * reference or the same fingerprint, becomes that one booked transaction. A booked transaction
-     * never goes back to pending. A transaction in another currency than EUR is counted as refused.
+     * never goes back to pending. A transaction in another currency than the installation's is counted as refused.
      *
      * <p>The batch is read inside the write transaction: pass a file or memory, never a stream that waits
      * on the network (a sync collects its pages first; docs/gotchas.md, SQLite allows one writer).
@@ -313,7 +314,7 @@ public class TransactionService {
         Set<String> repeated = new HashSet<>();
         for (DeliveredTransaction t : batch) {
             String reference = blankToNull(t.reference());
-            if (reference == null || !Money.EUR.equals(t.currency())) {
+            if (reference == null || !Regional.currency().equals(t.currency())) {
                 continue;
             }
             // Per status: one transaction may be listed both as pending and as booked, under one reference and with another date.
@@ -372,7 +373,7 @@ public class TransactionService {
     /** Stores one item; false (nothing done) when it is a booked item with an unknown reference and the take-over pass has not come yet. */
     private boolean storeOne(long accountId, Source source, DeliveredTransaction t, String now, Map<String, Integer> identical,
             Shared references, Tally tally, boolean takeOverPass) {
-        if (!Money.EUR.equals(t.currency())) {
+        if (!Regional.currency().equals(t.currency())) {
             tally.refused++;
             return true;
         }
@@ -438,13 +439,13 @@ public class TransactionService {
                             insert into transactions (account_id, booking_date, value_date, amount_cents, counterparty_name,
                                 counterparty_iban, description, status, source, reference, fingerprint, occurrence, raw,
                                 first_seen_at, last_seen_at, dated_by_fetch,
-                                clean_counterparty, clean_counterparty_iban, clean_description, clean_pattern, clean_version)
-                            values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                                clean_counterparty, clean_counterparty_iban, clean_description, clean_pattern, clean_version, currency)
+                            values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                             """)
                     .params(accountId, fields.bookingDate(), fields.valueDate(), fields.amountCents(), fields.counterpartyName(),
                             fields.counterpartyIban(), fields.description(), fields.status(), fields.source(), fields.reference(),
                             fingerprint, occurrence, fields.raw(), now, now, t.datedByFetch() && t.status() == TransactionStatus.PENDING ? 1 : 0,
-                            clean.counterparty(), clean.counterpartyIban(), clean.description(), clean.pattern(), CleanText.VERSION)
+                            clean.counterparty(), clean.counterpartyIban(), clean.description(), clean.pattern(), CleanText.VERSION, t.currency())
                     .update(key);
             tally.touched.add(key.getKey().longValue());
             tally.added++;
@@ -693,8 +694,8 @@ public class TransactionService {
                         join account a on a.id = t.account_id
                         """.replace("AMOUNT", "(" + amount + ")") + where.sql())
                 .params(params)
-                .query((rs, row) -> new TransactionTotals(rs.getLong("n"), rs.getLong("pending"), Money.eur(rs.getLong("incoming")),
-                        Money.eur(rs.getLong("outgoing")), rs.getLong("transfers")))
+                .query((rs, row) -> new TransactionTotals(rs.getLong("n"), rs.getLong("pending"), Money.ofCents(rs.getLong("incoming")),
+                        Money.ofCents(rs.getLong("outgoing")), rs.getLong("transfers")))
                 .single();
     }
 

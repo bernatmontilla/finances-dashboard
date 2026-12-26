@@ -2,6 +2,7 @@ package finances.categories;
 
 import finances.accounts.IncomeService;
 import finances.accounts.TransactionService;
+import finances.data.VisitMemory;
 import java.time.LocalDate;
 import java.time.YearMonth;
 import java.util.ArrayList;
@@ -208,9 +209,54 @@ public class SpendingService {
         return spent;
     }
 
-    /** The one query of every method here: each row goes to {@code asSpending}, or to {@code asIncome} when rule 1 leaves it out. */
+    /** A row of {@link #read}, before anything is left out: {@code income} is what rule 1 says. */
+    private record Row(Payment payment, boolean income) {
+    }
+
+    /**
+     * Each row goes to {@code asSpending}, or to {@code asIncome} when rule 1 leaves it out. While a page is made its rows are kept, because
+     * several parts of a page add up the same months (two years or so); any other caller gets them streamed.
+     */
     private void read(YearMonth from, YearMonth to, Set<Long> leaveOut, Set<Long> onlyAccounts, Consumer<Payment> asSpending,
             Consumer<LeftOut> asIncome) {
+        Consumer<Row> use = row -> {
+            Payment payment = row.payment();
+            if (leaveOut.contains(payment.transactionId()) || onlyAccounts != null && !onlyAccounts.contains(payment.accountId())) {
+                return;
+            }
+            if (row.income()) {
+                asIncome.accept(new LeftOut(payment.transactionId(), payment.booked(), payment.counterparty(), payment.categoryId(), payment.cents()));
+            } else {
+                asSpending.accept(payment);
+            }
+        };
+        if (!VisitMemory.isOn()) {
+            read(from, to, use);
+            return;
+        }
+        // By month: what a page asks for overlaps (this month, the year up to it, the two years before it), and a month is read once.
+        Map<YearMonth, List<Row>> known = VisitMemory.once(HashMap::new, this, "months");
+        List<List<Row>> months = new ArrayList<>();
+        for (YearMonth month = from; !month.isAfter(to); month = month.plusMonths(1)) {
+            YearMonth first = month;
+            if (!known.containsKey(first)) {
+                YearMonth last = first;
+                while (last.isBefore(to) && !known.containsKey(last.plusMonths(1))) {
+                    last = last.plusMonths(1);
+                }
+                Map<YearMonth, List<Row>> found = new HashMap<>();
+                read(first, last, row -> found.computeIfAbsent(YearMonth.from(row.payment().booked()), key -> new ArrayList<>()).add(row));
+                for (YearMonth read = first; !read.isAfter(last); read = read.plusMonths(1)) {
+                    known.put(read, found.getOrDefault(read, List.of()));
+                }
+            }
+            months.add(known.get(first));
+        }
+        months.reversed().forEach(rows -> rows.forEach(use)); // the newest first, about as they come without the memory; no caller counts on an order
+    }
+
+    /** The one query of every method here. */
+    private void read(YearMonth from, YearMonth to, Consumer<Row> use) {
         String first = from.atDay(1).toString();
         String last = to.atEndOfMonth().toString();
         Set<Long> incomeRows = new HashSet<>(income.countedAsIncome(from.atDay(1), to.atEndOfMonth()));
@@ -240,18 +286,10 @@ public class SpendingService {
                 + ")";
         jdbc.sql(sql).params(first, last, first, last, first, last, first, last).query(rs -> {
             long id = rs.getLong("id");
-            if (leaveOut.contains(id) || onlyAccounts != null && !onlyAccounts.contains(rs.getLong("account_id"))) {
-                return;
-            }
             LocalDate booked = LocalDate.parse(rs.getString("booking_date"));
             Long category = rs.getObject("category_id") == null ? null : rs.getLong("category_id");
-            long cents = rs.getLong("cents");
-            if (incomeRows.contains(id)) {
-                asIncome.accept(new LeftOut(id, booked, rs.getString("counterparty"), category, cents));
-                return;
-            }
-            asSpending.accept(new Payment(id, booked, rs.getString("counterparty"), rs.getString("description"), category, cents, rs.getBoolean("to_account"),
-                    rs.getLong("account_id")));
+            use.accept(new Row(new Payment(id, booked, rs.getString("counterparty"), rs.getString("description"), category, rs.getLong("cents"),
+                    rs.getBoolean("to_account"), rs.getLong("account_id")), incomeRows.contains(id)));
         });
     }
 }

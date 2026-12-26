@@ -34,6 +34,8 @@ mention the test here.
   own must take the gate too (`docs/decisions/12-backup-and-restore.md`).
 - `GatedDataSource` keeps a few connections open and hands them out again (`docs/decisions/faster-pages.md`): what a use leaves on a
   connection (a `pragma`, a temporary table) is there for the next one, so set it back yourself; a transaction and open statements are ended for you.
+- `VisitMemory.once(...)` answers a repeated question once while a page is made (`docs/decisions/visit-memory.md`): put every value the answer
+  depends on in the question, and hand a copy to a caller who may change the answer. It is on for a GET only, so a test that calls a service itself never sees it.
 - Reading speed: `raw` makes a row of `transactions` wide, so a full read is slow. "First or last per account" is one `order by booking_date limit 1`
   per account (`TransactionService.firstBooked`), never `min`/`max` with `group by`; an `or` with a condition on a joined table reads every row.
 - Anything that holds the owner's data while it travels (an upload, a snapshot) goes in `<data>/tmp/`

@@ -1,5 +1,7 @@
 package finances.accounts;
 
+import static finances.data.VisitMemory.once;
+
 import finances.accounts.FixedCostException.Reason;
 import finances.money.Money;
 import finances.money.Reserving;
@@ -121,6 +123,10 @@ public class FixedCostService {
 
     /** Every fixed cost of a scope as it stands this month, by name: the running ones, then paused, then ended. */
     public List<FixedCostMonth> months(Scope scope) {
+        return new ArrayList<>(once(() -> readMonths(scope), this, "months", scope, accounts.today()));
+    }
+
+    private List<FixedCostMonth> readMonths(Scope scope) {
         LocalDate today = accounts.today();
         YearMonth month = YearMonth.from(today);
         Set<Long> ticked = idsOfMonth("fixed_cost_paid", month);
@@ -164,6 +170,10 @@ public class FixedCostService {
      * an own IBAN still makes a transfer when the box is unchecked. Worked out on read; the stored category stays (hard rule 10).
      */
     public Set<Long> transferCosts() {
+        return new HashSet<>(once(this::readTransferCosts, this, "transferCosts"));
+    }
+
+    private Set<Long> readTransferCosts() {
         Set<Long> ids = transferCostsByIban();
         jdbc.sql("select id from fixed_cost where transfer_by_hand = 1").query((RowCallbackHandler) rs -> ids.add(rs.getLong("id")));
         return ids;
@@ -370,6 +380,10 @@ public class FixedCostService {
      * for a fixed cost that {@link #canBeMatched}: nothing would ever say that another one was paid, because a tick is for this month.
      */
     private List<FixedCostMonth> carriedOver(Scope scope, LocalDate day) {
+        return once(() -> readCarriedOver(scope, day), this, "carriedOver", scope, day);
+    }
+
+    private List<FixedCostMonth> readCarriedOver(Scope scope, LocalDate day) {
         YearMonth month = YearMonth.from(day).minusMonths(1);
         if (month.atEndOfMonth().plusDays(MATCH_DAYS).isBefore(day)) {
             return List.of();
@@ -496,6 +510,10 @@ public class FixedCostService {
         if (charges.isEmpty()) {
             return Optional.empty();
         }
+        return once(() -> divided(cost, month, charges, today), this, "settling", cost, month, charges, today);
+    }
+
+    private Optional<Charge> divided(FixedCost cost, YearMonth month, List<Charge> charges, LocalDate today) {
         LocalDate expected = cost.schedule().chargeIn(month).orElseThrow();
         List<Pair> pairs = new ArrayList<>();
         charges.forEach(charge -> pairs.add(pair(cost, month, expected, charge)));
@@ -613,6 +631,8 @@ public class FixedCostService {
         }
         Set<Long> arrived = new HashSet<>();
         List<Pair> beforeFirst = new ArrayList<>();
+        // The charges of every fixed cost in one read per scope: a read for each would go through the same months again and again.
+        Map<Scope, List<Spent>> spentIn = new java.util.EnumMap<>(Scope.class);
         for (FixedCost cost : jdbc.sql("select " + COLUMNS + " from fixed_cost where paused_at is null").query(FixedCostService::map).list()) {
             if (!canBeMatched(cost)) {
                 continue;
@@ -632,8 +652,8 @@ public class FixedCostService {
             if (days.isEmpty()) {
                 continue;
             }
-            List<Charge> charges = chargesBetween(cost, java.util.Collections.min(days).minusDays(MATCH_DAYS),
-                    java.util.Collections.max(days).plusDays(MATCH_DAYS));
+            List<Charge> charges = chargesOf(cost, spentIn.computeIfAbsent(cost.scope(), scope -> spentBetween(scope,
+                    from.minusMonths(1).atDay(1).minusDays(MATCH_DAYS), to.plusMonths(1).atEndOfMonth().plusDays(MATCH_DAYS))));
             occurrences.forEach((month, expected) ->
                     settling(cost, month, inWindow(charges, expected), today).ifPresent(charge -> arrived.add(charge.id())));
             earlier.forEach((month, day) -> beforeFirst.addAll(candidates(cost, month, day, charges)));
@@ -1337,12 +1357,18 @@ public class FixedCostService {
 
     /** The same read over any range of booking dates (both ends included): one read for all the occurrences of a fixed cost (issue #69). */
     private List<Charge> chargesBetween(FixedCost cost, LocalDate from, LocalDate to) {
-        String sql = """
-                select t.id, t.booking_date, t.amount_cents, t.counterparty_name, t.counterparty_iban,
-                       t.clean_counterparty, t.clean_counterparty_iban, t.clean_version
-                from transactions t join account a on a.id = t.account_id
-                where a.scope = ? and a.source <> 'bookkeeping' and t.status = 'booked' and t.amount_cents < 0 and t.booking_date >= ? and t.booking_date <= ?
-                  and t.id not in (select transaction_id from fixed_cost_match)""" + (cost.accountId() == null ? "" : " and t.account_id = ?");
+        return once(() -> readChargesBetween(cost, from, to), this, "chargesBetween", cost, from, to);
+    }
+
+    private static final String UNLINKED_SPENDING = """
+            select t.id, t.account_id, t.booking_date, t.amount_cents, t.counterparty_name, t.counterparty_iban,
+                   t.clean_counterparty, t.clean_counterparty_iban, t.clean_version
+            from transactions t join account a on a.id = t.account_id
+            where a.scope = ? and a.source <> 'bookkeeping' and t.status = 'booked' and t.amount_cents < 0 and t.booking_date >= ? and t.booking_date <= ?
+              and t.id not in (select transaction_id from fixed_cost_match)""";
+
+    private List<Charge> readChargesBetween(FixedCost cost, LocalDate from, LocalDate to) {
+        String sql = UNLINKED_SPENDING + (cost.accountId() == null ? "" : " and t.account_id = ?");
         List<Object> params = new ArrayList<>(List.of(cost.scope().code(), from.toString(), to.toString()));
         if (cost.accountId() != null) {
             params.add(cost.accountId());
@@ -1359,6 +1385,33 @@ public class FixedCostService {
             return null;
         }).list();
         return result;
+    }
+
+    /** A row {@link #chargesBetween} chooses from, for any fixed cost of the scope; the clean values are null while the row is not derived. */
+    private record Spent(long id, long accountId, LocalDate bookingDate, long cents, String iban, String cleanIban, String name, String cleanName) {
+    }
+
+    /** The unlinked booked spending of a scope that {@link #chargesOf} divides: the same {@code where} as {@link #chargesBetween}. */
+    private List<Spent> spentBetween(Scope scope, LocalDate from, LocalDate to) {
+        return jdbc.sql(UNLINKED_SPENDING).params(scope.code(), from.toString(), to.toString()).query((rs, row) -> {
+            boolean derived = rs.getObject("clean_version") != null;
+            return new Spent(rs.getLong("id"), rs.getLong("account_id"), LocalDate.parse(rs.getString("booking_date")), rs.getLong("amount_cents"),
+                    compactIban(rs.getString("counterparty_iban")), derived ? compactIban(rs.getString("clean_counterparty_iban")) : null,
+                    TransactionService.normalise(rs.getString("counterparty_name")),
+                    derived ? TransactionService.normalise(rs.getString("clean_counterparty")) : null);
+        }).list();
+    }
+
+    /** Which of these rows are the fixed cost's: {@link #chargesBetween} for a cost, without a read of its own. */
+    private static List<Charge> chargesOf(FixedCost cost, List<Spent> spent) {
+        String wantedIban = cost.counterpartyIban();
+        String wantedName = TransactionService.normalise(cost.counterpartyName());
+        return spent.stream()
+                .filter(row -> cost.accountId() == null || cost.accountId() == row.accountId())
+                .filter(row -> row.cents() != Long.MIN_VALUE)
+                .filter(row -> wantedIban != null ? wantedIban.equals(row.iban()) || wantedIban.equals(row.cleanIban())
+                        : !wantedName.isEmpty() && (wantedName.equals(row.name()) || wantedName.equals(row.cleanName())))
+                .map(row -> new Charge(row.id(), row.bookingDate(), row.cents())).toList();
     }
 
     /**
@@ -1438,6 +1491,10 @@ public class FixedCostService {
      * the matching uses.
      */
     public List<FixedCostFlag> flags() {
+        return new ArrayList<>(once(this::readFlags, this, "flags", accounts.today()));
+    }
+
+    private List<FixedCostFlag> readFlags() {
         Context context = context();
         List<FixedCostFlag> result = new ArrayList<>();
         for (FixedCost cost : jdbc.sql("select " + COLUMNS + " from fixed_cost where paused_at is null and (counterparty_name is not null "

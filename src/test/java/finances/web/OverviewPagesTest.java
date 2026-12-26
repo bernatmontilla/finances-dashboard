@@ -12,6 +12,7 @@ import finances.accounts.Source;
 import finances.accounts.TransactionService;
 import finances.accounts.TransactionStatus;
 import finances.categories.CategoryService;
+import finances.data.VisitMemory;
 import finances.money.Money;
 import finances.money.Rhythm;
 import finances.sync.FakeAfterTaxSource;
@@ -39,6 +40,7 @@ import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.ui.ExtendedModelMap;
 
 /**
  * The overview as a card grid (issue #307) through the real application on a temporary data folder: every card, what is in it and what is
@@ -85,6 +87,9 @@ class OverviewPagesTest {
 
     @LocalServerPort
     int port;
+
+    @Autowired
+    OverviewController controller;
 
     @Autowired
     JdbcClient jdbc;
@@ -501,11 +506,28 @@ class OverviewPagesTest {
         assertThat(budgets.substring(fold)).contains("Show 1 other budget</summary>").contains(names.get(0).name()).contains("Read from transactions");
     }
 
+    /** One statement on the way that is not a plain read would switch the memory off, and the page would only be slower: nothing else would tell. */
+    @Test
+    void nothingTodayReadsEndsTheMemoryOfTheVisit() {
+        account("Example Bank current", Scope.PRIVATE, Kind.CURRENT, 900_000, today());
+        fixedCosts.create("Example Landlord", Scope.PRIVATE, Money.eur(120_000), Rhythm.MONTHLY, today(), "Example Landlord", null, null);
+        VisitMemory.begin();
+        try {
+            controller.overview(null, 0, 0, null, null, new ExtendedModelMap());
+
+            assertThat(VisitMemory.isOn()).isTrue();
+        } finally {
+            VisitMemory.end();
+        }
+    }
+
     @Test
     void moreThanFiveFixedCostsStillToComeGiveFiveRowsAndTheLinkToAllOfThem() throws Exception {
         account("Example Bank current", Scope.PRIVATE, Kind.CURRENT, 900_000, today());
+        LocalDate lastOfMonth = YearMonth.from(today()).atEndOfMonth();
         for (int i = 1; i <= 7; i++) {
-            fixedCosts.create("Example Cost " + i, Scope.PRIVATE, Money.eur(1_000 * i), Rhythm.MONTHLY, today().plusDays(i), null, null, null);
+            LocalDate day = today().plusDays(i).isAfter(lastOfMonth) ? lastOfMonth : today().plusDays(i); // all in this month, in its last week too
+            fixedCosts.create("Example Cost " + i, Scope.PRIVATE, Money.eur(1_000 * i), Rhythm.MONTHLY, day, null, null, null);
         }
 
         String still = card(overview(), "still-to-come");

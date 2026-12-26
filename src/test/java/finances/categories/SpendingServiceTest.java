@@ -18,6 +18,7 @@ import finances.accounts.TransactionStatus;
 import finances.accounts.TransferService;
 import finances.categories.SpendingService.LeftOut;
 import finances.categories.SpendingService.Spending;
+import finances.data.VisitMemory;
 import java.nio.file.Path;
 import java.time.Clock;
 import java.time.Instant;
@@ -25,6 +26,8 @@ import java.time.LocalDate;
 import java.time.YearMonth;
 import java.time.ZoneOffset;
 import java.util.List;
+import java.util.Set;
+import java.util.function.Supplier;
 import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -123,6 +126,56 @@ class SpendingServiceTest {
 
         assertThat(spending.spent(NOVEMBER)).doesNotContainKey(businessCosts);
         assertThat(spending.spent(NOVEMBER)).hasSize(1).containsEntry(null, 4000L); // now an uncategorised private expense, not a business category
+    }
+
+    // ----- while a page is made the months are read once (docs/decisions/visit-memory.md)
+
+    @Test
+    void monthsThatOverlapGiveTheSameFiguresInAVisitAsWithoutOne() {
+        for (int month = 1; month <= 12; month++) {
+            String day = YearMonth.of(2026, month).atDay(5).toString();
+            book(everyday, day, -1000L * month, month % 3 == 0 ? null : groceries);
+            book(everyday, day, -250, shopping);
+            book(everyday, day, month % 2 == 0 ? 5000 : 300, month % 2 == 0 ? null : shopping); // other income, or a refund
+        }
+        long left = book(everyday, "2026-06-07", -7700, eatingOut);
+        long split = book(everyday, "2026-05-20", -6000, null);
+        categories.setSplit(split, List.of(new SplitParts.Row(String.valueOf(groceries), "20.00", ""), noCategory("15.00"),
+                new SplitParts.Row(String.valueOf(shopping), "", "")));
+        jdbc.sql("insert into advance_writeoff (advance_id, category_id, written_off_at) select id, ?, '2026-11-21T10:00:00Z' from split_advance"
+                + " where transaction_id = ? and position = 1").params(shopping, dinner()).update();
+        List<Supplier<Object>> questions = List.of(
+                () -> spending.spending(YearMonth.of(2026, 4), YearMonth.of(2026, 6)),
+                () -> spending.payments(YearMonth.of(2026, 2), YearMonth.of(2026, 9), 31),
+                () -> spending.spending(YearMonth.of(2025, 1), YearMonth.of(2026, 12)),
+                () -> spending.spending(YearMonth.of(2026, 5), YearMonth.of(2026, 7), Set.of(left)),
+                () -> spending.spending(YearMonth.of(2026, 5), YearMonth.of(2026, 7), Set.of(), Set.of()),
+                () -> spending.payments(YearMonth.of(2026, 6), YearMonth.of(2026, 6), 6),
+                () -> spending.spent(YearMonth.of(2027, 1)));
+        List<Object> without = questions.stream().map(Supplier::get).toList();
+        VisitMemory.begin();
+        try {
+            assertThat(questions.stream().map(Supplier::get).map(SpendingServiceTest::inAnyOrder).toList())
+                    .isEqualTo(without.stream().map(SpendingServiceTest::inAnyOrder).toList());
+            assertThat(VisitMemory.isOn()).isTrue();
+        } finally {
+            VisitMemory.end();
+        }
+        assertThat(((SpendingService.Payments) without.get(1)).counted()).isNotEmpty();
+        assertThat(((SpendingService.Payments) without.get(1)).leftOut()).isNotEmpty();
+    }
+
+    /** The same answer with its rows sorted: nothing says in which order they come. */
+    private static Object inAnyOrder(Object answer) {
+        return switch (answer) {
+            case Spending sums -> List.of(sums.spent(), sorted(sums.leftOut()));
+            case SpendingService.Payments payments -> List.of(sorted(payments.counted()), sorted(payments.leftOut()));
+            default -> answer;
+        };
+    }
+
+    private static List<String> sorted(List<?> rows) {
+        return rows.stream().map(Object::toString).sorted().toList();
     }
 
     // ----- what counts

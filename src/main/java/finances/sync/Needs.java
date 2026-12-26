@@ -38,6 +38,7 @@ public final class Needs {
         FORECAST_BELOW_THRESHOLD(false),
         CONSENT_ENDS(false),
         NOTIFICATION_FAILED(false),
+        BACKUP_FAILED(false),
         TO_CATEGORISE(true),
         FIXED_COSTS(true),
         TRANSFERS(true),

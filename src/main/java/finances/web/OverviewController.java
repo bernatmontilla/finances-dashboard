@@ -10,6 +10,7 @@ import finances.accounts.ReservationService;
 import finances.accounts.Scope;
 import finances.accounts.TransactionService;
 import finances.accounts.TransferService;
+import finances.backup.AutomaticBackup;
 import finances.categories.BudgetService;
 import finances.categories.CategoryService;
 import finances.money.BalanceSeries;
@@ -89,6 +90,7 @@ class OverviewController {
     private final SetupListService setupList;
     private final TodayLayout layout;
     private final OptionalPages pages;
+    private final AutomaticBackup automaticBackup;
     private final GoalBlocks goalBlocks;
 
     OverviewController(AccountService accounts, BankStatus bank, FreshnessService freshness,
@@ -97,7 +99,8 @@ class OverviewController {
             TransferService transfers, AfterTaxService afterTax, RunwayService runway, NetWorthService netWorth,
             NotificationService notifications, BusinessFixedCostsService businessFixedCosts, CategoryService categories, PrivateExpensesService privateExpenses,
             MonthlyReviewService reviews, Clock clock, BusinessAvailableHistory availableHistory, PrivateFreeToSpendHistory privateHistory,
-            FirstSetup setup, SetupListService setupList, TodayLayout layout, OptionalPages pages, GoalBlocks goalBlocks) {
+            FirstSetup setup, SetupListService setupList, TodayLayout layout, OptionalPages pages, GoalBlocks goalBlocks, AutomaticBackup automaticBackup) {
+        this.automaticBackup = automaticBackup;
         this.layout = layout;
         this.pages = pages;
         this.goalBlocks = goalBlocks;
@@ -275,6 +278,9 @@ class OverviewController {
         NotificationViews.FailureView notificationFailure = NotificationViews.failure(notifications, accounts.zone());
         if (notificationFailure != null) {
             entries.add(TodayViews.notificationFailed(notificationFailure));
+        }
+        if (automaticBackup.needsAttention()) {
+            entries.add(TodayViews.backupFailed(automaticBackup.state().failing(), automaticBackup.lastGood().map(moment -> DateText.moment(moment, accounts.zone())).orElse(null)));
         }
         // The rest are counts of rows, no figure from a source, so no age: the review inbox (issue #92), the flags and the open proposals of the fixed
         // costs (issue #71), the pairs that look like a transfer but have no IBAN to say so (issue #148), the open income proposals (issue #529) and

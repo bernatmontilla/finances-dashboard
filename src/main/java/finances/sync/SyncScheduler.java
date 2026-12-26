@@ -8,6 +8,7 @@ import java.time.Duration;
 import java.time.LocalTime;
 import java.time.ZonedDateTime;
 import java.time.format.DateTimeParseException;
+import java.util.List;
 import java.util.Map;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
@@ -58,6 +59,7 @@ public class SyncScheduler {
     private ScheduledExecutorService executor;
     private ScheduledFuture<?> pending;
     private AutomationSettings settings;
+    private List<AfterDailyRun> last = List.of();
     private int queued;
     private BusinessAvailableHistory history;
     private PrivateFreeToSpendHistory privateHistory;
@@ -303,6 +305,7 @@ public class SyncScheduler {
                 LOG.warn("The daily data-problem check failed ({}).", e.getClass().getSimpleName());
             }
         } finally {
+            runLast();
             synchronized (this) {
                 if (executor != null && !executor.isShutdown()) {
                     scheduleNext();
@@ -323,6 +326,25 @@ public class SyncScheduler {
             fixedCosts.afterChange();
         } catch (RuntimeException e) {
             LOG.warn("The daily fixed-cost catch-up failed ({}).", e.getClass().getSimpleName());
+        }
+    }
+
+    /** Set by Spring: what the daily run does last (docs/decisions/automatic-backups.md), also when the updates themselves are switched off. */
+    @Autowired(required = false)
+    void setLast(List<AfterDailyRun> last) {
+        this.last = List.copyOf(last);
+    }
+
+    private void runLast() {
+        if (Thread.currentThread().isInterrupted()) {
+            return; // the application stops: what is left is for the next run
+        }
+        for (AfterDailyRun one : last) {
+            try {
+                one.afterDailyRun();
+            } catch (RuntimeException e) {
+                LOG.warn("The last part of the daily run failed ({}).", e.getClass().getSimpleName());
+            }
         }
     }
 

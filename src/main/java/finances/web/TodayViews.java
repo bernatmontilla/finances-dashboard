@@ -197,6 +197,14 @@ final class TodayViews {
                 null));
     }
 
+    /** No automatic backup could be made, or none was for long; {@code last} is when the newest copy was made, or null (docs/decisions/automatic-backups.md). */
+    static Entry backupFailed(boolean failed, String last) {
+        return new Entry(new Need(Kind.BACKUP_FAILED, 0, null), new Item("automatic-backup", Kind.BACKUP_FAILED, true,
+                (failed ? "overview.backupFailed" : "overview.backupLate") + (last == null ? ".none" : ""), last, null, null, null, "today.also.backupFailed", null,
+                "today.word.failed", 0, "/settings/backup", "today.button.backup", null, "/settings/backup", null, null,
+                null));
+    }
+
     static Entry toCategorise(long count) {
         return queue(Kind.TO_CATEGORISE, "review-inbox", "overview.reviewInbox", count, "/review", "today.button.categorise");
     }

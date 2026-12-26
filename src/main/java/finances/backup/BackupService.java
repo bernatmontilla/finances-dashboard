@@ -171,6 +171,39 @@ public final class BackupService {
         }
     }
 
+    /** Reads a backup file back from the disk it was written to: complete, and the same database as its description says. */
+    void requireWhole(Path file) {
+        try (ZipFile zip = new ZipFile(file.toFile())) {
+            ZipEntry description = zip.getEntry(MANIFEST_ENTRY);
+            ZipEntry database = zip.getEntry(DATABASE_ENTRY);
+            if (description == null || database == null) {
+                throw damaged();
+            }
+            Manifest manifest;
+            try (InputStream in = zip.getInputStream(description)) {
+                manifest = Manifest.parse(new String(in.readNBytes(MANIFEST_LIMIT), StandardCharsets.UTF_8), FORMAT_VERSION);
+            }
+            MessageDigest digest = digest();
+            try (InputStream in = new DigestInputStream(zip.getInputStream(database), digest)) {
+                in.transferTo(OutputStream.nullOutputStream());
+            }
+            if (!HexFormat.of().formatHex(digest.digest()).equals(manifest.databaseSha256())) {
+                throw damaged();
+            }
+        } catch (IOException e) {
+            throw new BackupException(Reason.FAILED, "The backup could not be read back.", e);
+        }
+    }
+
+    /** The moment in the name of a backup file (UTC), and back. */
+    static String stamp(Instant moment) {
+        return FILE_STAMP.format(moment);
+    }
+
+    static Instant moment(String stamp) {
+        return FILE_STAMP.parse(stamp, Instant::from);
+    }
+
     void write(Manifest manifest, Path snapshot, OutputStream out) throws IOException {
         ZipOutputStream zip = new ZipOutputStream(out);
         ZipEntry description = new ZipEntry(MANIFEST_ENTRY);
@@ -188,7 +221,7 @@ public final class BackupService {
     }
 
     String fileName(Manifest manifest) {
-        return "finances-backup-" + FILE_STAMP.format(manifest.createdAt()) + ".zip";
+        return "finances-backup-" + stamp(manifest.createdAt()) + ".zip";
     }
 
     // ----- restore, step 1: check the file completely

@@ -21,6 +21,9 @@ public enum NotificationKind {
     /** The bank sync, the after-tax source or the private-expenses source failed two days in a row (issue #319, #43); once per failure streak. */
     SOURCE_FAILED("source_failed", true, true),
 
+    /** An automatic backup could not be made (docs/decisions/automatic-backups.md); once until one is made again. */
+    BACKUP_FAILED("backup_failed", true, true),
+
     /** A budget's spent amount plus fixed costs still to come passed its limit (issue #320); once per budget and month. */
     BUDGET_PASSED("budget_passed", true, true),
 

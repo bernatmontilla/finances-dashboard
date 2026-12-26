@@ -9,6 +9,7 @@ import java.time.Instant;
 import java.time.LocalTime;
 import java.time.format.DateTimeParseException;
 import java.util.Arrays;
+import java.util.Locale;
 import java.util.Optional;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -49,6 +50,46 @@ public class AutomationSettings {
 
         private static boolean outside(Integer value, int least, int most) {
             return value != null && (value < least || value > most);
+        }
+    }
+
+    /** The most copies an automatic backup can keep. */
+    public static final int MAX_BACKUPS = 60;
+
+    /** How often a backup is made by itself. */
+    public enum BackupEvery {
+        WEEK(7), DAY(1), OFF(0);
+
+        private final int days;
+
+        BackupEvery(int days) {
+            this.days = days;
+        }
+
+        public String code() {
+            return name().toLowerCase(Locale.ROOT);
+        }
+
+        public static Optional<BackupEvery> of(String code) {
+            return Arrays.stream(values()).filter(one -> one.code().equals(code)).findFirst();
+        }
+    }
+
+    /** The plan for automatic backups: how often, how many are kept, and the folder (null for the one in the data folder). */
+    public record BackupPlan(BackupEvery every, int keep, String folder) {
+
+        public BackupPlan {
+            if (keep < 1 || keep > MAX_BACKUPS) {
+                throw new IllegalArgumentException("keep");
+            }
+        }
+
+        public boolean on() {
+            return every != BackupEvery.OFF;
+        }
+
+        public int days() {
+            return every.days;
         }
     }
 
@@ -140,6 +181,19 @@ public class AutomationSettings {
         }
         set("file_after", choices);
         LOG.info("Automatic filing changed");
+    }
+
+    public BackupPlan backup() {
+        return jdbc.sql("select backup_every, backup_keep, backup_folder from automation_settings where id = 1")
+                .query((rs, row) -> new BackupPlan(BackupEvery.of(rs.getString("backup_every")).orElse(BackupEvery.WEEK), rs.getInt("backup_keep"), rs.getString("backup_folder")))
+                .single();
+    }
+
+    public void setBackup(BackupPlan plan) {
+        jdbc.sql("update automation_settings set backup_every = ?, backup_keep = ?, backup_folder = ?, changed_at = ? where id = 1")
+                .params(Arrays.asList(plan.every().code(), plan.keep(), plan.folder(), Instant.now(clock).toString()))
+                .update();
+        LOG.info("Automatic backup changed");
     }
 
     /** {@code column} is a name from this class, never what was typed. */

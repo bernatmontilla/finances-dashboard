@@ -841,3 +841,6 @@ installation applies. Added at the end of the zip, so every earlier entry is unc
 | `spending_warning` | when a category counts as well above its usual: `fewer`, `normal` (the default) or `more` |
 | `file_after` | after how many equal choices in a row a payment to that payee is filed without asking: `1`, `2` (the default) or `3`; `0` is never |
 | `changed_at` | when the owner last saved one of them (UTC); empty until the first save |
+| `backup_every` | how often the app makes a backup by itself: `week` (the default), `day` or `off` |
+| `backup_keep` | how many of those are kept |
+| `backup_folder` | the folder they are written to; empty for the folder `backups` in the data folder |

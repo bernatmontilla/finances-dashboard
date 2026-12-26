@@ -1,6 +1,7 @@
 package finances.web;
 
 import finances.accounts.FixedCostCatchUp;
+import finances.backup.AutomaticBackup;
 import finances.backup.BackupException;
 import finances.backup.BackupService;
 import finances.backup.DataExport;
@@ -81,13 +82,15 @@ class SettingsController {
     private final FreshnessLimits freshnessLimits;
     private final SyncScheduler syncScheduler;
     private final TodayLayout todayLayout;
+    private final AutomaticBackup automaticBackup;
     private final BusinessInNetWorth businessInNetWorth;
     private final WeeklyDigestScheduler digestScheduler;
 
     SettingsController(BackupService backups, DataExport export, BankStatus bank, AfterTaxService afterTax, PrivateExpensesService privateExpenses,
             BusinessFixedCostsService businessFixedCosts, NotificationService notifications, WeeklyDigestScheduler digestScheduler, Clock clock, CategoryService categories, FixedCostCatchUp fixedCosts,
             ThemeService themes, OptionalPages pages, ForecastService forecast, RegionalService regional, RegionalText regionalText, AutomationSettings automation, FreshnessLimits freshnessLimits,
-            SyncScheduler syncScheduler, TodayLayout todayLayout, BusinessInNetWorth businessInNetWorth) {
+            SyncScheduler syncScheduler, TodayLayout todayLayout, BusinessInNetWorth businessInNetWorth, AutomaticBackup automaticBackup) {
+        this.automaticBackup = automaticBackup;
         this.automation = automation;
         this.freshnessLimits = freshnessLimits;
         this.syncScheduler = syncScheduler;
@@ -146,8 +149,11 @@ class SettingsController {
     /** Backup and export: download, CSV export, restore and its undo. */
     @GetMapping("/settings/backup")
     String backupGet(@RequestParam(required = false) String done, @RequestParam(required = false) String failed, Model model) {
-        String notice = done == null ? null : "backup.done." + (done.equals("undone") ? "undone" : "restored");
-        String error = null;
+        String notice = done == null ? null : "backup.done." + switch (done) {
+            case "undone", "plan", "copy" -> done;
+            default -> "restored";
+        };
+        String error = "copy".equals(failed) ? "autobackup.failed.now" : null;
         for (BackupException.Reason reason : BackupException.Reason.values()) {
             if (reason.name().equalsIgnoreCase(failed)) {
                 error = reason.messageKey();
@@ -222,6 +228,24 @@ class SettingsController {
     }
 
     private String backupPage(Model model, String notice, String error) {
+        AutomationSettings.BackupPlan plan = automation.backup();
+        AutomaticBackup.State state = automaticBackup.state();
+        model.addAttribute("autoEveryCodes", java.util.Arrays.stream(AutomationSettings.BackupEvery.values()).map(AutomationSettings.BackupEvery::code).toList());
+        model.addAttribute("autoEvery", plan.every().code());
+        model.addAttribute("autoKeep", plan.keep());
+        model.addAttribute("autoLast", automaticBackup.lastGood().map(this::moment).orElse(null));
+        model.addAttribute("autoFailed", state.failing() ? moment(state.failedAt()) : null);
+        model.addAttribute("autoReason", state.failing() ? state.reason().messageKey() : null);
+        model.addAttribute("autoLate", !state.failing() && automaticBackup.needsAttention());
+        model.addAttribute("autoSameDisk", automaticBackup.onTheSameDisk().orElse(false));
+        List<AutomaticBackup.Copy> copies = automaticBackup.copies();
+        boolean alike = copies.stream().map(copy -> moment(copy.madeAt())).distinct().count() < copies.size(); // two in one minute: the seconds tell them apart
+        model.addAttribute("autoCopies", copies.stream().map(copy -> new CopyRow(copy.name(), moment(copy.madeAt())
+                + (alike ? String.format(Locale.ROOT, ":%02d", copy.madeAt().atZone(clock.getZone()).getSecond()) : ""))).toList());
+        model.addAttribute("autoFormOpen", model.containsAttribute("autoForm"));
+        if (!model.containsAttribute("autoForm")) {
+            model.addAttribute("autoForm", new AutoBackupForm(plan.every().code(), Integer.toString(plan.keep()), plan.folder() == null ? "" : plan.folder()));
+        }
         model.addAttribute("hasPrevious", backups.hasPrevious());
         model.addAttribute("previousFrom", backups.previousFrom().map(this::moment).orElse(""));
         model.addAttribute("undoWord", BackupService.UNDO_WORD);
@@ -677,6 +701,68 @@ class SettingsController {
         }
     }
 
+    // ----- automatic backups (docs/decisions/automatic-backups.md)
+
+    /** Stores how often a copy is made, how many are kept and where. A folder that is not there or cannot be used is refused, so it is not found out later. */
+    @PostMapping("/settings/backup/automatic")
+    String automaticBackup(@RequestParam(defaultValue = "") String every, @RequestParam(defaultValue = "") String keep, @RequestParam(defaultValue = "") String folder,
+            Model model, HttpServletResponse response) {
+        java.util.Optional<AutomationSettings.BackupEvery> often = AutomationSettings.BackupEvery.of(every);
+        int copies = keep.strip().matches("[0-9]{1,3}") ? Integer.parseInt(keep.strip()) : 0;
+        String typed = folder.strip();
+        String error = null;
+        String field = null;
+        if (often.isEmpty()) {
+            error = "error.autobackup.every";
+            field = "every";
+        } else if (copies < 1 || copies > AutomationSettings.MAX_BACKUPS) {
+            error = "error.autobackup.keep";
+            field = "keep";
+        } else if (!typed.isEmpty()) {
+            error = automaticBackup.check(typed).map(AutomaticBackup.Reason::messageKey).orElse(null);
+            field = error == null ? null : "folder";
+        }
+        if (error != null) {
+            response.setStatus(HttpStatus.BAD_REQUEST.value());
+            model.addAttribute("errorField", field);
+            model.addAttribute("autoForm", new AutoBackupForm(every, keep, folder));
+            return backupPage(model, null, error);
+        }
+        AutomationSettings.BackupPlan before = automation.backup();
+        automation.setBackup(new AutomationSettings.BackupPlan(often.get(), copies, typed.isEmpty() ? null : typed));
+        boolean failed = automaticBackup.planChanged(before) && automaticBackup.make().isPresent();
+        return "redirect:/settings/backup?" + (failed ? "failed=copy" : "done=plan");
+    }
+
+    /** Makes a copy now: also how the owner finds out that the folder works. */
+    @PostMapping("/settings/backup/automatic/now")
+    String automaticBackupNow() {
+        return "redirect:/settings/backup" + (automaticBackup.make().isEmpty() ? "?done=copy" : "?failed=copy");
+    }
+
+    /** Checks one of the automatic copies, then asks to confirm the restore like for an uploaded file. */
+    @PostMapping("/settings/backup/automatic/check")
+    String checkCopy(@RequestParam(defaultValue = "") String name, Model model, HttpServletResponse response) {
+        try {
+            return "redirect:/settings/backup/restore/" + automaticBackup.stage(name).token();
+        } catch (BackupException e) {
+            response.setStatus(HttpStatus.BAD_REQUEST.value());
+            return backupPage(model, null, switch (e.reason()) { // the texts of an upload would send the owner to another form
+                case UNKNOWN_UPLOAD -> "autobackup.copy.gone";
+                case NOT_A_BACKUP, DAMAGED -> "autobackup.copy.damaged";
+                default -> e.reason().messageKey();
+            });
+        }
+    }
+
+    /** The form for automatic backups as it was typed, or as it is stored. */
+    record AutoBackupForm(String every, String keep, String folder) {
+    }
+
+    /** One automatic copy on the page. */
+    record CopyRow(String name, String madeAt) {
+    }
+
     @GetMapping("/settings/backup/restore/{token}")
     String confirmForm(@PathVariable String token, Model model, HttpServletResponse response) {
         try {
@@ -689,8 +775,10 @@ class SettingsController {
     @PostMapping("/settings/backup/restore/{token}")
     String restore(@PathVariable String token, @RequestParam(defaultValue = "") String confirm, Model model, HttpServletResponse response) {
         try {
+            java.util.OptionalInt kept = automaticBackup.kept();
             backups.restore(token, confirm);
             regional.refresh(); // first: the restored database may be in another currency
+            automaticBackup.restored(kept);
             afterTax.claimUnmarked(); // values of a backup from before the source was recorded count as this source's (issue #45)
             privateExpenses.claimUnmarked(); // so does the applied answer of a backup from before V66 (issue #681)
             businessFixedCosts.claimUnmarked(); // so does the list of a backup from before V62 (issue #626)
@@ -732,8 +820,10 @@ class SettingsController {
     @PostMapping("/settings/backup/undo")
     String undo(@RequestParam(defaultValue = "") String confirm, Model model, HttpServletResponse response) {
         try {
+            java.util.OptionalInt kept = automaticBackup.kept();
             backups.undoRestore(confirm);
             regional.refresh();
+            automaticBackup.restored(kept);
             afterTax.claimUnmarked();
             privateExpenses.claimUnmarked();
             businessFixedCosts.claimUnmarked();

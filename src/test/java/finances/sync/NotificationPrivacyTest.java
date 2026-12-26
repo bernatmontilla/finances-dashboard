@@ -71,6 +71,7 @@ class NotificationPrivacyTest {
                 include -> NotificationMessages.fixedCostFound(List.of(new FixedCostGoalNotifier.Found(3, COUNTERPARTY, Money.eur(123456))), include));
         FIXTURES.put(NotificationKind.WEEKLY_SPENDING, include -> NotificationMessages.weeklySpending(SpendingSignals.Level.MORE, LocalDate.parse("2026-11-28"),
                 Money.eur(1234567), Money.eur(123456), "Going out", Money.eur(123456), COUNTERPARTY, include, false));
+        FIXTURES.put(NotificationKind.BACKUP_FAILED, include -> NotificationMessages.backupFailed());
         FIXTURES.put(NotificationKind.WEEKLY_DIGEST, include -> NotificationMessages.weeklyDigest(3, 1, 2));
     }
 

@@ -467,7 +467,11 @@ class MonthlyReviewPagesTest {
         book(last.atDay(10), 123456, "Example Client BV", "NL53SHOP0000000103", null);
         book(last.atDay(12), 2500, "Example Landlord", "NL80SHOP0000000102", null);
 
+        jdbc.sql("insert into income_expected (source_id, month, amount_cents, set_at) select id, ?, 133456, '2026-01-01T00:00:00Z' from income_source where name = 'Pay'")
+                .param(last.toString()).update();
+
         String page = get(lastReview()).body();
+        assertThat(page).as("less is said once, by the word").contains("↓ €100.00 below what was expected");
         String income = page.substring(page.indexOf("<section id=\"income\""), page.indexOf("<section id=\"budgets\""));
 
         int totals = income.indexOf("<dl class=\"fields\">");

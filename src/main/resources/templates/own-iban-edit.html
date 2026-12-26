@@ -9,6 +9,7 @@
     <p th:replace="~{fragments :: backLink(${cancelTo})}"></p>
     <h1 th:text="#{transfers.ownIbans.editTitle}"></h1>
     <p class="purpose" th:text="#{transfers.ownIbans.editPurpose}"></p>
+    <details th:replace="~{fragments :: help('transfers.ownIbans.iban', 'transfers.ownIbans.what')}"></details>
     <p th:replace="~{fragments :: error}"></p>
     <section th:if="${ownIbanBlock != null}" class="notice warning" role="alert" aria-labelledby="own-iban-block-title" id="own-iban-block">
       <h2 id="own-iban-block-title" th:text="#{transfers.ownIbans.block.title}"></h2>
@@ -34,7 +35,7 @@
                th:attr="aria-invalid=${errorField == 'name'} ? 'true', aria-describedby=${errorField == 'name'} ? 'name-error'">
         <p th:replace="~{fragments :: fieldError('name')}"></p>
       </div>
-      <th:block th:replace="~{fragments :: choices('scope', 'transfers.ownIbans.scope', ${scopes}, ${scope}, 'scope.', null)}"></th:block>
+      <th:block th:replace="~{fragments :: choices('scope', 'transfers.ownIbans.scope', ${scopes}, ${scope}, 'scope.', 'transfers.ownIbans.scopeHint')}"></th:block>
       <p class="actions">
         <button type="submit" class="filled" th:text="#{transfers.ownIbans.editSave}"></button>
         <a class="button" th:href="${cancelTo}" th:text="#{transfers.ownIbans.editCancel}"></a>

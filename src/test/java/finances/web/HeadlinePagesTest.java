@@ -462,7 +462,7 @@ class HeadlinePagesTest {
 
         String buildUp = get("/build-up/business");
 
-        assertThat(buildUp).contains("chart-zero").contains("lowest -€100.00");
+        assertThat(buildUp).contains("chart-zero").contains("lowest -\u2060€100.00");
     }
 
     @Test

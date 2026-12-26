@@ -55,7 +55,7 @@ final class ForecastViews {
     }
 
     /** The lowest expected balance and when; {@code periodId} is the period that holds that day. */
-    record LowestView(String amount, String date, boolean negative, String periodId) {
+    record LowestView(String amount, String amountInText, String date, boolean negative, String periodId) {
     }
 
     /**
@@ -144,7 +144,7 @@ final class ForecastViews {
         Forecast.Period holding = result.periodOf(lowest.date());
         List<PeriodView> periods = result.periods().stream().map(p -> period(p, p == holding, today)).toList();
         return new Page(DateText.longDate(today), estimate.start().format(), headline, basis,
-                new LowestView(lowest.amount().format(), DateText.longDate(lowest.date()), lowest.amount().isNegative(), periodId(holding)), periods,
+                new LowestView(lowest.amount().format(), lowest.amount().inText(), DateText.longDate(lowest.date()), lowest.amount().isNegative(), periodId(holding)), periods,
                 lowestFree(result), LineChart.of(List.of(result.segment()), false, lowest.date(), lowest.amount().cents()).orElse(null), null, false, service.warns(estimate), threshold,
                 estimate.averageMonths(),
                 estimate.budgetTakes().stream().map(t -> new TakeView(t.category(), DateText.monthAndYear(t.month()), t.left().format(),
@@ -157,13 +157,13 @@ final class ForecastViews {
     /** The lowest free-to-spend point (issue #209); its period is the one that holds that day, as for the balance. */
     private static LowestView lowestFree(Forecast.Result result) {
         Forecast.Point lowest = result.freeLowest();
-        return new LowestView(lowest.amount().format(), DateText.longDate(lowest.date()), lowest.amount().isNegative(),
+        return new LowestView(lowest.amount().format(), lowest.amount().inText(), DateText.longDate(lowest.date()), lowest.amount().isNegative(),
                 periodId(result.periodOf(lowest.date())));
     }
 
     private static PeriodView period(Forecast.Period period, boolean lowest, LocalDate today) {
-        return new PeriodView(periodId(period), DateText.longDate(period.end()), period.start().format(), period.balance().format(),
-                period.balance().isNegative(), period.free().format(), period.free().isNegative(), period.lines().stream().map(l -> line(l, today)).toList(), lowest);
+        return new PeriodView(periodId(period), DateText.longDate(period.end()), period.start().inText(), period.balance().inText(),
+                period.balance().isNegative(), period.free().inText(), period.free().isNegative(), period.lines().stream().map(l -> line(l, today)).toList(), lowest);
     }
 
     private static LineView line(Forecast.Line line, LocalDate today) {

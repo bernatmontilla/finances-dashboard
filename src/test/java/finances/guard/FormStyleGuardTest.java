@@ -45,6 +45,22 @@ class FormStyleGuardTest {
         }
     }
 
+    /** The scope is a word of this product: every form that asks for it says under it whose money is meant (issue #865). */
+    @Test
+    void everyScopeFieldHasAHint() throws IOException {
+        Pattern scope = Pattern.compile("choices\\('scope'[^\"]*?,\\s*(null|'[\\w.]+')\\)\\}");
+        int fields = 0;
+        for (String name : inScope()) {
+            String text = Files.readString(TEMPLATES.resolve(name + ".html"));
+            Matcher m = scope.matcher(text);
+            while (m.find()) {
+                fields++;
+                assertThat(m.group(1)).as(name).isNotEqualTo("null");
+            }
+        }
+        assertThat(fields).as("scope fields found").isGreaterThanOrEqualTo(6);
+    }
+
     /** What is wrong with the forms of one template (its text), as readable lines. Empty when it follows the style. */
     static List<String> problems(String name, String html) {
         String text = html.replaceAll("(?s)<!--.*?-->", "");

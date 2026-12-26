@@ -332,22 +332,22 @@
           </tr>
         </thead>
         <tbody>
-          <tr th:each="point : ${chart.points}"
+          <tr role="row" th:each="point : ${chart.points}"
               th:data-x="${point.x}"
               th:data-label="${point.value == null} ? #{chart.point.none(${point.date})}
                   : (${chart.owed} ? #{chart.point.owed(${point.date}, ${point.value})}
                   : (${point.putIn != null} ? (${chart.secondIsReserved()} ? #{chart.point.reserved(${point.date}, ${point.value}, ${point.putIn})} : #{chart.point.putIn(${point.date}, ${point.value}, ${point.putIn})})
                   : #{chart.point(${point.date}, ${point.value})}))">
-            <th scope="row" th:text="${point.date}"></th>
-            <td class="amount" th:text="${point.value != null} ? ${point.value} : #{chart.details.none}"></td>
-            <td class="amount" th:if="${chart.hasPutIn()}" th:text="${point.putIn != null} ? ${point.putIn} : #{chart.details.noPutIn}"></td>
+            <th scope="row" role="rowheader" th:text="${point.date}"></th>
+            <td class="amount" role="cell" th:attr="data-label=${chart.owed} ? #{chart.details.owed} : #{chart.details.value}" th:text="${point.value != null} ? ${point.value} : #{chart.details.none}"></td>
+            <td class="amount" role="cell" th:attr="data-label=${chart.secondIsReserved()} ? #{chart.details.reserved} : #{chart.details.putIn}" th:if="${chart.hasPutIn()}" th:text="${point.putIn != null} ? ${point.putIn} : #{chart.details.noPutIn}"></td>
           </tr>
         </tbody>
       </table>
     </details>
     <figcaption class="muted">
-      <th:block th:if="${chart.hasMark()}" th:text="#{chart.caption.forecast(${chart.first}, ${chart.last}, ${chart.mark.amount}, ${chart.mark.date}, ${chart.highest})}"></th:block>
-      <th:block th:if="${!chart.owed and !chart.hasMark()}" th:text="#{chart.caption(${chart.first}, ${chart.last}, ${chart.lowest}, ${chart.highest})}"></th:block>
+      <th:block th:if="${chart.hasMark()}" th:text="#{chart.caption.forecast(${chart.first}, ${chart.last}, ${chart.inText(chart.mark.amount)}, ${chart.mark.date}, ${chart.inText(chart.highest)})}"></th:block>
+      <th:block th:if="${!chart.owed and !chart.hasMark()}" th:text="#{chart.caption(${chart.first}, ${chart.last}, ${chart.inText(chart.lowest)}, ${chart.inText(chart.highest)})}"></th:block>
       <th:block th:if="${chart.owed}" th:text="#{chart.caption.owed(${chart.first}, ${chart.last}, ${chart.lowest}, ${chart.highest})}"></th:block>
       <th:block th:if="${chart.hasPutIn()}" th:text="${chart.secondIsReservedOfAvailable()} ? #{chart.availableReservedNote} : (${chart.secondIsReservedOfPrivateFree()} ? #{chart.privateFreeReservedNote} : (${chart.secondIsReserved()} ? #{chart.reservedNote} : #{chart.putInNote}))"></th:block>
       <th:block th:if="${!chart.hasMark()}" th:text="#{chart.gapNote}"></th:block>

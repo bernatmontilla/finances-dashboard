@@ -41,7 +41,8 @@
             </div>
             <div class="field">
               <label th:for="${'person-' + row.number}" th:text="#{split.field.person(${row.number})}"></label>
-              <input th:id="${'person-' + row.number}" name="person" th:attr="aria-invalid=${form.errorField == ('person-' + row.number)} ? 'true', aria-describedby=${form.errorField == ('person-' + row.number)} ? ${'person-' + row.number + '-error'}" type="text" maxlength="100" autocomplete="off" th:value="${row.person}">
+              <input th:id="${'person-' + row.number}" name="person" th:attr="aria-invalid=${form.errorField == ('person-' + row.number)} ? 'true', aria-describedby=${form.errorField == ('person-' + row.number)} ? ((${row.number == 1 and !form.incoming} ? 'person-hint ' : '') + ${'person-' + row.number + '-error'}) : (${row.number == 1 and !form.incoming} ? 'person-hint')" type="text" maxlength="100" autocomplete="off" th:value="${row.person}">
+              <p th:if="${row.number == 1 and !form.incoming}" class="field-hint" id="person-hint" th:text="#{split.person.hint}"></p>
               <p th:replace="~{fragments :: fieldErrorOf(${'person-' + row.number}, ${form.error}, ${form.errorField})}"></p>
             </div>
             <div class="field">

@@ -13,6 +13,56 @@
     <p th:replace="~{fragments :: error}"></p>
     <p th:if="${notice != null}" class="notice" role="status" th:text="#{${notice}}"></p>
 
+    <section id="automatic-backup">
+      <h2 th:text="#{autobackup.title}"></h2>
+      <p th:text="#{${'autobackup.now.' + autoEvery}(${autoKeep})}"></p>
+      <p th:if="${autoLast != null}" th:text="#{autobackup.last(${autoLast})}"></p>
+      <p th:if="${autoLast == null and autoFailed == null and autoEvery != 'off'}" class="muted" th:text="#{autobackup.none}"></p>
+      <p th:if="${autoFailed != null}" class="notice warning"><strong th:text="#{autobackup.failed(${autoFailed})}"></strong> <span th:text="#{${autoReason}}"></span></p>
+      <p th:if="${autoLate}" class="notice warning" th:text="#{autobackup.late}"></p>
+      <p th:if="${autoSameDisk and autoEvery != 'off'}" class="muted" th:text="#{autobackup.sameDisk}"></p>
+      <form method="post" th:action="@{/settings/backup/automatic/now}">
+        <p class="actions">
+          <button type="submit" class="outlined" th:text="#{autobackup.make}"></button>
+        </p>
+      </form>
+      <details class="details" th:open="${autoFormOpen}">
+        <summary th:text="#{autobackup.change}"></summary>
+        <form method="post" th:action="@{/settings/backup/automatic}">
+          <th:block th:replace="~{fragments :: choices('every', 'autobackup.every', ${autoEveryCodes}, ${autoForm.every}, 'autobackup.every.', null)}"></th:block>
+          <div class="field">
+            <label for="keep" th:text="#{autobackup.keep}"></label>
+            <input id="keep" name="keep" type="text" inputmode="numeric" autocomplete="off" required th:value="${autoForm.keep}"
+                   th:attr="aria-invalid=${errorField == 'keep'} ? 'true', aria-describedby=${errorField == 'keep'} ? 'keep-hint keep-error' : 'keep-hint'">
+            <p class="field-hint" id="keep-hint" th:text="#{autobackup.keep.hint}"></p>
+            <p th:replace="~{fragments :: fieldError('keep')}"></p>
+          </div>
+          <div class="field">
+            <label for="folder" th:text="#{autobackup.folder}"></label>
+            <input id="folder" name="folder" type="text" autocomplete="off" autocapitalize="none" spellcheck="false" th:value="${autoForm.folder}"
+                   th:attr="aria-invalid=${errorField == 'folder'} ? 'true', aria-describedby=${errorField == 'folder'} ? 'folder-hint folder-error' : 'folder-hint'">
+            <p class="field-hint" id="folder-hint" th:text="#{autobackup.folder.hint}"></p>
+            <p th:replace="~{fragments :: fieldError('folder')}"></p>
+          </div>
+          <p class="actions">
+            <button type="submit" class="filled" th:text="#{autobackup.save}"></button>
+          </p>
+        </form>
+      </details>
+      <details class="details fold-marker" th:unless="${autoCopies.empty}">
+        <summary th:text="#{autobackup.copies(${autoCopies.size()})}"></summary>
+        <ul class="list">
+          <li th:each="copy : ${autoCopies}" class="bank-row">
+            <span th:text="${copy.madeAt}"></span>
+            <form method="post" class="inline" th:action="@{/settings/backup/automatic/check}">
+              <input type="hidden" name="name" th:value="${copy.name}">
+              <button type="submit" class="outlined"><span th:text="#{autobackup.restore}"></span> <span class="visually-hidden" th:text="${copy.madeAt}"></span></button>
+            </form>
+          </li>
+        </ul>
+      </details>
+    </section>
+
     <section id="backup">
       <div class="notice">
         <p th:text="#{backup.secrets}"></p>

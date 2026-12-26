@@ -214,7 +214,7 @@ public class DataExport {
     public static final List<String> DEBT_COLUMNS = List.of("account_id", "account", "debt_kind", "entered_at");
     public static final List<String> APPEARANCE_COLUMNS = List.of("theme", "changed_at", "menu_pages", "setup_hidden_at", "currency", "net_worth_business", "language", "today_blocks");
     public static final List<String> AUTOMATION_SETTINGS_COLUMNS = List.of("sync_time", "current_days", "savings_days", "investment_days", "debt_days",
-            "bank_sync_hours", "spending_warning", "file_after", "changed_at");
+            "bank_sync_hours", "spending_warning", "file_after", "changed_at", "backup_every", "backup_keep", "backup_folder");
     public static final List<String> INBOX_START_COLUMNS = List.of("start_date", "changed_at");
     public static final List<String> NOTIFICATION_SETTINGS_COLUMNS = List.of("include_amounts_and_names", "changed_at", "free_to_spend_below_cents", "digest_day", "digest_time",
             "business_available_below_cents", "forecast_warn_below_cents");
@@ -776,9 +776,10 @@ public class DataExport {
         table(zip, AUTOMATION_SETTINGS_ENTRY, now, csv -> {
             AutomationSettings.Stored stored = automation.stored();
             AutomationSettings.Ages ages = stored.ages();
+            AutomationSettings.BackupPlan backup = automation.backup();
             csv.row(List.of(stored.syncTime() == null ? "" : stored.syncTime().toString(), number(ages.currentDays()), number(ages.savingsDays()),
                     number(ages.investmentDays()), number(ages.debtDays()), number(ages.bankSyncHours()), stored.spendingWarning().code(),
-                    Integer.toString(stored.fileAfter()), moment(stored.changedAt())));
+                    Integer.toString(stored.fileAfter()), moment(stored.changedAt()), backup.every().code(), Integer.toString(backup.keep()), text(backup.folder())));
         });
 
         zip.finish();

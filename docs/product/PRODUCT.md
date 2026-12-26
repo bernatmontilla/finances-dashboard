@@ -75,7 +75,8 @@ parts, page patterns) is in [DESIGN.md](DESIGN.md), with pictures in `design/`.
   business pays to the owner (a reimbursement, a salary) is not a transfer: it is income on the
   private account (see *Income sources*).
 - Search and filter across all transactions; a free-text note per transaction.
-- Export of all data to CSV. Backup to a single file, and restore from it.
+- Export of all data to CSV. Backup to a single file, and restore from it. The app makes one by itself every week, keeps the
+  newest few in a folder the owner chooses, and says so when it could not.
 
 ### After-tax business amount
 - The amount available after estimated taxes is read from an external bookkeeping source through
@@ -185,7 +186,7 @@ parts, page patterns) is in [DESIGN.md](DESIGN.md), with pictures in `design/`.
   message has no link. That address is visible to the ntfy server.
 - Sent once per event, never repeated every day:
   - data problems: a bank consent ends within 7 days; the bank sync, the after-tax source, the
-    private-expenses source or the business-fixed-costs source failed two days in a row;
+    private-expenses source or the business-fixed-costs source failed two days in a row; an automatic backup could not be made;
   - money warnings: a budget is near its limit (the overview's *near* rule) or was passed; *Private free to spend* goes below zero or below a
     threshold the owner sets; the forecast low point goes below the threshold the overview's
     forecast warning already uses (zero unless configured); *Business available* goes below zero or

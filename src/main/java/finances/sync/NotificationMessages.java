@@ -68,6 +68,11 @@ public final class NotificationMessages {
         return message(NotificationKind.SOURCE_FAILED, text("notification.sourceFailed.title." + source.key), body, 4, source.pagePath);
     }
 
+    /** The message of {@link NotificationKind#BACKUP_FAILED} (docs/decisions/automatic-backups.md): the folder is never named. */
+    public static NotificationMessage backupFailed() {
+        return message(NotificationKind.BACKUP_FAILED, text("notification.backupFailed.title"), text("notification.backupFailed.text"), 4, "/settings/backup");
+    }
+
     /**
      * The message of {@link NotificationKind#BUDGET_PASSED} (issue #320): the title names the budget's category as the owner typed it. The amount
      * it is over by is added only with the switch on and only when no part of it is {@code stale} (issue #463, hard rule 9).

@@ -109,6 +109,29 @@ class SyncSchedulerDataProblemsTest {
     }
 
     @Test
+    void whatComesLastRunsAfterTheChecksAlsoWithTheFetchingOffAndAlsoAfterAFailure() {
+        AfterTaxService service = afterTax(Duration.ofSeconds(1));
+        for (boolean enabled : new boolean[] {true, false}) {
+            events.clear();
+            SyncScheduler scheduler = h.own(new SyncScheduler(h.sync, service, h.privateExpenses, recording(service), h.clock, enabled, "04:30", Duration.ofSeconds(5),
+                    Duration.ofMillis(20)));
+            scheduler.setLast(List.of(() -> {
+                events.add("first");
+                throw new IllegalStateException("a failure of one");
+            }, () -> events.add("last")));
+
+            scheduler.runOnce();
+
+            assertThat(events).as("fetching " + enabled).endsWith("first", "last");
+
+            Thread.currentThread().interrupt();
+            scheduler.runOnce();
+            assertThat(Thread.interrupted()).isTrue();
+            assertThat(events).as("not while the application stops").filteredOn("last"::equals).hasSize(1);
+        }
+    }
+
+    @Test
     void aCheckThatThrowsNeverBreaksTheRun() {
         AfterTaxService service = afterTax(Duration.ofSeconds(1));
         DataProblemNotifier exploding = new DataProblemNotifier(null, null, Clock.systemUTC()) {

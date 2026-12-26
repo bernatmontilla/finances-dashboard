@@ -176,6 +176,7 @@ you may read it (`chmod 700`), and updates never touch it.
 | `finances.previous.db` | the database as it was before the last restore, so that one restore can be undone | no |
 | `finances.replaced.db` | only for a moment during a restore; see below | no |
 | `finances.lock` | lets only one instance use the folder | no |
+| `backups/` | the backups the app makes by itself, unless you chose another folder in Settings | no |
 | `tmp/` | uploads and backups in the making; emptied at every start, never web-visible | no |
 | `secrets/enable-banking-application-id` | the id of your Enable Banking application (you put it there) | **no, on purpose** |
 | `secrets/enable-banking-key.pem` | the application's private key (you put it there) | **no, on purpose** |
@@ -464,7 +465,16 @@ restore that was undone is kept in its place, so you can go forward again).
 A backup made by an older version always restores in a newer one. One made by a newer version than
 the running one is refused with a message; update first.
 
-### From the command line, for a scheduled copy to another disk
+### Automatic backups
+
+The app makes a backup by itself after the daily sync: every week, the newest 4 are kept in `backups/` in the data folder. *Settings*, *Backup and export*
+changes how often, how many and where, and makes one at once when the folder changes. **Choose a folder on another disk** (or one that another program copies elsewhere): a copy next to the
+data does not survive a broken disk. The folder must exist and the user of the service must be able to write to it. Use a folder *on* the disk, not the
+place it is mounted at: when the disk is not connected the folder is missing, and the app says so instead of writing to the wrong disk. `/tmp`
+does not work, because the service has a private one. Files are named `finances-automatic-backup-<UTC time>.zip`; the app deletes only its own older ones. Two
+installations must not share a folder: they would delete each other's copies.
+
+### From the command line
 
 The jar does both without the web page. The service unit sets the data folder in its own
 environment, so give it with `--data-dir` (or `FINANCES_DATA_DIR`):
@@ -486,8 +496,8 @@ systemctl --user start finances-dashboard.service
 ```
 
 Exit status: 0 done, 1 refused or failed (nothing changed), 2 wrong use or `--yes` missing. For a
-daily copy, put the `backup` line in a cron job or a systemd user timer of your own, and prune old
-files there; the application never deletes your backups.
+copy on your own schedule, put the `backup` line in a cron job or a systemd user timer, and prune old
+files there; the application never deletes a backup you made this way.
 
 A restore briefly needs room for the uploaded file about three times over in `tmp/` (the upload, its copy and the checked database), so leave free space of a few times the backup size on the disk of the data folder; the command line restore needs one copy less.
 

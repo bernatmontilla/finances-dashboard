@@ -376,15 +376,16 @@ class DataExportTest {
     void whatTheOwnerChoseToHappenByItselfIsTheLastFileWithOneRowEmptyForWhatFollowsTheInstallation() throws IOException {
         assertThat(DataExport.ENTRIES.getLast()).isEqualTo("automation_settings.csv");
         assertThat(rows("automation_settings.csv")).singleElement().satisfies(row -> assertThat(row.values())
-                .containsExactly("", "", "", "", "", "", "normal", "2", ""));
+                .containsExactly("", "", "", "", "", "", "normal", "2", "", "week", "4", ""));
 
         var settings = new finances.settings.AutomationSettings(jdbc, CLOCK);
         settings.setSyncTime(java.time.LocalTime.of(6, 5));
         settings.setAges(new finances.settings.AutomationSettings.Ages(7, null, 90, null, 48));
         settings.setSpendingWarning(finances.money.SpendingSignals.Sensitivity.FEWER);
         settings.setFileAfter(0);
+        settings.setBackup(new finances.settings.AutomationSettings.BackupPlan(finances.settings.AutomationSettings.BackupEvery.DAY, 9, "/media/disk/finances"));
         assertThat(rows("automation_settings.csv")).singleElement().satisfies(row -> assertThat(row.values())
-                .containsExactly("06:05", "7", "", "90", "", "48", "fewer", "0", "2026-11-15T10:00:00Z"));
+                .containsExactly("06:05", "7", "", "90", "", "48", "fewer", "0", "2026-11-15T10:00:00Z", "day", "9", "/media/disk/finances"));
     }
 
     @Test

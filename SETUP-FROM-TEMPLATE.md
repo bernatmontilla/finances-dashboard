@@ -1,7 +1,6 @@
 # Starting a project from this template
 
-Extracted from the workflow of `bookkeeping-software-montilla` as of 1.0 (commit `87466e9`,
-20 Nov 2026), with everything specific to that project taken out. Delete this file once the project is set up.
+Extracted from the workflow of an earlier project, with everything specific to that project taken out. Delete this file once the project is set up.
 
 ## Where each piece lives, and why
 

@@ -64,7 +64,7 @@
           </select>
           <p th:replace="~{fragments :: fieldError('account')}"></p>
         </div>
-        <th:block th:replace="~{fragments :: choices('scope', 'rule.field.scope', ${ {'', 'private', 'business'} }, ${form.scope}, 'scope.', null)}"></th:block>
+        <th:block th:replace="~{fragments :: choices('scope', 'rule.field.scope', ${ {'', 'private', 'business'} }, ${form.scope}, 'scope.', 'rule.hint.scope')}"></th:block>
         <th:block th:replace="~{fragments :: choices('direction', 'rule.field.direction', ${ {'', 'in', 'out'} }, ${form.direction}, 'transactions.filter.', null)}"></th:block>
       </details>
       <p class="actions">

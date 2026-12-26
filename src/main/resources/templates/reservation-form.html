@@ -8,6 +8,7 @@
   <main id="content" class="narrow" th:with="cancelTo=@{/reservations}">
     <p th:replace="~{fragments :: backLink(${cancelTo})}"></p>
     <h1 th:text="${reservation == null} ? #{reservation.new.title} : #{reservation.edit.title}"></h1>
+    <p class="purpose" th:text="#{reservation.purpose}"></p>
     <p th:replace="~{fragments :: error}"></p>
     <form class="card" method="post" th:action="${reservation == null} ? @{/reservations} : @{/reservations/{id}(id=${reservation.id})}">
       <div class="field">
@@ -15,7 +16,7 @@
         <input id="name" name="name" type="text" maxlength="100" required th:value="${name}" th:attr="aria-invalid=${errorField == 'name'} ? 'true', aria-describedby=${errorField == 'name'} ? 'name-error'">
         <p th:replace="~{fragments :: fieldError('name')}"></p>
       </div>
-      <th:block th:replace="~{fragments :: choices('scope', 'reservation.field.scope', ${scopes}, ${scope}, 'scope.', null)}"></th:block>
+      <th:block th:replace="~{fragments :: choices('scope', 'reservation.field.scope', ${scopes}, ${scope}, 'scope.', 'reservation.scopeHint')}"></th:block>
       <div class="field">
         <label for="amount" th:text="#{reservation.field.amount}"></label>
         <input id="amount" name="amount" type="text" inputmode="decimal" autocomplete="off" required th:value="${amount}" th:attr="aria-invalid=${errorField == 'amount'} ? 'true', aria-describedby=${errorField == 'amount'} ? (${reservation != null} ? 'amount-hint amount-error' : 'amount-error') : (${reservation != null} ? 'amount-hint' : null)">

@@ -92,6 +92,19 @@ public record Money(long cents, String currency) {
         return Character.isLetter(symbol.charAt(symbol.length() - 1)) ? symbol + NO_BREAK_SPACE : symbol;
     }
 
+    /**
+     * {@link #format()} for a sentence on a page: a word joiner (U+2060, not visible) keeps the minus sign on the line of its amount. A browser may break a
+     * line after a minus, and the amount on the next line then reads as a positive one (issue #871).
+     */
+    public String inText() {
+        return inText(format());
+    }
+
+    /** {@link #inText()} for an amount that is already written out. */
+    public static String inText(String formatted) {
+        return formatted.startsWith("-") ? "-\u2060" + formatted.substring(1) : formatted;
+    }
+
     /** The amount for a file another tool reads: a plain decimal with a point, two decimals, no grouping and no symbol ({@code -1234.56}). */
     public String plain() {
         long absolute = Math.abs(cents);

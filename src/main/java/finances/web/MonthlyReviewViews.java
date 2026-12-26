@@ -248,7 +248,7 @@ final class MonthlyReviewViews {
         List<SourceView> sources = income.sources().stream().map(source -> {
             long difference = source.difference().cents();
             return new SourceView(source.source().name(), source.expected().map(Money::format).orElse(null), source.received().format(),
-                    source.difference().format(), difference > 0 ? "above" : difference < 0 ? "below" : "even",
+                    Money.eur(Math.abs(difference)).format(), difference > 0 ? "above" : difference < 0 ? "below" : "even",
                     source.rows().stream().map(row -> row(row, false)).toList());
         }).toList();
         return new IncomeView(sources, income.expectedTotal().format(), income.receivedFromSources().format(), income.otherTotal().format(),

@@ -253,7 +253,7 @@ class ForecastPagesTest {
                 .satisfies(PageAssertions.ONLY_THE_APP_SCRIPT);
         java.util.regex.Matcher lowest = java.util.regex.Pattern.compile("summary-number amount[^>]*>([^<]+)</p>\\s*<p class=\"summary-rhythm\">\\s*<span>on (\\d{1,2} [A-Z][a-z]+ \\d{4})</span>").matcher(page);
         assertThat(lowest.find()).isTrue();
-        assertThat(page).as("the caption names the same amount and day").contains("lowest " + lowest.group(1) + " on " + lowest.group(2))
+        assertThat(page).as("the caption names the same amount and day").contains("lowest " + Money.inText(lowest.group(1)) + " on " + lowest.group(2))
                 .contains("An estimate, not a recorded balance.").doesNotContain("A break in the line means");
         int assumed = page.indexOf("id=\"forecast-assumed\"");
         assertThat(page.indexOf("<details", assumed)).as("the assumptions sit behind Details").isLessThan(page.indexOf("A budget stands in for everyday spending"));

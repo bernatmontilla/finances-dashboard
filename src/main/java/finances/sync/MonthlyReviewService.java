@@ -16,6 +16,7 @@ import finances.money.Freshness;
 import finances.money.MonthlyReview;
 import finances.money.SpendingSignals;
 import finances.money.SuggestedLimits;
+import finances.settings.AutomationSettings;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.YearMonth;
@@ -29,6 +30,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Collectors;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
 /**
@@ -48,6 +50,7 @@ public class MonthlyReviewService {
     private final AccountService accounts;
     private final CategoryService categories;
     private final Bills bills;
+    private AutomationSettings settings;
 
     MonthlyReviewService(IncomeService income, SpendingService spending, BudgetService budgets, TransactionService transactions,
             AccountService accounts, CategoryService categories, Bills bills) {
@@ -58,6 +61,12 @@ public class MonthlyReviewService {
         this.accounts = accounts;
         this.categories = categories;
         this.bills = bills;
+    }
+
+    /** Set by Spring; without it a category runs high as it does when the owner chose nothing. */
+    @Autowired(required = false)
+    void setSettings(AutomationSettings settings) {
+        this.settings = settings;
     }
 
     /**
@@ -222,7 +231,7 @@ public class MonthlyReviewService {
                 .filter(of -> of.getKey().isBefore(month) && !of.getKey().isBefore(start.orElse(month)) && of.getValue().getOrDefault(category, 0L) > 0).count())));
         Map<Long, Long> usualMonth = new HashMap<>();
         compared(month, start, whole).lines().forEach(line -> usualMonth.put(line.categoryId(), line.averageCents().orElse(0)));
-        return SpendingSignals.high(compared(month, start, through(month, whole)), usualMonth, use);
+        return SpendingSignals.high(compared(month, start, through(month, whole)), usualMonth, use, settings == null ? SpendingSignals.Sensitivity.NORMAL : settings.spendingWarning());
     }
 
     /** A monthly limit suggested for every category that can get a budget now, from the same usual month as the review (docs/decisions/goals-and-budgets-little-upkeep.md). */

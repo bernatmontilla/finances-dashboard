@@ -41,6 +41,34 @@
         </th:block>
       </th:block>
     </section>
+    <section id="today">
+      <h2 th:text="#{todayblocks.title}"></h2>
+      <p class="purpose" th:text="#{todayblocks.purpose}"></p>
+      <p th:if="${param.today != null and movedBlock == null}" class="notice" role="status" th:text="#{todayblocks.saved}"></p>
+      <form method="post" th:action="@{/settings/today}">
+        <!-- Enter presses the first button of a form: it saves, and moves nothing. -->
+        <button type="submit" class="outlined visually-hidden" tabindex="-1" aria-hidden="true" th:text="#{todayblocks.save}"></button>
+        <ul class="list today-blocks">
+          <li th:each="block : ${todayBlocks}" th:id="${'today-' + block.code}" th:with="name=#{${'todayblocks.name.' + block.code}}">
+            <input type="hidden" name="order" th:value="${block.code}">
+            <label class="check" th:if="${block.optional}">
+              <input type="checkbox" name="show" th:value="${block.code}" th:checked="${block.shown}">
+              <span th:text="${name}"></span>
+            </label>
+            <span th:unless="${block.optional}"><span th:text="${name}"></span> <span class="muted" th:text="#{todayblocks.always}"></span></span>
+            <span th:if="${block.code == movedBlock}" class="muted moved" role="status" th:text="#{todayblocks.moved}"></span>
+            <span class="moves">
+              <button th:if="${block.up}" type="submit" class="outlined" name="up" th:value="${block.code}" th:attr="autofocus=${block.focus == 'up'} ? 'autofocus'"><span th:text="#{todayblocks.up}"></span> <span class="visually-hidden" th:text="${name}"></span></button>
+              <button th:if="${block.down}" type="submit" class="outlined" name="down" th:value="${block.code}" th:attr="autofocus=${block.focus == 'down'} ? 'autofocus'"><span th:text="#{todayblocks.down}"></span> <span class="visually-hidden" th:text="${name}"></span></button>
+            </span>
+          </li>
+        </ul>
+        <p class="actions">
+          <button type="submit" class="filled" th:text="#{todayblocks.save}"></button>
+          <button type="submit" class="outlined" name="reset" th:value="1" th:text="#{todayblocks.reset}"></button>
+        </p>
+      </form>
+    </section>
   </main>
   <footer th:replace="~{fragments :: footer}"></footer>
 </body>

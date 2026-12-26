@@ -112,7 +112,7 @@ parts, page patterns) is in [DESIGN.md](DESIGN.md), with pictures in `design/`.
   bank sent, else the brand, else a word in the name or the text. The row says so. Suggestions are local and
   store nothing by themselves.
 - **Familiar payees are filed automatically**: once the owner has chosen the same category for a payee twice
-  in a row, its later payments get that category without asking. They are marked *filed automatically*, *To
+  in a row (or once, three times or never, as set in Settings), its later payments get that category without asking. They are marked *filed automatically*, *To
   do* lists the newest, and one tap corrects one; after a correction the app asks about that payee again
   until two choices agree. Only money out, and only what the inbox would ask about. A rule comes first, and
   a choice by hand always wins.

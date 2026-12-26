@@ -29,6 +29,7 @@ import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.Supplier;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.boot.context.event.ApplicationReadyEvent;
@@ -85,7 +86,7 @@ public class PrivateExpensesService {
     private final CategoryService categories;
     private final IncomeService income;
     private final TransferService transfers;
-    private final Freshness.Limits limits;
+    private final Supplier<Freshness.Limits> limits;
     private final Clock clock;
     private final TransactionTemplate inTransaction;
     private final AtomicBoolean busy = new AtomicBoolean();
@@ -98,7 +99,7 @@ public class PrivateExpensesService {
     });
 
     PrivateExpensesService(PrivateExpensesClient client, PrivateExpensesStore store, AccountService accounts, TransactionService transactions,
-            CategoryService categories, IncomeService income, TransferService transfers, Freshness.Limits limits, Clock clock,
+            CategoryService categories, IncomeService income, TransferService transfers, Supplier<Freshness.Limits> limits, Clock clock,
             PlatformTransactionManager transactionManager) {
         this.client = client;
         this.store = store;
@@ -477,6 +478,6 @@ public class PrivateExpensesService {
             // The expenses are still counted, so the stale mark is what tells the owner the source has to be answered for (issue #681).
             return Optional.of(new Freshness.Stale(Freshness.Reason.SOURCE_FAILED, Duration.ZERO, PrivateExpensesReason.SOURCE_CHANGED.code()));
         }
-        return Freshness.afterTax(Instant.now(clock), appliedAsOf().orElse(null), lastFailure(), limits.privateExpenses());
+        return Freshness.afterTax(Instant.now(clock), appliedAsOf().orElse(null), lastFailure(), limits.get().privateExpenses());
     }
 }

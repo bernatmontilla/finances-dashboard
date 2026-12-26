@@ -10,8 +10,11 @@
     <p th:if="${syncKey != null}" class="notice" role="status" th:text="#{${syncKey}(${syncOk}, ${syncFailed})}"></p>
     <p th:if="${setupHiddenNow}" class="notice" role="status"><span th:text="#{setup.hidden}"></span> <a th:href="@{/setup}" th:text="#{setup.hidden.link}"></a></p>
 
+    <!-- The blocks in the order the owner chose (docs/decisions/more-settings.md); this is the order of the app, unless Settings says otherwise. -->
+    <th:block th:each="part : ${parts}">
+
     <!-- Where the money goes comes first (docs/decisions/spending-this-month.md): what was spent so far, against the usual, and the largest categories. -->
-    <section th:if="${spent != null}" class="card spent-card" id="spent-card" aria-labelledby="spent-title">
+    <section th:if="${part.kind == 'spent'}" class="card spent-card" id="spent-card" aria-labelledby="spent-title">
       <div class="spent-total">
         <div class="card-head">
           <h2 id="spent-title" th:text="${spent.hasBills()} ? #{today.spent.everyday} : #{today.spent}"></h2>
@@ -44,8 +47,10 @@
     </section>
 
     <!-- Today (issue #724): one number first, then what needs you, then the rest. Nothing here adds amounts: every figure is a service's own. -->
-    <div class="today-top">
-    <section th:replace="~{fragments :: headlineBlock(${block})}"></section>
+    <div th:if="${part.kind == 'top'}" class="today-top">
+    <th:block th:if="${part.has('number')}"><section th:replace="~{fragments :: headlineBlock(${block})}"></section></th:block>
+
+    <th:block th:if="${part.has('needs')}">
 
     <!-- With nothing in the dashboard yet the setup list comes first and says what to do; later what needs you is more urgent and the list comes after it. -->
     <th:block th:if="${setup != null and setup.start}"><section th:replace="~{fragments :: setupCard(${setup})}"></section></th:block>
@@ -94,11 +99,15 @@
 
     <th:block th:if="${setup != null and !setup.start}"><section th:replace="~{fragments :: setupCard(${setup})}"></section></th:block>
 
-    <div th:replace="~{fragments :: headlineSide(${block})}"></div>
+    </th:block>
+
+    <th:block th:if="${part.has('number')}"><div th:replace="~{fragments :: headlineSide(${block})}"></div></th:block>
     </div>
 
-    <div class="today-grid" th:with="pages=${@menu.pages()}">
-      <section class="card" id="still-to-come" aria-labelledby="still-to-come-title">
+    <div th:if="${part.kind == 'grid'}" class="today-grid">
+      <!-- What is planned (budgets, reservations, goals) stands under each other in a stack; any other card is a cell by itself. -->
+      <th:block th:each="cell : ${part.cells}"><div class="today-stack" th:remove="${part.stack(cell)} ? none : tag"><th:block th:each="name : ${cell}">
+      <section th:if="${name == 'coming'}" class="card" id="still-to-come" aria-labelledby="still-to-come-title">
         <div class="card-head">
           <h2 id="still-to-come-title" th:text="#{overview.stillToCome}"></h2>
           <a th:href="@{/fixed-costs}" th:text="#{overview.fixedCostsAll}"></a>
@@ -159,8 +168,7 @@
         <p th:unless="${fixedCostsComing.empty and businessComing == null}" class="muted fixed-costs-note" th:text="#{overview.fixedCostsNote}"></p>
       </section>
 
-      <div class="today-stack" th:if="${pages.budgets or !reservationGroups.empty or !goalBlocks.empty}">
-        <section class="card" id="budgets-card" th:if="${pages.budgets}" aria-labelledby="budgets-card-title" th:with="ageOf=#{overview.budgetsCard}">
+        <section class="card" id="budgets-card" th:if="${name == 'budgets'}" aria-labelledby="budgets-card-title" th:with="ageOf=#{overview.budgetsCard}">
           <div class="card-head">
             <h2 id="budgets-card-title" th:text="#{overview.budgetsCard}"></h2>
             <a th:href="@{/budgets}" th:text="#{overview.budgets.all}"></a>
@@ -188,7 +196,7 @@
           <th:block th:if="${budgetBasis != null}"><div th:replace="~{fragments :: budgetBasis(${budgetBasis})}"></div></th:block>
         </section>
 
-        <section class="card" id="reserved-card" aria-labelledby="reserved-card-title" th:if="${!reservationGroups.empty}">
+        <section class="card" id="reserved-card" aria-labelledby="reserved-card-title" th:if="${name == 'reserved'}">
           <div class="card-head">
             <h2 id="reserved-card-title" th:text="#{today.reserved}"></h2>
             <a th:href="@{/reservations}" th:text="#{overview.reservationsAll}"></a>
@@ -217,7 +225,7 @@
           </div>
         </section>
 
-        <section class="card" id="goals-card" aria-labelledby="goals-card-title" th:if="${!goalBlocks.empty}">
+        <section class="card" id="goals-card" aria-labelledby="goals-card-title" th:if="${name == 'goals'}">
           <div class="card-head">
             <h2 id="goals-card-title" th:text="#{today.goals}"></h2>
             <a th:href="@{/goals}" th:text="#{today.goals.all}"></a>
@@ -233,9 +241,8 @@
               <th:block th:replace="~{fragments :: stale(${block.stale})}"></th:block></p>
           </div>
         </section>
-      </div>
 
-      <section class="card" id="accounts-card" aria-labelledby="accounts-card-title">
+      <section th:if="${name == 'accounts'}" class="card" id="accounts-card" aria-labelledby="accounts-card-title">
         <div class="card-head">
           <h2 id="accounts-card-title" th:text="#{overview.accounts}"></h2>
           <form th:if="${canSync}" method="post" th:action="@{/sync}" class="sync">
@@ -269,7 +276,9 @@
           </div>
         </details>
       </section>
+      </th:block></div></th:block>
     </div>
+    </th:block>
   </main>
   <footer th:replace="~{fragments :: footer}"></footer>
 </body>

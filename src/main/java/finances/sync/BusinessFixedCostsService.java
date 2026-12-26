@@ -17,6 +17,7 @@ import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.Supplier;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.boot.context.event.ApplicationReadyEvent;
@@ -62,7 +63,7 @@ public class BusinessFixedCostsService {
 
     private final BusinessFixedCostsClient client;
     private final BusinessFixedCostsStore store;
-    private final Freshness.Limits limits;
+    private final Supplier<Freshness.Limits> limits;
     private final Clock clock;
     private final TransactionTemplate inTransaction;
     private final AtomicBoolean busy = new AtomicBoolean();
@@ -74,7 +75,7 @@ public class BusinessFixedCostsService {
         return thread;
     });
 
-    BusinessFixedCostsService(BusinessFixedCostsClient client, BusinessFixedCostsStore store, Freshness.Limits limits, Clock clock,
+    BusinessFixedCostsService(BusinessFixedCostsClient client, BusinessFixedCostsStore store, Supplier<Freshness.Limits> limits, Clock clock,
             PlatformTransactionManager transactionManager) {
         this.client = client;
         this.store = store;
@@ -306,6 +307,6 @@ public class BusinessFixedCostsService {
 
     /** Why what is stored is stale, or empty when it is fresh or nothing is stored: the one rule of a source with its own {@code as_of}. */
     public Optional<Freshness.Stale> standing() {
-        return Freshness.afterTax(Instant.now(clock), appliedAsOf().orElse(null), lastFailure(), limits.businessFixedCosts());
+        return Freshness.afterTax(Instant.now(clock), appliedAsOf().orElse(null), lastFailure(), limits.get().businessFixedCosts());
     }
 }

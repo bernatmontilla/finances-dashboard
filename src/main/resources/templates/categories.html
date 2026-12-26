@@ -14,6 +14,8 @@
       <a th:href="@{/rules}" th:text="#{categories.rules(${ruleCount})}"></a>
       <a th:href="@{/history-cleanup}" th:text="#{nav.settings.historyCleanup}"></a>
       <a th:href="@{/review}" th:text="#{review.link}"></a>
+      <a href="#automatic-filing" th:text="#{categories.filing.title}"></a>
+      <a href="#spending-warning" th:text="#{categories.warning.title}"></a>
       <a href="#add-category" th:text="#{categories.add}"></a>
     </p>
     <p th:replace="~{fragments :: error}"></p>
@@ -74,6 +76,30 @@
         </div>
         <p class="actions">
           <button type="submit" th:text="#{categories.inboxStart.save}"></button>
+        </p>
+      </form>
+    </section>
+
+    <section id="automatic-filing">
+      <h2 th:text="#{categories.filing.title}"></h2>
+      <p class="purpose" th:text="#{categories.filing.purpose}"></p>
+      <p th:if="${param.automaticFiling != null and error == null}" class="notice" role="status" th:text="#{categories.filing.saved}"></p>
+      <form method="post" th:action="@{/categories/automatic-filing}">
+        <th:block th:replace="~{fragments :: choices('fileAfter', 'categories.filing.legend', ${fileAfterCodes}, ${fileAfterChoice}, 'categories.filing.option.', 'categories.filing.hint')}"></th:block>
+        <p class="actions">
+          <button type="submit" th:text="#{categories.filing.save}"></button>
+        </p>
+      </form>
+    </section>
+
+    <section id="spending-warning">
+      <h2 th:text="#{categories.warning.title}"></h2>
+      <p class="purpose" th:text="#{categories.warning.purpose}"></p>
+      <p th:if="${param.spendingWarning != null and error == null}" class="notice" role="status" th:text="#{categories.warning.saved}"></p>
+      <form method="post" th:action="@{/categories/spending-warning}">
+        <th:block th:replace="~{fragments :: choices('spendingWarning', 'categories.warning.legend', ${warningCodes}, ${warningChoice}, 'categories.warning.option.', 'categories.warning.hint')}"></th:block>
+        <p class="actions">
+          <button type="submit" th:text="#{categories.warning.save}"></button>
         </p>
       </form>
     </section>

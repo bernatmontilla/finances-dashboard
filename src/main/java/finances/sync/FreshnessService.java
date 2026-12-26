@@ -17,6 +17,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.function.Supplier;
 import org.springframework.stereotype.Service;
 
 /**
@@ -39,10 +40,10 @@ public class FreshnessService {
     private final BankStatus bank;
     private final SessionFiles sessions;
     private final PrivateExpensesService privateExpenses;
-    private final Freshness.Limits limits;
+    private final Supplier<Freshness.Limits> limits;
     private final Clock clock;
 
-    FreshnessService(AccountService accounts, BankStatus bank, SessionFiles sessions, PrivateExpensesService privateExpenses, Freshness.Limits limits,
+    FreshnessService(AccountService accounts, BankStatus bank, SessionFiles sessions, PrivateExpensesService privateExpenses, Supplier<Freshness.Limits> limits,
             Clock clock) {
         this.accounts = accounts;
         this.bank = bank;
@@ -123,7 +124,7 @@ public class FreshnessService {
         // The recorded runs say when the last sync ended well; the link's own stamp is only a fallback for a database
         // that has no run for it.
         Instant lastSuccess = bank.lastSuccessfulSync(account.id()).or(() -> Optional.ofNullable(link.lastSuccessAt())).orElse(null);
-        Optional<Freshness.Stale> bySync = Freshness.bank(now, lastSuccess, failure, ended, limits.bankSync());
+        Optional<Freshness.Stale> bySync = Freshness.bank(now, lastSuccess, failure, ended, limits.get().bankSync());
         if (bySync.isPresent() || latest == null) {
             return bySync;
         }
@@ -141,10 +142,10 @@ public class FreshnessService {
     /** How many days a balance of this kind of account counts as current (the limit of {@link Freshness#byHand}); issue #123 charts with it. */
     public int limitDays(Account account) {
         return switch (account.kind()) {
-            case CURRENT -> limits.currentDays();
-            case SAVINGS -> limits.savingsDays();
-            case INVESTMENT -> limits.investmentDays();
-            case DEBT -> limits.debtDays();
+            case CURRENT -> limits.get().currentDays();
+            case SAVINGS -> limits.get().savingsDays();
+            case INVESTMENT -> limits.get().investmentDays();
+            case DEBT -> limits.get().debtDays();
         };
     }
 

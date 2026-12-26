@@ -55,9 +55,11 @@ import finances.categories.StoredSplit;
 import finances.categories.StoredSplitPart;
 import finances.categories.InboxStartService;
 import finances.money.Money;
+import finances.settings.AutomationSettings;
 import finances.settings.OptionalPages;
 import finances.settings.SetupListService;
 import finances.settings.ThemeService;
+import finances.settings.TodayLayout;
 import finances.sync.AfterTaxService;
 import finances.sync.AfterTaxValue;
 import finances.sync.BusinessFixedCost;
@@ -144,6 +146,7 @@ public class DataExport {
     public static final String INCOME_REJECTIONS_ENTRY = "income_rejections.csv";
     public static final String BUSINESS_FIXED_COSTS_ENTRY = "business_fixed_costs.csv";
     public static final String INVESTMENT_FLOW_REJECTIONS_ENTRY = "investment_flow_rejections.csv";
+    public static final String AUTOMATION_SETTINGS_ENTRY = "automation_settings.csv";
 
     /** The entries, in the order they are written. */
     public static final List<String> ENTRIES = List.of(TRANSACTIONS_ENTRY, ACCOUNTS_ENTRY, BALANCES_ENTRY, CATEGORIES_ENTRY, RULES_ENTRY,
@@ -156,7 +159,7 @@ public class DataExport {
             FIXED_COST_PROPOSAL_EXCLUSIONS_ENTRY, DEBT_LENDERS_ENTRY, DEBT_LINKS_ENTRY, DEBT_LINK_REJECTIONS_ENTRY, SPLIT_NO_CATEGORY_PARTS_ENTRY,
             DEBT_FIXED_COSTS_ENTRY, OWN_IBANS_ENTRY, NO_CATEGORY_MARKS_ENTRY,
             INCOME_PAUSES_ENTRY, INCOME_PROPOSALS_ENTRY, INCOME_PROPOSAL_CHARGES_ENTRY, INCOME_REJECTIONS_ENTRY,
-            BUSINESS_FIXED_COSTS_ENTRY, INVESTMENT_FLOW_REJECTIONS_ENTRY);
+            BUSINESS_FIXED_COSTS_ENTRY, INVESTMENT_FLOW_REJECTIONS_ENTRY, AUTOMATION_SETTINGS_ENTRY);
 
     // The column names are a public interface: columns are only ever added at the end.
     public static final List<String> ACCOUNT_COLUMNS = List.of("id", "name", "scope", "kind", "source", "iban", "currency", "archived", "archived_on");
@@ -207,7 +210,9 @@ public class DataExport {
     public static final List<String> SAVINGS_GOAL_COLUMNS = List.of("id", "account_id", "account", "name", "target", "target_cents", "currency",
             "target_date", "share", "share_cents", "status", "created_at", "changed_at");
     public static final List<String> DEBT_COLUMNS = List.of("account_id", "account", "debt_kind", "entered_at");
-    public static final List<String> APPEARANCE_COLUMNS = List.of("theme", "changed_at", "menu_pages", "setup_hidden_at");
+    public static final List<String> APPEARANCE_COLUMNS = List.of("theme", "changed_at", "menu_pages", "setup_hidden_at", "today_blocks");
+    public static final List<String> AUTOMATION_SETTINGS_COLUMNS = List.of("sync_time", "current_days", "savings_days", "investment_days", "debt_days",
+            "bank_sync_hours", "spending_warning", "file_after", "changed_at");
     public static final List<String> INBOX_START_COLUMNS = List.of("start_date", "changed_at");
     public static final List<String> NOTIFICATION_SETTINGS_COLUMNS = List.of("include_amounts_and_names", "changed_at", "free_to_spend_below_cents", "digest_day", "digest_time",
             "business_available_below_cents", "forecast_warn_below_cents");
@@ -271,6 +276,7 @@ public class DataExport {
             Map.entry(DEBT_TERMS_ENTRY, DEBT_TERMS_COLUMNS),
             Map.entry(APPEARANCE_ENTRY, APPEARANCE_COLUMNS),
             Map.entry(INBOX_START_ENTRY, INBOX_START_COLUMNS),
+            Map.entry(AUTOMATION_SETTINGS_ENTRY, AUTOMATION_SETTINGS_COLUMNS),
             Map.entry(NOTIFICATION_SETTINGS_ENTRY, NOTIFICATION_SETTINGS_COLUMNS),
             Map.entry(NOTIFICATION_SWITCHES_ENTRY, NOTIFICATION_SWITCHES_COLUMNS),
             Map.entry(ADVANCES_ENTRY, ADVANCE_COLUMNS),
@@ -307,6 +313,8 @@ public class DataExport {
     private final ThemeService themes;
     private final OptionalPages pages;
     private final SetupListService setupList;
+    private final TodayLayout todayLayout;
+    private final AutomationSettings automation;
     private final InboxStartService inboxStart;
     private final NotificationService notifications;
     private final CategoryService categories;
@@ -324,7 +332,7 @@ public class DataExport {
     private final Clock clock;
     private final TransactionTemplate snapshot;
 
-    public DataExport(AccountService accounts, InvestmentService investments, SavingsGoalService savingsGoals, DebtService debts, ThemeService themes, OptionalPages pages, SetupListService setupList, InboxStartService inboxStart, NotificationService notifications, CategoryService categories, ReservationService reservations, FixedCostService fixedCosts,
+    public DataExport(AccountService accounts, InvestmentService investments, SavingsGoalService savingsGoals, DebtService debts, ThemeService themes, OptionalPages pages, SetupListService setupList, TodayLayout todayLayout, AutomationSettings automation, InboxStartService inboxStart, NotificationService notifications, CategoryService categories, ReservationService reservations, FixedCostService fixedCosts,
             FixedCostProposalService proposals, AfterTaxService afterTax, IncomeService income, BudgetService budgets,
             TransferService transfers, OwnIbanService ownIbans, TransactionExport transactions, IncomeProposalService incomeProposals,
             BusinessFixedCostsService businessFixedCosts, Clock clock, PlatformTransactionManager manager) {
@@ -335,6 +343,8 @@ public class DataExport {
         this.themes = themes;
         this.pages = pages;
         this.setupList = setupList;
+        this.todayLayout = todayLayout;
+        this.automation = automation;
         this.inboxStart = inboxStart;
         this.notifications = notifications;
         this.categories = categories;
@@ -629,7 +639,8 @@ public class DataExport {
 
         table(zip, APPEARANCE_ENTRY, now, csv -> {
             ThemeService.Stored stored = themes.stored();
-            csv.row(List.of(stored.theme().value(), moment(stored.changedAt()), pages.choice().value(), moment(setupList.hiddenAt().orElse(null))));
+            csv.row(List.of(stored.theme().value(), moment(stored.changedAt()), pages.choice().value(), moment(setupList.hiddenAt().orElse(null)),
+                    text(todayLayout.stored())));
         });
 
         table(zip, INBOX_START_ENTRY, now, csv -> {
@@ -758,6 +769,15 @@ public class DataExport {
             }
         });
 
+        // What the owner chose about what happens by itself (docs/decisions/more-settings.md); empty for what follows the installation.
+        table(zip, AUTOMATION_SETTINGS_ENTRY, now, csv -> {
+            AutomationSettings.Stored stored = automation.stored();
+            AutomationSettings.Ages ages = stored.ages();
+            csv.row(List.of(stored.syncTime() == null ? "" : stored.syncTime().toString(), number(ages.currentDays()), number(ages.savingsDays()),
+                    number(ages.investmentDays()), number(ages.debtDays()), number(ages.bankSyncHours()), stored.spendingWarning().code(),
+                    Integer.toString(stored.fileAfter()), moment(stored.changedAt())));
+        });
+
         zip.finish();
         zip.flush();
     }
@@ -828,6 +848,10 @@ public class DataExport {
     }
 
     private static String id(Long value) {
+        return value == null ? "" : value.toString();
+    }
+
+    private static String number(Integer value) {
         return value == null ? "" : value.toString();
     }
 

@@ -157,7 +157,7 @@
   <th:block th:fragment="inboxFacts">
     <details th:if="${!filedRows.empty}" id="filed" class="details filed" th:attr="open=${total == 0} ? 'open'">
       <summary th:text="#{review.filed(${filedCount})}"></summary>
-      <p class="muted" th:text="#{review.filed.intro}"></p>
+      <p class="muted"><span th:text="#{review.filed.intro}"></span> <a th:href="@{/categories} + '#automatic-filing'" th:text="#{review.filed.change}"></a></p>
       <ul class="filed-rows">
         <li th:each="f : ${filedRows}">
           <p class="filed-what">

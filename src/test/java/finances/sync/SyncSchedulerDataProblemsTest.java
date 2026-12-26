@@ -3,11 +3,13 @@ package finances.sync;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import finances.money.Freshness;
+import finances.settings.AutomationSettings;
 import finances.outbound.AfterTaxClient;
 import finances.outbound.AfterTaxToken;
 import java.nio.file.Path;
 import java.time.Clock;
 import java.time.Duration;
+import java.time.LocalTime;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -54,6 +56,28 @@ class SyncSchedulerDataProblemsTest {
                 events.add("check, after-tax idle: " + service.idle() + ", private expenses idle: " + h.privateExpenses.idle());
             }
         };
+    }
+
+    @Test
+    void aTimeSetInSettingsPlansTheNextRunAgainAndAnUnreadableOneFallsBackToTheConfiguration() {
+        AutomationSettings settings = new AutomationSettings(h.jdbc, h.clock);
+        SyncScheduler scheduler = h.own(new SyncScheduler(h.sync, afterTax(Duration.ofSeconds(1)), h.privateExpenses, null, h.clock, true, "04:30",
+                Duration.ofSeconds(1), Duration.ofMillis(20)));
+        scheduler.setSettings(settings);
+        scheduler.reschedule();
+        assertThat(scheduler.queuedRuns()).as("nothing is planned before the application is up").isZero();
+
+        scheduler.start();
+        assertThat(scheduler.untilQueued()).isCloseTo(SyncScheduler.untilNext(h.clock, LocalTime.of(4, 30)), Duration.ofSeconds(30));
+        settings.setSyncTime(LocalTime.of(16, 45));
+        scheduler.reschedule();
+        assertThat(scheduler.untilQueued()).isCloseTo(SyncScheduler.untilNext(h.clock, LocalTime.of(16, 45)), Duration.ofSeconds(30));
+        assertThat(events).as("planning again runs nothing").isEmpty();
+
+        h.jdbc.sql("update automation_settings set sync_time = '29:00'").update();
+        assertThat(scheduler.time()).isEqualTo(LocalTime.of(4, 30));
+        settings.setSyncTime(null);
+        assertThat(scheduler.time()).isEqualTo(LocalTime.of(4, 30));
     }
 
     @Test

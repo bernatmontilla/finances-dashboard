@@ -21,7 +21,9 @@ import finances.sync.BusinessAvailableHistory;
 import finances.sync.DailyHistory;
 import finances.sync.PrivateFreeToSpendHistory;
 import finances.sync.BusinessFixedCostsService;
+import finances.settings.OptionalPages;
 import finances.settings.SetupListService;
+import finances.settings.TodayLayout;
 import finances.sync.FirstSetup;
 import finances.sync.ForecastService;
 import finances.sync.FreshnessService;
@@ -33,12 +35,14 @@ import finances.sync.NotificationService;
 import finances.sync.PrivateExpensesService;
 import finances.sync.RunwayService;
 import java.time.Clock;
+import java.util.EnumSet;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.function.BiFunction;
+import java.util.function.Predicate;
 import java.util.stream.Collectors;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Controller;
@@ -83,6 +87,8 @@ class OverviewController {
     private final PrivateFreeToSpendHistory privateHistory;
     private final FirstSetup setup;
     private final SetupListService setupList;
+    private final TodayLayout layout;
+    private final OptionalPages pages;
     private final GoalBlocks goalBlocks;
 
     OverviewController(AccountService accounts, BankStatus bank, FreshnessService freshness,
@@ -91,7 +97,9 @@ class OverviewController {
             TransferService transfers, AfterTaxService afterTax, RunwayService runway, NetWorthService netWorth,
             NotificationService notifications, BusinessFixedCostsService businessFixedCosts, CategoryService categories, PrivateExpensesService privateExpenses,
             MonthlyReviewService reviews, Clock clock, BusinessAvailableHistory availableHistory, PrivateFreeToSpendHistory privateHistory,
-            FirstSetup setup, SetupListService setupList, GoalBlocks goalBlocks) {
+            FirstSetup setup, SetupListService setupList, TodayLayout layout, OptionalPages pages, GoalBlocks goalBlocks) {
+        this.layout = layout;
+        this.pages = pages;
         this.goalBlocks = goalBlocks;
         this.setup = setup;
         this.setupList = setupList;
@@ -141,40 +149,67 @@ class OverviewController {
         Map<Long, Freshness.Stale> stale = freshness.stale(active);
         Map<Long, BankBalanceInfo> banks = accounts.latestBankBalances();
         HeadlineService.Headlines both = headlines.headlines(active, stale);
-        // A fixed cost may rest on an account archived since: its figures keep the stale mark (hard rule 9), though the stale accounts
-        // below count accounts in use only.
-        List<FixedCostViews.Coming> fixedCostsComing = fixedCostsComing(FixedCostViews.staleOfAll(accounts, freshness));
-        // Runway of the private savings (issue #127): one line with its age, only when a private savings account is in use.
-        RunwayService.Estimate runwayEstimate = runway.estimate(false);
-        // The headline block of the selected scope (issue #724): Private unless the address says another one. Net worth (issue #307) is the light read,
-        // without the history of the wealth page; its age and stale mark come with it.
-        HeadlineViews.Block block = HeadlineViews.block(HeadlineViews.scopeOf(scope), both, accounts.today(), accounts.zone(), banks,
-                WealthViews.glance(netWorth.today()), RunwayViews.line(runwayEstimate, accounts, freshness));
-        model.addAttribute("block", block);
-        // Where the money goes, first on the page: what was spent so far this month per category, against the same part of the months before.
+        List<TodayLayout.Item> blocks = layout.items();
+        Predicate<TodayLayout.Block> shows = one -> blocks.stream().anyMatch(item -> item.block() == one && item.shown()); // what is hidden is not worked out
+        if (shows.test(TodayLayout.Block.NUMBER)) {
+            // Runway of the private savings (issue #127): one line with its age, only when a private savings account is in use.
+            RunwayService.Estimate runwayEstimate = runway.estimate(false);
+            // The headline block of the selected scope (issue #724): Private unless the address says another one. Net worth (issue #307) is the light
+            // read, without the history of the wealth page; its age and stale mark come with it.
+            model.addAttribute("block", HeadlineViews.block(HeadlineViews.scopeOf(scope), both, accounts.today(), accounts.zone(), banks,
+                    WealthViews.glance(netWorth.today()), RunwayViews.line(runwayEstimate, accounts, freshness)));
+        }
         Map<Long, Freshness.Stale> staleOfSpending = BudgetViews.staleOf(accounts, freshness);
-        model.addAttribute("spent", SpendingViews.card(reviews.soFar(staleOfSpending), accounts.zone(), accounts.today(), staleOfSpending));
+        SpendingViews.Card spent = null;
+        if (shows.test(TodayLayout.Block.SPENT)) {
+            // Where the money goes, first on the page: what was spent so far this month per category, against the same part of the months before.
+            spent = SpendingViews.card(reviews.soFar(staleOfSpending), accounts.zone(), accounts.today(), staleOfSpending);
+            model.addAttribute("spent", spent);
+        }
         model.addAttribute("today", needs(active, stale, both, banks));
         // The first setup list: the steps that are left, until all are done or the owner hides it. A hidden list is not worked out.
         boolean setupHidden = this.setupList.hiddenAt().isPresent();
         model.addAttribute("setupHiddenNow", setupHidden && "hidden".equals(setupList));
         model.addAttribute("setup", setupHidden ? null : SetupViews.today(setup.steps(), false, SetupController.bankReady(bank)));
-        model.addAttribute("reservationGroups", reservationGroups());
-        model.addAttribute("fixedCostsComing", fixedCostsComing);
-        // The business fixed costs the bookkeeping tool reports (issue #175): shown only, with their own age, never in a headline number.
-        model.addAttribute("businessComing", BusinessFixedCostsViews.coming(businessFixedCosts, clock));
-        // The budgets of this month (issue #119): at most three, over and near first, with the age of what they rest on (hard rule 9).
-        var budgetMonth = budgets.month(budgets.thisMonth());
-        var budgetAttention = BudgetViews.attention(budgetMonth);
-        model.addAttribute("budgetAttention", budgetAttention);
-        model.addAttribute("budgetsToday", BudgetViews.today(budgetMonth));
-        // The on-track sentence is a claim about the same spending, so it carries the age too; with no budget there is no claim and no basis.
-        boolean hasBudgets = !budgetMonth.rows().isEmpty();
-        model.addAttribute("hasBudgets", hasBudgets);
-        model.addAttribute("budgetBasis", !hasBudgets ? null
-                : IncomeViews.basis(budgetMonth.basis(), accounts.zone(), accounts.today(), staleOfSpending));
+        if (shows.test(TodayLayout.Block.COMING)) {
+            // A fixed cost may rest on an account archived since: its figures keep the stale mark (hard rule 9), though the stale accounts
+            // count accounts in use only.
+            model.addAttribute("fixedCostsComing", fixedCostsComing(FixedCostViews.staleOfAll(accounts, freshness)));
+            // The business fixed costs the bookkeeping tool reports (issue #175): shown only, with their own age, never in a headline number.
+            model.addAttribute("businessComing", BusinessFixedCostsViews.coming(businessFixedCosts, clock));
+        }
+        var reserved = shows.test(TodayLayout.Block.RESERVED) ? reservationGroups() : List.of();
+        model.addAttribute("reservationGroups", reserved);
         // The open savings goals, with the age of the balance they are read from (docs/decisions/goals-and-budgets-little-upkeep.md).
-        model.addAttribute("goalBlocks", goalBlocks.forWealth());
+        var goals = shows.test(TodayLayout.Block.GOALS) ? goalBlocks.forWealth() : List.of();
+        model.addAttribute("goalBlocks", goals);
+        boolean budgetPages = pages.shown().budgets();
+        if (budgetPages && shows.test(TodayLayout.Block.BUDGETS)) {
+            // The budgets of this month (issue #119): at most three, over and near first, with the age of what they rest on (hard rule 9).
+            var budgetMonth = budgets.month(budgets.thisMonth());
+            model.addAttribute("budgetAttention", BudgetViews.attention(budgetMonth));
+            model.addAttribute("budgetsToday", BudgetViews.today(budgetMonth));
+            // The on-track sentence is a claim about the same spending, so it carries the age too; with no budget there is no claim and no basis.
+            boolean hasBudgets = !budgetMonth.rows().isEmpty();
+            model.addAttribute("hasBudgets", hasBudgets);
+            model.addAttribute("budgetBasis", !hasBudgets ? null
+                    : IncomeViews.basis(budgetMonth.basis(), accounts.zone(), accounts.today(), staleOfSpending));
+        }
+        Set<TodayLayout.Block> empty = EnumSet.noneOf(TodayLayout.Block.class);
+        if (spent == null) {
+            empty.add(TodayLayout.Block.SPENT);
+        }
+        if (!budgetPages) {
+            empty.add(TodayLayout.Block.BUDGETS);
+        }
+        if (reserved.isEmpty()) {
+            empty.add(TodayLayout.Block.RESERVED);
+        }
+        if (goals.isEmpty()) {
+            empty.add(TodayLayout.Block.GOALS);
+        }
+        // Without an account its card is where the first one is added, so it is there whatever the owner hid.
+        model.addAttribute("parts", TodayLayout.parts(blocks, active.isEmpty() ? Set.of(TodayLayout.Block.ACCOUNTS) : Set.of(), empty));
         model.addAttribute("groups", AccountViews.groups(active, accounts.today(), Map.of(), accounts.zone(), banks, stale));
         model.addAttribute("accountCount", active.size());
         return "overview";

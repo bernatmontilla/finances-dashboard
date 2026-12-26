@@ -24,6 +24,7 @@ import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.Supplier;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.boot.context.event.ApplicationReadyEvent;
@@ -69,7 +70,7 @@ public class AfterTaxService {
 
     private final AfterTaxClient client;
     private final AfterTaxStore store;
-    private final Freshness.Limits limits;
+    private final Supplier<Freshness.Limits> limits;
     private final Clock clock;
     private final TransactionTemplate inTransaction;
     private final AtomicBoolean busy = new AtomicBoolean();
@@ -84,7 +85,7 @@ public class AfterTaxService {
         return thread;
     });
 
-    AfterTaxService(AfterTaxClient client, AfterTaxStore store, Freshness.Limits limits, Clock clock,
+    AfterTaxService(AfterTaxClient client, AfterTaxStore store, Supplier<Freshness.Limits> limits, Clock clock,
             PlatformTransactionManager transactionManager) {
         this.client = client;
         this.store = store;
@@ -331,7 +332,7 @@ public class AfterTaxService {
 
     /** How many days an after-tax value counts as current in the chart: its freshness limit rounded up to whole days, at least 1. */
     public int limitDays() {
-        long hours = limits.afterTax().toHours();
+        long hours = limits.get().afterTax().toHours();
         return (int) Math.max(1, (hours + 23) / 24);
     }
 
@@ -470,6 +471,6 @@ public class AfterTaxService {
 
     /** Why the given (current) value is stale, or empty when it is fresh or null. */
     public Optional<Freshness.Stale> standing(AfterTaxValue current) {
-        return Freshness.afterTax(Instant.now(clock), current == null ? null : current.asOf(), lastFailure(), limits.afterTax());
+        return Freshness.afterTax(Instant.now(clock), current == null ? null : current.asOf(), lastFailure(), limits.get().afterTax());
     }
 }

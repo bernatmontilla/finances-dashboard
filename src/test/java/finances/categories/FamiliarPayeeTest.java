@@ -11,7 +11,11 @@ class FamiliarPayeeTest {
     private static final long SHOPPING = 2;
 
     private static FamiliarPayee choices(Object... categoryThenMoment) {
-        FamiliarPayee payee = new FamiliarPayee();
+        return after(2, categoryThenMoment);
+    }
+
+    private static FamiliarPayee after(int needed, Object... categoryThenMoment) {
+        FamiliarPayee payee = new FamiliarPayee(needed);
         for (int i = 0; i < categoryThenMoment.length; i += 2) {
             payee.older((Long) categoryThenMoment[i], (String) categoryThenMoment[i + 1]);
         }
@@ -36,6 +40,16 @@ class FamiliarPayeeTest {
     void onlyTheTwoNewestChoicesCount() {
         assertThat(choices(GROCERIES, "T3", GROCERIES, "T2", SHOPPING, "T1").category()).contains(GROCERIES);
         assertThat(choices(SHOPPING, "T3", GROCERIES, "T2", GROCERIES, "T1").category()).as("a correction stops it").isEmpty();
+    }
+
+    @Test
+    void theOwnerCanAskForOneOrThreeChoices() {
+        assertThat(after(1, GROCERIES, "T1").category()).contains(GROCERIES);
+        assertThat(after(1, GROCERIES, "T2", SHOPPING, "T1").category()).as("only the newest counts").contains(GROCERIES);
+        assertThat(after(1, GROCERIES, "T2", SHOPPING, "T2").category()).as("one action with two answers").isEmpty();
+        assertThat(after(3, GROCERIES, "T3", GROCERIES, "T2").category()).isEmpty();
+        assertThat(after(3, GROCERIES, "T3", GROCERIES, "T2", GROCERIES, "T1").category()).contains(GROCERIES);
+        assertThat(after(3, GROCERIES, "T3", GROCERIES, "T2", SHOPPING, "T1").category()).isEmpty();
     }
 
     @Test

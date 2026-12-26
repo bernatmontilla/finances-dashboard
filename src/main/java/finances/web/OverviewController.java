@@ -83,6 +83,7 @@ class OverviewController {
     private final PrivateFreeToSpendHistory privateHistory;
     private final FirstSetup setup;
     private final SetupListService setupList;
+    private final GoalBlocks goalBlocks;
 
     OverviewController(AccountService accounts, BankStatus bank, FreshnessService freshness,
             HeadlineService headlines, ReservationService reservations, FixedCostService fixedCosts,
@@ -90,7 +91,8 @@ class OverviewController {
             TransferService transfers, AfterTaxService afterTax, RunwayService runway, NetWorthService netWorth,
             NotificationService notifications, BusinessFixedCostsService businessFixedCosts, CategoryService categories, PrivateExpensesService privateExpenses,
             MonthlyReviewService reviews, Clock clock, BusinessAvailableHistory availableHistory, PrivateFreeToSpendHistory privateHistory,
-            FirstSetup setup, SetupListService setupList) {
+            FirstSetup setup, SetupListService setupList, GoalBlocks goalBlocks) {
+        this.goalBlocks = goalBlocks;
         this.setup = setup;
         this.setupList = setupList;
         this.availableHistory = availableHistory;
@@ -171,6 +173,8 @@ class OverviewController {
         model.addAttribute("hasBudgets", hasBudgets);
         model.addAttribute("budgetBasis", !hasBudgets ? null
                 : IncomeViews.basis(budgetMonth.basis(), accounts.zone(), accounts.today(), staleOfSpending));
+        // The open savings goals, with the age of the balance they are read from (docs/decisions/goals-and-budgets-little-upkeep.md).
+        model.addAttribute("goalBlocks", goalBlocks.forWealth());
         model.addAttribute("groups", AccountViews.groups(active, accounts.today(), Map.of(), accounts.zone(), banks, stale));
         model.addAttribute("accountCount", active.size());
         return "overview";

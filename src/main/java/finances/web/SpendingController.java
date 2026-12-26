@@ -5,6 +5,7 @@ import finances.accounts.Scope;
 import finances.accounts.Transaction;
 import finances.accounts.TransactionException;
 import finances.accounts.TransactionService;
+import finances.categories.BudgetService;
 import finances.money.Freshness;
 import finances.sync.FreshnessService;
 import finances.sync.MonthlyReviewService;
@@ -32,8 +33,11 @@ class SpendingController {
     private final AccountService accounts;
     private final FreshnessService freshness;
     private final TransactionService transactions;
+    private final BudgetService budgets;
 
-    SpendingController(MonthlyReviewService reviews, AccountService accounts, FreshnessService freshness, TransactionService transactions) {
+    SpendingController(MonthlyReviewService reviews, AccountService accounts, FreshnessService freshness, TransactionService transactions,
+            BudgetService budgets) {
+        this.budgets = budgets;
         this.reviews = reviews;
         this.accounts = accounts;
         this.freshness = freshness;
@@ -43,8 +47,23 @@ class SpendingController {
     @GetMapping("/spending")
     String category(@RequestParam(defaultValue = "") String month, @RequestParam(defaultValue = "") String category, Model model,
             HttpServletResponse response) {
-        return page("spending", month, model, response, (wanted, stale) -> SpendingViews.page(reviews.category(wanted, categoryId(category), stale)
-                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND)), reviews.thisMonth(), accounts.zone(), accounts.today(), stale));
+        return page("spending", month, model, response, (wanted, stale) -> {
+            addBudget(model, wanted, category);
+            return SpendingViews.page(reviews.category(wanted, categoryId(category), stale)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND)), reviews.thisMonth(), accounts.zone(), accounts.today(), stale);
+        });
+    }
+
+    /** The budget of the category in the month, or that it can get one now; neither for "no category" and for a category of the business. */
+    private void addBudget(Model model, YearMonth month, String category) {
+        Long id = categoryId(category);
+        if (id == null) {
+            return;
+        }
+        BudgetService.BudgetMonth all = budgets.month(month);
+        model.addAttribute("budget", all.rows().stream().filter(row -> row.category().id() == id).findFirst()
+                .map(row -> BudgetViews.row(row, all.isCurrent(), -1)).orElse(null));
+        model.addAttribute("canBudget", all.available().stream().anyMatch(each -> each.id() == id));
     }
 
     /** The counterparties of everyday spending in every category, the largest first. */

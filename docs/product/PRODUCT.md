@@ -161,8 +161,9 @@ parts, page patterns) is in [DESIGN.md](DESIGN.md), with pictures in `design/`.
   balance and payoff date. Two kinds: a general loan with a fixed monthly payment, and a student
   loan whose monthly amount is set by the lender, whose rate can change each year, and whose
   payments can pause.
-- Savings goals with a target amount and date on a savings or investment account (or a share of
-  one, when goals share an account), with progress and the monthly amount needed.
+- Savings goals with a target amount and date on a savings or investment account. Several goals on
+  one account are filled from its balance one after the other, or hold a fixed share of it. Each has
+  its progress, the monthly amount needed, and the month it is reached at the pace so far.
 - Runway: the number of months savings cover average spending, per scope.
 
 ### Notifications

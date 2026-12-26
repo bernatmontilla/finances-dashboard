@@ -505,7 +505,7 @@ class OverviewPagesTest {
     void moreThanFiveFixedCostsStillToComeGiveFiveRowsAndTheLinkToAllOfThem() throws Exception {
         account("Example Bank current", Scope.PRIVATE, Kind.CURRENT, 900_000, today());
         for (int i = 1; i <= 7; i++) {
-            fixedCosts.create("Example Cost " + i, Scope.PRIVATE, Money.eur(1_000 * i), Rhythm.MONTHLY, today().plusDays(i), null, null, null);
+            fixedCosts.create("Example Cost " + i, Scope.PRIVATE, Money.eur(1_000 * i), Rhythm.MONTHLY, today(), null, null, null);
         }
 
         String still = card(overview(), "still-to-come");

@@ -37,6 +37,7 @@ import java.time.YearMonth;
 import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.util.List;
+import java.util.Map;
 import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -1136,5 +1137,32 @@ class BudgetServiceTest {
         accounts.archive(old.id());
 
         assertThat(budgets.basis().orElseThrow().accountIds()).contains(old.id());
+    }
+
+    // ----- several first limits in one go
+
+    @Test
+    void severalLimitsStartTogetherAndOneThatIsThereAlreadyIsKept() {
+        budgets.set(groceries, 40_000, "EUR");
+
+        budgets.start(Map.of(groceries, 10_000L, shopping, 20_000L, eatingOut, 5_000L));
+
+        assertThat(budgets.limitIn(groceries, month("2026-11"))).as("what the owner set stays").hasValue(40_000);
+        assertThat(budgets.limitIn(shopping, month("2026-11"))).hasValue(20_000);
+        assertThat(budgets.limitIn(eatingOut, month("2026-11"))).hasValue(5_000);
+        assertThat(budgets.limitIn(shopping, month("2026-10"))).as("from this month on").isEmpty();
+    }
+
+    @Test
+    void oneRefusedLimitStoresNoneOfThemAndNamesItsCategory() {
+        Map<Long, Long> limits = new java.util.LinkedHashMap<>();
+        limits.put(shopping, 20_000L);
+        limits.put(eatingOut, 0L);
+
+        assertThatThrownBy(() -> budgets.start(limits)).isInstanceOfSatisfying(BudgetService.StartRefused.class, refused -> {
+            assertThat(refused.categoryId()).isEqualTo(eatingOut);
+            assertThat(refused).cause().isInstanceOfSatisfying(BudgetException.class, e -> assertThat(e.reason()).isEqualTo(BudgetException.Reason.LIMIT_ZERO));
+        });
+        assertThat(budgets.storedBudgets()).isEmpty();
     }
 }

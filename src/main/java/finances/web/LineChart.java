@@ -109,6 +109,11 @@ public record LineChart(List<String> paths, List<String> putInPaths, int width, 
         return mark != null;
     }
 
+    /** An amount for the caption, a sentence: its minus sign stays on the line of the amount (issue #871). */
+    public String inText(String amount) {
+        return Money.inText(amount);
+    }
+
     public boolean hasZeroLine() {
         return zeroY >= 0;
     }
@@ -140,7 +145,7 @@ public record LineChart(List<String> paths, List<String> putInPaths, int width, 
      * words of the caption and the table say "reserved", not "put in". The caption's lowest and highest are those of the gross line (issue #707).
      */
     public static Optional<LineChart> ofGrossAndReserved(List<Segment> gross, List<Segment> reserved) {
-        return of(gross, reserved, false, null, 0L, cents -> Money.eur(cents).format(), RESERVED);
+        return of(gross, reserved, false, null, 0L, cents -> Money.ofCents(cents).format(), RESERVED);
     }
 
     /**
@@ -149,7 +154,7 @@ public record LineChart(List<String> paths, List<String> putInPaths, int width, 
      * highest are those of the solid line only (issue #705, the rule of every history chart since #707).
      */
     public static Optional<LineChart> ofAvailableAndReserved(List<Segment> available, List<Segment> reserved) {
-        return of(available, reserved, false, null, 0L, cents -> Money.eur(cents).format(), AVAILABLE_RESERVED);
+        return of(available, reserved, false, null, 0L, cents -> Money.ofCents(cents).format(), AVAILABLE_RESERVED);
     }
 
     /**
@@ -157,7 +162,7 @@ public record LineChart(List<String> paths, List<String> putInPaths, int width, 
      * does for Business available; the caption names Private free to spend, and its lowest and highest are those of the solid line only (issue #705).
      */
     public static Optional<LineChart> ofPrivateFreeAndReserved(List<Segment> free, List<Segment> reserved) {
-        return of(free, reserved, false, null, 0L, cents -> Money.eur(cents).format(), PRIVATE_FREE_RESERVED);
+        return of(free, reserved, false, null, 0L, cents -> Money.ofCents(cents).format(), PRIVATE_FREE_RESERVED);
     }
 
     /**
@@ -169,7 +174,7 @@ public record LineChart(List<String> paths, List<String> putInPaths, int width, 
     }
 
     private static Optional<LineChart> of(List<Segment> segments, List<Segment> putIn, boolean owed, LocalDate markDay, long markCents) {
-        return of(segments, putIn, owed, markDay, markCents, cents -> Money.eur(cents).format(), PUT_IN);
+        return of(segments, putIn, owed, markDay, markCents, cents -> Money.ofCents(cents).format(), PUT_IN);
     }
 
     private static Optional<LineChart> of(List<Segment> segments, List<Segment> putIn, boolean owed, LocalDate markDay, long markCents,

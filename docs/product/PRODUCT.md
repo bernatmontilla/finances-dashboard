@@ -218,7 +218,8 @@ parts, page patterns) is in [DESIGN.md](DESIGN.md), with pictures in `design/`.
   network in front of it for access control.
 - No bookkeeping, invoices or tax calculation.
 - No live stock prices and no per-share positions.
-- No currency other than the euro, and no conversion. An account in another currency is refused.
+- No second currency and no conversion: an installation has one currency, the euro unless another one is chosen before the first amount is stored. An
+  account in another currency is refused.
 - No cloud AI and no third-party analytics; categorising is local rules and local suggestions only.
   The history is not categorised for the owner: older rows may stay *not categorised*.
 - No native mobile app; it is a web page that works well on a phone.

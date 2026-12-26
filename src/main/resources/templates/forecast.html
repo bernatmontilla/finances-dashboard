@@ -25,14 +25,14 @@
     <th:block th:if="${page.shown()}">
       <div id="forecast-lowest" class="card summary-card" th:classappend="${page.warns} ? 'warning'">
         <p class="muted summary-label" th:text="#{forecast.lowest.label}"></p>
-        <p class="summary-number amount" th:classappend="${page.lowest.negative} ? 'negative'" th:text="${page.lowest.amount}"></p>
+        <p class="summary-number amount" th:classappend="${#strings.trim((page.lowest.negative ? 'negative' : '') + ' ' + @regional.fit(page.lowest.amount))}" th:text="${page.lowest.amount}"></p>
         <p class="summary-rhythm">
           <span th:text="#{forecast.lowest.on(${page.lowest.date})}"></span>
           <a th:href="${'#' + page.lowest.periodId}" th:text="#{forecast.lowest.link}"></a>
         </p>
         <p th:if="${page.warns}" class="pending" th:text="${page.lowest.negative} ? #{forecast.lowest.negative} : #{forecast.lowest.threshold(${page.threshold})}"></p>
         <p id="forecast-lowest-free" class="muted forecast-lowest-free" th:if="${page.hasLowestFree()}">
-          <span th:classappend="${page.lowestFree.negative} ? 'negative'" th:text="#{forecast.lowestFree(${page.lowestFree.amount}, ${page.lowestFree.date})}"></span>
+          <span th:classappend="${page.lowestFree.negative} ? 'negative'" th:text="#{forecast.lowestFree(${page.lowestFree.amountInText}, ${page.lowestFree.date})}"></span>
           <a th:href="${'#' + page.lowestFree.periodId}" th:text="#{forecast.lowest.link}"></a>
         </p>
         <div th:replace="~{fragments :: forecastAge(${page.headline}, ${page.basis})}"></div>

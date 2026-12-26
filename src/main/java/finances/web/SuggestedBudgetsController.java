@@ -120,10 +120,10 @@ class SuggestedBudgetsController {
     /** {@code ticked} is null for a page that was not posted: then the regular ones are. */
     private String page(Model model, int less, Set<Long> ticked, Map<Long, String> typed) {
         SuggestedLimits.Result result = reviews.suggestedLimits();
-        List<Row> rows = result.suggestions().stream().map(each -> new Row(each.categoryId(), each.name(), Money.eur(each.usualCents()).format(),
-                each.billsCents() == 0 ? null : Money.eur(each.billsCents()).format(), each.regular(),
+        List<Row> rows = result.suggestions().stream().map(each -> new Row(each.categoryId(), each.name(), Money.ofCents(each.usualCents()).format(),
+                each.billsCents() == 0 ? null : Money.ofCents(each.billsCents()).format(), each.regular(),
                 ticked == null ? each.regular() : ticked.contains(each.categoryId()),
-                typed.getOrDefault(each.categoryId(), AccountsController.plainAmount(Money.eur(each.limitCents(less)))))).toList();
+                typed.getOrDefault(each.categoryId(), AccountsController.plainAmount(Money.ofCents(each.limitCents(less)))))).toList();
         model.addAttribute("view", new Page(result.months(), SuggestedLimits.AIMS.stream().map(aim -> new Aim(aim, aim == less)).toList(), less,
                 rows.stream().filter(Row::regular).toList(), rows.stream().filter(row -> !row.regular()).toList(),
                 result.mostlyBills().isEmpty() ? null : String.join(", ", result.mostlyBills()),

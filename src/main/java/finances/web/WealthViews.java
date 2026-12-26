@@ -295,7 +295,7 @@ final class WealthViews {
     static Glance glance(NetWorthService.Glance glance) {
         LocalDate today = glance.today();
         return new Glance(total(glance.figures()),
-                glance.oldest().map(day -> AccountViews.balance(new BalanceEntry(0, 0, Money.eur(0), day, null), today)).orElse(null),
+                glance.oldest().map(day -> AccountViews.balance(new BalanceEntry(0, 0, Money.ofCents(0), day, null), today)).orElse(null),
                 glance.anyStale(), !glance.lines().isEmpty(), glance.figures().unknown());
     }
 
@@ -322,7 +322,7 @@ final class WealthViews {
                         : new Part("kind." + part.key(), figure(part.figure(), part.key().equals(Kind.DEBT.code())))).toList(),
                 wealth.figures().scopes().stream().map(part -> new Part("scope." + part.key(), figure(part.figure(), false,
                         availableUnknown && part.key().equals(Scope.BUSINESS.code()) ? HIDDEN_BUSINESS : HIDDEN_UNKNOWN))).toList(), groups,
-                wealth.figures().unknown(), oldest.map(day -> AccountViews.balance(new BalanceEntry(0, 0, Money.eur(0), day, null), today)).orElse(null),
+                wealth.figures().unknown(), oldest.map(day -> AccountViews.balance(new BalanceEntry(0, 0, Money.ofCents(0), day, null), today)).orElse(null),
                 rows.stream().filter(row -> row.counted() && row.stale() != null).toList(), chart, rows.stream().anyMatch(Row::businessCurrent), chartEnd(wealth, chart),
                 investments(wealth, rows, today), debts(wealth, rows, today), business(wealth.business(), today),
                 chart == null ? null : wealth.availableSince().filter(wealth.history().segments().getFirst().from()::isBefore)
@@ -350,7 +350,7 @@ final class WealthViews {
             return null;
         }
         Figure gain = switch (outcome.status()) {
-            case KNOWN -> new Figure(Money.eur(outcome.gain()).format(), null, outcome.gain() < 0, false);
+            case KNOWN -> new Figure(Money.ofCents(outcome.gain()).format(), null, outcome.gain() < 0, false);
             case NONE -> new Figure(null, "wealth.investments.none", false, false);
             case TOO_LARGE -> new Figure(null, "wealth.investments.tooLarge", false, false);
         };
@@ -360,12 +360,12 @@ final class WealthViews {
         List<Row> staleRows = rows.stream().filter(row -> row.stale() != null && outcome.counted().contains(row.id())).toList();
         Map<InvestmentTotal.Reason, String> keys = Map.of(InvestmentTotal.Reason.NO_VALUE, "wealth.investments.reason.noValue",
                 InvestmentTotal.Reason.NO_PUT_IN, "wealth.investments.reason.noPutIn", InvestmentTotal.Reason.TOO_LARGE, "wealth.investments.reason.tooLarge");
-        return new Investments(gain, known && outcome.putIn().isPresent() ? Money.eur(outcome.putIn().getAsLong()).format() : null,
-                known && outcome.putInSince().isPresent() ? Money.eur(outcome.putInSince().getAsLong()).format() : null,
+        return new Investments(gain, known && outcome.putIn().isPresent() ? Money.ofCents(outcome.putIn().getAsLong()).format() : null,
+                known && outcome.putInSince().isPresent() ? Money.ofCents(outcome.putInSince().getAsLong()).format() : null,
                 known && outcome.tenthsOfPercent().isPresent() ? InvestmentResult.percent(outcome.tenthsOfPercent().getAsLong()) : null,
                 outcome.counted().size(), outcome.accounts(),
                 outcome.leftOut().stream().map(left -> new LeftOut(left.name(), keys.get(left.reason()))).toList(),
-                oldest.map(day -> AccountViews.balance(new BalanceEntry(0, 0, Money.eur(0), day, null), today)).orElse(null), staleRows,
+                oldest.map(day -> AccountViews.balance(new BalanceEntry(0, 0, Money.ofCents(0), day, null), today)).orElse(null), staleRows,
                 wealth.investmentsByScope().stream().map(WealthViews::scopeGain).toList(), investmentChart(wealth), investmentChartEnd(wealth));
     }
 
@@ -390,7 +390,7 @@ final class WealthViews {
     private static ScopeGain scopeGain(NetWorthService.ScopeInvestments scope) {
         InvestmentTotal.Outcome outcome = scope.outcome();
         Figure gain = switch (outcome.status()) {
-            case KNOWN -> new Figure(Money.eur(outcome.gain()).format(), null, outcome.gain() < 0, false);
+            case KNOWN -> new Figure(Money.ofCents(outcome.gain()).format(), null, outcome.gain() < 0, false);
             case NONE -> new Figure(null, "wealth.investments.scope.none", false, false);
             case TOO_LARGE -> new Figure(null, "wealth.investments.scope.tooLarge", false, false);
         };
@@ -411,13 +411,13 @@ final class WealthViews {
                 free.status() == DebtTotal.FreeStatus.MONTH ? DateText.monthAndYear(free.month()) : null, free.status() == DebtTotal.FreeStatus.NOTHING_OWED,
                 free.withoutEnd().stream().map(debt -> new LeftOut(debt.name(), reasonKey(debt.payoff().reason()))).toList(),
                 outcome.debts().stream().map(debt -> debtRow(debt, today.getYear(), wealth.debtsAssumed().getOrDefault(debt.id(), List.of()))).toList(),
-                oldest.map(day -> AccountViews.balance(new BalanceEntry(0, 0, Money.eur(0), day, null), today)).orElse(null), staleRows,
+                oldest.map(day -> AccountViews.balance(new BalanceEntry(0, 0, Money.ofCents(0), day, null), today)).orElse(null), staleRows,
                 wealth.debtsLinked());
     }
 
     private static DebtYear debtYear(DebtTotal.Year year, int number) {
         Figure figure = switch (year.status()) {
-            case KNOWN -> new Figure(Money.eur(year.cents()).format(), null, false, false);
+            case KNOWN -> new Figure(Money.ofCents(year.cents()).format(), null, false, false);
             case NONE -> new Figure(null, "wealth.debts.interest.none", false, false);
             case TOO_LARGE -> new Figure(null, "wealth.debts.interest.tooLarge", false, false);
         };
@@ -426,7 +426,7 @@ final class WealthViews {
 
     private static ToPay toPay(DebtTotal.Year year) {
         Figure figure = switch (year.status()) {
-            case KNOWN -> new Figure(Money.eur(year.cents()).format(), null, false, false);
+            case KNOWN -> new Figure(Money.ofCents(year.cents()).format(), null, false, false);
             case NONE -> new Figure(null, "wealth.debts.toPay.none", false, false);
             case TOO_LARGE -> new Figure(null, "wealth.debts.toPay.tooLarge", false, false);
         };
@@ -454,7 +454,7 @@ final class WealthViews {
         if (!interest.counted()) {
             return new Cell(null, null, reasonKey(interest.reason()));
         }
-        return new Cell(Money.eur(interest.cents()).format(), interest.startsLate() ? DateText.monthAndYear(interest.from()) : null, null);
+        return new Cell(Money.ofCents(interest.cents()).format(), interest.startsLate() ? DateText.monthAndYear(interest.from()) : null, null);
     }
 
     private static String reasonKey(DebtTotal.Reason reason) {
@@ -489,7 +489,7 @@ final class WealthViews {
 
     private static Figure figure(NetWorth.Figure figure, boolean owed, String unknownKey) {
         return switch (figure.status()) {
-            case KNOWN -> new Figure(Money.eur(figure.cents()).format(), null, figure.cents() < 0, owed);
+            case KNOWN -> new Figure(Money.ofCents(figure.cents()).format(), null, figure.cents() < 0, owed);
             case UNKNOWN -> new Figure(null, unknownKey, false, owed);
             case TOO_LARGE -> new Figure(null, "wealth.hidden.tooLarge", false, owed);
         };

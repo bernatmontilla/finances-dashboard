@@ -136,7 +136,7 @@ public final class BuildUp {
         boolean tooLarge = false;
         if (privateNumber.shown() && business.shown()) {
             try {
-                sum = Money.eur(Math.addExact(privateNumber.total().cents(), business.total().cents()));
+                sum = Money.ofCents(Math.addExact(privateNumber.total().cents(), business.total().cents()));
             } catch (ArithmeticException | AmountFormatException e) {
                 tooLarge = true;
             }
@@ -168,8 +168,8 @@ public final class BuildUp {
             for (Reservation reservation : open) {
                 held = Math.addExact(held, reservation.amount().cents());
             }
-            Money total = Money.eur(Math.subtractExact(counted, held)); // refuses the one value it cannot show
-            return new Result(total, null, List.of(), lines, open, Money.eur(held), staleParts(lines), oldest(lines));
+            Money total = Money.ofCents(Math.subtractExact(counted, held)); // refuses the one value it cannot show
+            return new Result(total, null, List.of(), lines, open, Money.ofCents(held), staleParts(lines), oldest(lines));
         } catch (ArithmeticException | AmountFormatException e) {
             return hidden(Hidden.TOO_LARGE, List.of());
         }

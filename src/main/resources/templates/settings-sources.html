@@ -340,13 +340,13 @@
         <summary th:text="#{settings.change}"></summary>
         <form method="post" th:action="@{/settings/forecast}">
           <div class="field">
-            <label for="forecast-warn-below" th:text="#{forecastwarning.label}"></label>
+            <label for="forecast-warn-below" th:text="#{forecastwarning.label(${@regional.unit()})}"></label>
             <input id="forecast-warn-below" name="warnBelow" type="text" inputmode="decimal" autocomplete="off"
                    th:value="${forecastThresholdError} ? ${typedForecastThreshold} : ${forecastWarning.plain}"
                    th:attr="autofocus=${forecastThresholdError} ? 'autofocus',aria-invalid=${forecastThresholdError} ? 'true',aria-describedby=${forecastThresholdError} ? 'forecast-warn-below-hint forecast-warn-below-error' : 'forecast-warn-below-hint'">
             <p class="field-hint" id="forecast-warn-below-hint" th:text="#{forecastwarning.help}"></p>
             <p th:if="${forecastThresholdError}" id="forecast-warn-below-error" class="field-error" role="alert"><span aria-hidden="true" class="field-error-sign" th:text="#{form.error.sign}"></span>
-              <span th:text="#{forecastwarning.invalid}"></span></p>
+              <span th:text="#{forecastwarning.invalid(${@regional.unit()})}"></span></p>
           </div>
           <p class="actions">
             <button type="submit" class="filled" th:text="#{forecastwarning.save}"></button>

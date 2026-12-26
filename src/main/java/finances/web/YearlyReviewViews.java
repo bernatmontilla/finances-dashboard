@@ -156,24 +156,24 @@ final class YearlyReviewViews {
         return new ReviewView(nav(review.year(), last), text(review.year()), result.incomplete(),
                 result.gaps().stream().map(gap -> MonthlyReviewViews.gap(gap, zone)).toList(), result.hasCounted(), result.countedMonths(), first,
                 lastCounted, result.yearOver(), result.startsIn().map(DateText::monthAndYear).orElse(null), months,
-                Money.eur(result.incomeCents()).format(), Money.eur(result.spentCents()).format(),
-                new MonthlyReviewViews.SavingsView(Money.eur(result.incomeCents()).format(), Money.eur(result.spentCents()).format(),
-                        Money.eur(result.savingsCents()).format(),
+                Money.ofCents(result.incomeCents()).format(), Money.ofCents(result.spentCents()).format(),
+                new MonthlyReviewViews.SavingsView(Money.ofCents(result.incomeCents()).format(), Money.ofCents(result.spentCents()).format(),
+                        Money.ofCents(result.savingsCents()).format(),
                         result.savingsPercent().isPresent() ? Long.valueOf(result.savingsPercent().getAsLong()) : null, result.savingsCents() < 0),
-                result.averageSpentCents().isPresent() ? Money.eur(result.averageSpentCents().getAsLong()).format() : null,
+                result.averageSpentCents().isPresent() ? Money.ofCents(result.averageSpentCents().getAsLong()).format() : null,
                 furthest(result.above()), furthest(result.below()), before, result.beforeFrom().map(DateText::monthAndYear).orElse(null),
                 result.compared(), result.beforeGaps().stream().map(gap -> new MonthlyReviewViews.GapView("yearlyReview.beforeGap.startsLate", gap.accountName(),
                         DateText.longDate(gap.firstBooked().orElseThrow()), null)).toList(), result.categories().stream().map(line -> line(line, result)).toList(), line(result.noCategory(), result),
                 result.sources().stream().map(source -> new SourceView(source.name(),
-                        source.expectedCents().isPresent() ? Money.eur(source.expectedCents().getAsLong()).format() : null,
-                        Money.eur(source.receivedCents()).format(), source.id() == 0 ? null : paymentsHref(String.valueOf(source.id()), result))).toList(),
-                Money.eur(result.incomeCents()).format(), Money.eur(result.otherIncomeCents()).format(),
+                        source.expectedCents().isPresent() ? Money.ofCents(source.expectedCents().getAsLong()).format() : null,
+                        Money.ofCents(source.receivedCents()).format(), source.id() == 0 ? null : paymentsHref(String.valueOf(source.id()), result))).toList(),
+                Money.ofCents(result.incomeCents()).format(), Money.ofCents(result.otherIncomeCents()).format(),
                 result.otherIncomeCents() == 0 ? null : paymentsHref(TransactionViews.OTHER_INCOME, result),
                 IncomeViews.basis(review.basis(), zone, today, stale));
     }
 
     private static MonthView month(YearlyReview.MonthRow row, long max) {
-        return new MonthView(DateText.monthAndYear(row.month()), DateText.shortMonthAndYear(row.month()), "yearlyReview.month.short." + row.month().getMonthValue(), row.counted(), Money.eur(row.incomeCents()).format(), Money.eur(row.spentCents()).format(),
+        return new MonthView(DateText.monthAndYear(row.month()), DateText.shortMonthAndYear(row.month()), "yearlyReview.month.short." + row.month().getMonthValue(), row.counted(), Money.ofCents(row.incomeCents()).format(), Money.ofCents(row.spentCents()).format(),
                 bar(row.incomeCents(), max), bar(row.spentCents(), max), row.counted() ? "/monthly-review?month=" + row.month() : null);
     }
 
@@ -189,7 +189,7 @@ final class YearlyReviewViews {
     }
 
     private static FurthestView furthest(java.util.Optional<YearlyReview.Furthest> furthest) {
-        return furthest.map(f -> new FurthestView(DateText.monthAndYear(f.month()), Money.eur(Math.abs(f.differenceCents())).format(),
+        return furthest.map(f -> new FurthestView(DateText.monthAndYear(f.month()), Money.ofCents(Math.abs(f.differenceCents())).format(),
                 "/monthly-review?month=" + f.month())).orElse(null);
     }
 
@@ -198,9 +198,9 @@ final class YearlyReviewViews {
         String category = line.categoryId() == null ? "none" : String.valueOf(line.categoryId());
         YearMonth from = result.firstCounted().orElse(YearMonth.of(result.year(), Month.JANUARY));
         YearMonth to = result.lastCounted().orElse(from);
-        return new LineView(line.name(), line.archived(), Money.eur(line.spentCents()).format(),
-                line.previousCents().isPresent() ? Money.eur(line.previousCents().getAsLong()).format() : null,
-                line.differenceCents().isPresent() ? Money.eur(Math.abs(difference)).format() : null,
+        return new LineView(line.name(), line.archived(), Money.ofCents(line.spentCents()).format(),
+                line.previousCents().isPresent() ? Money.ofCents(line.previousCents().getAsLong()).format() : null,
+                line.differenceCents().isPresent() ? Money.ofCents(Math.abs(difference)).format() : null,
                 difference > 0 ? "above" : difference < 0 ? "below" : "even", href(from, to, category),
                 line.previousCents().isPresent() ? href(YearMonth.of(result.year() - 1, Month.JANUARY),
                         YearMonth.of(result.year() - 1, to.getMonth()), category) : null,
@@ -223,7 +223,7 @@ final class YearlyReviewViews {
         for (int i = 0; i < months.size(); i++) {
             int height = bar(months.get(i).orElse(0), max);
             if (height > 0) {
-                bars.add(new MonthBarView(i * SLOT, 100 - height, height, "yearlyReview.month.short." + (i + 1), Money.eur(months.get(i).orElse(0)).format()));
+                bars.add(new MonthBarView(i * SLOT, 100 - height, height, "yearlyReview.month.short." + (i + 1), Money.ofCents(months.get(i).orElse(0)).format()));
             }
         }
         return List.copyOf(bars);

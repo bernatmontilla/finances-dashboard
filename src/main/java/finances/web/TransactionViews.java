@@ -654,10 +654,10 @@ final class TransactionViews {
             chips.add(new Chip("transactions.filter.summary.hint", filter.hint()));
         }
         if (filter.minCents() != null) {
-            chips.add(new Chip("transactions.filter.summary.min", Money.eur(filter.minCents()).format()));
+            chips.add(new Chip("transactions.filter.summary.min", Money.ofCents(filter.minCents()).format()));
         }
         if (filter.maxCents() != null) {
-            chips.add(new Chip("transactions.filter.summary.max", Money.eur(filter.maxCents()).format()));
+            chips.add(new Chip("transactions.filter.summary.max", Money.ofCents(filter.maxCents()).format()));
         }
         return chips;
     }

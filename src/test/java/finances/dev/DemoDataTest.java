@@ -309,6 +309,42 @@ class DemoDataTest {
         assertThat(found).as("pages that break the landmarks, the headings or a text alternative").isEmpty();
     }
 
+    /** {@code docs/decisions/main-currency.md}: in an installation in dollars no page says a word about the euro, and the amounts carry the other sign. */
+    @Test
+    void everyPageOfAnInstallationInAnotherCurrencyShowsThatCurrencyOnly() throws Exception {
+        List<String> paths = pagesToWalk();
+        // The services refuse this once there are amounts, so the test sets the database of the demo by hand.
+        switchCurrency("USD");
+        try {
+            Pattern euro = Pattern.compile("€|\\b[Ee]uros?\\b|\\bEUR\\b");
+            List<String> found = new ArrayList<>();
+            for (String path : paths) {
+                if (path.startsWith("/settings/bank/consents/")) {
+                    continue; // names the currency of each account of the bank, and that one is the euro
+                }
+                Matcher left = euro.matcher(page(path).replaceAll("(?s)<option.*?</option>", ""));
+                if (left.find()) {
+                    found.add(path + ": " + left.group());
+                }
+            }
+            assertThat(found).as("pages that still speak of the euro").isEmpty();
+            assertThat(page("/")).contains("$");
+            assertThat(page("/goals")).contains("Target (USD, without a sign)");
+            assertThat(page("/settings/appearance")).contains("Every amount is in US Dollar (USD).");
+        } finally {
+            switchCurrency("EUR");
+        }
+        assertThat(page("/")).contains("€");
+    }
+
+    private void switchCurrency(String code) {
+        jdbc.sql("update appearance set currency = ?").param(code).update();
+        for (String table : jdbc.sql("select substr(name, 1, length(name) - length('_currency_added')) from sqlite_master where type = 'trigger'"
+                + " and name like '%_currency_added'").query(String.class).list()) {
+            jdbc.sql("update " + table + " set currency = ?").param(code).update();
+        }
+    }
+
     /** Issue #731: a line chart is a figure with a name from {@code messages.properties}, on every page that draws one, the build-up pages and the forecast included. */
     @Test
     void everyLineChartOfTheDemoIsAFigureWithAName() throws Exception {
@@ -630,6 +666,28 @@ class DemoDataTest {
             plain += helped ? 1 : 0;
         }
         assertThat(plain).as("every plain http line of the sources page has its help").isEqualTo(sources.split("\\(plain http\\)", -1).length - 1);
+    }
+
+    @Test
+    void theFormsExplainTheirProductWords() throws Exception {
+        fillOnce();
+        String whose = "your own, or that of your business";
+        assertThat(visibleText(page("/accounts/" + anyId("account") + "/edit"))).contains(whose).contains("not counted as free to spend");
+        assertThat(visibleText(page("/reservations/" + anyId("reservation") + "/edit"))).contains(whose).contains("Money you set aside for a bill that is still to come.");
+        String fixedCost = page("/fixed-costs/" + anyId("fixed_cost") + "/edit");
+        assertThat(visibleText(fixedCost)).contains(whose).contains("A bill that keeps coming back");
+        assertThat(fixedCost).contains("the app finds the payment and marks the bill as paid");
+        assertThat(visibleText(page("/income/" + anyId("income_source where builtin is null") + "/edit"))).contains("Where money comes in from").contains("It pays ");
+        assertThat(visibleText(page("/rules/" + anyId("category_rule") + "/edit"))).contains("the shop, company or person on the other side of the payment");
+        assertThat(page("/transfers/own-ibans/" + anyId("own_iban") + "/edit")).contains("<details class=\"help\">").contains("money you moved yourself");
+        assertThat(page("/rules/clear-limits")).as("nothing to explain without such a rule").contains("Nothing to remove").doesNotContain("since that account changed");
+        long out = jdbc.sql("select min(id) from transactions where amount_cents < 0").query(Long.class).single();
+        String split = page("/transactions/" + out + "/split");
+        assertThat(split).containsOnlyOnce("id=\"person-hint\"").contains("aria-describedby=\"person-hint\"").contains("so it is not your spending");
+    }
+
+    private long anyId(String table) {
+        return jdbc.sql("select min(id) from " + table).query(Long.class).single();
     }
 
     private static String visibleText(String html) {

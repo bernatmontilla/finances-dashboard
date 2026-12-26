@@ -50,11 +50,11 @@ answers with the complete list of the business's fixed costs.
 |---|---|---|
 | `contract_version` | yes | The integer `1`. |
 | `as_of` | yes | When the tool's books were last brought up to date: ISO 8601 with offset or `Z`. |
-| `currency` | yes | `"EUR"`. Anything else is refused. |
+| `currency` | yes | The currency of the dashboard as an ISO 4217 code: `"EUR"`, unless its owner chose another one. Anything else is refused. |
 | `fixed_costs` | yes | Every fixed cost of the business; an empty list when there are none. |
 | `id` | yes | The tool's own identifier of the cost: stable and unique within the answer. At most 100 characters, with no space at either end; a longer one refuses the answer, it is never truncated. |
 | `name` | yes | What it is called, a text that is not blank. |
-| `amount_cents` | yes | Integer euro cents of **one charge**, 0 or more (a cost of 1,000.00 is `100000`). Within the safe integer range, up to 2^53 - 1. A negative, decimal or string amount refuses the answer. |
+| `amount_cents` | yes | Integer cents of **one charge**, 0 or more (a cost of 1,000.00 is `100000`). Within the safe integer range, up to 2^53 - 1. A negative, decimal or string amount refuses the answer. |
 | `rhythm` | yes | How often it is charged: `monthly`, `two_monthly` (every two months), `quarterly`, `half_yearly` or `yearly`. Anything else refuses the answer. |
 | `next_due` | yes | ISO `YYYY-MM-DD`: the date of the next charge the tool has **not** seen paid. |
 | `counterparty` | no | Who is paid, as the tool knows it. |

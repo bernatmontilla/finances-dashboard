@@ -57,7 +57,7 @@
                  th:attr="aria-invalid=${errorField == 'name'} ? 'true', aria-describedby=${errorField == 'name'} ? 'name-error'">
           <p th:replace="~{fragments :: fieldError('name')}"></p>
         </div>
-        <th:block th:replace="~{fragments :: choices('scope', 'transfers.ownIbans.scope', ${scopes}, ${scope}, 'scope.', null)}"></th:block>
+        <th:block th:replace="~{fragments :: choices('scope', 'transfers.ownIbans.scope', ${scopes}, ${scope}, 'scope.', 'transfers.ownIbans.scopeHint')}"></th:block>
         <p class="actions">
           <button type="submit" class="filled" th:text="#{transfers.ownIbans.save}"></button>
         </p>

@@ -17,7 +17,7 @@
           <h2 id="spent-title" th:text="${spent.hasBills()} ? #{today.spent.everyday} : #{today.spent}"></h2>
           <a th:unless="${spent.hasBills()}" th:href="${spent.href}" th:text="#{today.spent.all}"></a>
         </div>
-        <p class="spent-number amount" th:text="${spent.total}"></p>
+        <p class="spent-number amount" th:classappend="${@regional.fit(spent.total)}" th:text="${spent.total}"></p>
         <th:block th:replace="~{fragments :: usual(${spent.usual}, ${spent.through}, ${spent.averageMonths})}"></th:block>
         <!-- Bills are apart (docs/decisions/everyday-spending.md): they do not change with a habit, so they do not hide what does. -->
         <ul th:if="${spent.hasBills()}" class="spent-bills">

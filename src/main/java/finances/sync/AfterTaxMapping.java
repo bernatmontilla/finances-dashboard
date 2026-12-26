@@ -1,5 +1,6 @@
 package finances.sync;
 
+import finances.money.Regional;
 import java.math.BigInteger;
 import java.time.Duration;
 import java.time.Instant;
@@ -74,7 +75,7 @@ public final class AfterTaxMapping {
             throw new Refused(AfterTaxReason.VERSION);
         }
         JsonNode currency = required(root, "currency");
-        if (!currency.isString() || !"EUR".equals(currency.stringValue())) {
+        if (!currency.isString() || !Regional.currency().equals(currency.stringValue())) {
             throw new Refused(AfterTaxReason.CURRENCY);
         }
         Instant asOf = asOf(required(root, "as_of"), now);

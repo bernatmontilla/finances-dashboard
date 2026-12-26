@@ -2,6 +2,7 @@ package finances.accounts;
 
 import finances.money.DebtSchedule;
 import finances.money.Money;
+import finances.money.Regional;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.Clock;
@@ -193,7 +194,7 @@ public class DebtService {
     public Optional<DebtFixedCost> fixedCost(long accountId) {
         return jdbc.sql("""
                 select f.id, f.name, f.amount_cents from debt_fixed_cost d join fixed_cost f on f.id = d.fixed_cost_id where d.account_id = ?""")
-                .param(accountId).query((rs, row) -> new DebtFixedCost(rs.getLong("id"), rs.getString("name"), Money.eur(rs.getLong("amount_cents")))).optional();
+                .param(accountId).query((rs, row) -> new DebtFixedCost(rs.getLong("id"), rs.getString("name"), Money.ofCents(rs.getLong("amount_cents")))).optional();
     }
 
     /**
@@ -255,7 +256,7 @@ public class DebtService {
                         """)
                 .param(accountId)
                 .query((rs, row) -> new DebtLink(rs.getLong("transaction_id"), rs.getLong("account_id"), LocalDate.parse(rs.getString("booking_date")),
-                        rs.getString("account_name"), Money.eur(Math.negateExact(rs.getLong("amount_cents"))), Instant.parse(rs.getString("linked_at"))))
+                        rs.getString("account_name"), Money.ofCents(Math.negateExact(rs.getLong("amount_cents"))), Instant.parse(rs.getString("linked_at"))))
                 .list();
     }
 
@@ -340,7 +341,7 @@ public class DebtService {
                     long cents = rs.getLong("amount_cents");
                     LocalDate booked = LocalDate.parse(rs.getString("booking_date"));
                     if (cents != Long.MIN_VALUE && FixedCostService.isCounterparty(iban, name, rs) && fits(-cents, booked, terms, anchor)) {
-                        found.add(new DebtProposal(rs.getLong("id"), booked, rs.getString("account_name"), Money.eur(-cents)));
+                        found.add(new DebtProposal(rs.getLong("id"), booked, rs.getString("account_name"), Money.ofCents(-cents)));
                     }
                     return null;
                 })
@@ -406,7 +407,7 @@ public class DebtService {
         KeyHolder key = new GeneratedKeyHolder();
         try {
             jdbc.sql("insert into debt_terms (account_id, applies_from, rate_thousandths, monthly_amount_cents, currency, entered_at) values (?, ?, ?, ?, ?, ?)")
-                    .params(accountId, appliesFrom.toString(), rateThousandths, payment.cents(), Money.EUR, Instant.now(clock).toString())
+                    .params(accountId, appliesFrom.toString(), rateThousandths, payment.cents(), Regional.currency(), Instant.now(clock).toString())
                     .update(key);
         } catch (DataIntegrityViolationException e) { // two submits of the same day at once: the unique index decides
             throw new DebtException(DebtException.Reason.DATE_TAKEN);
@@ -554,7 +555,7 @@ public class DebtService {
                         """)
                 .param(accountId)
                 .query((rs, row) -> new DebtProposal(rs.getLong("id"), LocalDate.parse(rs.getString("booking_date")), rs.getString("account_name"),
-                        Money.eur(Math.negateExact(rs.getLong("amount_cents")))))
+                        Money.ofCents(Math.negateExact(rs.getLong("amount_cents")))))
                 .list();
     }
 

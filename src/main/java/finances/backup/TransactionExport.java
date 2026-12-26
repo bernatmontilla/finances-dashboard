@@ -162,19 +162,19 @@ public class TransactionExport {
 
     private static String parts(Split split) {
         return String.join("; ", split.parts().stream()
-                .map(p -> p.categoryName() + ": " + Money.eur(p.amountCents()).plain())
+                .map(p -> p.categoryName() + ": " + Money.ofCents(p.amountCents()).plain())
                 .toList());
     }
 
     /** The parts without a category (issue #258), each as its amount, joined by {@code "; "}; empty when there are none. */
     private static String noCategoryParts(Split split) {
-        return String.join("; ", split.noCategory().stream().map(n -> Money.eur(n.amountCents()).plain()).toList());
+        return String.join("; ", split.noCategory().stream().map(n -> Money.ofCents(n.amountCents()).plain()).toList());
     }
 
     /** The parts advanced for a person (issue #156), each as {@code <person>: <amount>}; empty when there are none. */
     private static String advances(Split split) {
         return String.join("; ", split.advances().stream()
-                .map(a -> a.person() + ": " + Money.eur(a.amountCents()).plain())
+                .map(a -> a.person() + ": " + Money.ofCents(a.amountCents()).plain())
                 .toList());
     }
 

@@ -8,6 +8,7 @@
   <main id="content" class="narrow">
     <p th:replace="~{fragments :: backLink(${cost == null} ? (${from == 'todo'} ? @{/review/fixed-costs} : @{/fixed-costs}) : @{/fixed-costs/{id}(id=${cost.id})})}"></p>
     <h1 th:text="${cost == null} ? #{fixedcost.new.title} : #{fixedcost.edit.title}"></h1>
+    <p class="purpose" th:text="#{fixedcost.purpose}"></p>
     <p th:replace="~{fragments :: error}"></p>
     <form class="card" method="post" th:action="${cost == null} ? @{/fixed-costs} : @{/fixed-costs/{id}(id=${cost.id})}">
       <input type="hidden" name="debt" th:if="${debt != null}" th:value="${debt}">
@@ -17,7 +18,7 @@
         <input id="name" name="name" type="text" maxlength="100" required th:value="${name}" th:attr="aria-invalid=${errorField == 'name'} ? 'true', aria-describedby=${errorField == 'name'} ? 'name-error'">
         <p th:replace="~{fragments :: fieldError('name')}"></p>
       </div>
-      <th:block th:replace="~{fragments :: choices('scope', 'fixedcost.field.scope', ${scopes}, ${scope}, 'scope.', null)}"></th:block>
+      <th:block th:replace="~{fragments :: choices('scope', 'fixedcost.field.scope', ${scopes}, ${scope}, 'scope.', 'fixedcost.scopeHint')}"></th:block>
       <div class="field">
         <label for="amount" th:text="#{fixedcost.field.amount}"></label>
         <input id="amount" name="amount" type="text" inputmode="decimal" autocomplete="off" required th:value="${amount}" th:attr="aria-invalid=${errorField == 'amount'} ? 'true', aria-describedby=${errorField == 'amount'} ? 'amount-error'">

@@ -40,7 +40,7 @@ public final class Reserving {
         long elapsed = ChronoUnit.DAYS.between(anchor, day);
         long rest = Math.subtractExact(amount.cents(), anchorAmount.cents());
         long share = Math.ceilDiv(Math.multiplyExact(rest, elapsed), span);
-        return Money.eur(Math.addExact(anchorAmount.cents(), share));
+        return Money.ofCents(Math.addExact(anchorAmount.cents(), share));
     }
 
     /** What was reserved at the start of a month (the end of the day before it) and at the end of its last day, and so what was built up in it (issue #243). */
@@ -80,7 +80,7 @@ public final class Reserving {
             return Optional.empty();
         }
         long missing = amount.minus(reservedOn(amount, due, anchor, anchorAmount, today)).cents();
-        return Optional.of(Money.eur(Math.ceilDiv(missing, monthsLeft(today, due))));
+        return Optional.of(Money.ofCents(Math.ceilDiv(missing, monthsLeft(today, due))));
     }
 
     /** Open and past its due date: it stays fully reserved and is flagged. */

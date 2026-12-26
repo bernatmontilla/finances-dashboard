@@ -987,6 +987,15 @@ input, select, textarea { scroll-margin-top: calc(var(--tap) + var(--space-5)); 
 .field input[type="date"], .field input[type="time"] { width: auto; max-width: 100%; }
 .field.field-iban input { max-width: 36ch; }
 .field select { width: auto; min-width: min(12rem, 100%); max-width: 100%; }
+/* A chosen answer that is longer than its list box goes on on a next line instead of being cut at the edge (#871): on a phone, and on a laptop with large text. A browser
+   that cannot size the box by its text keeps one line. */
+@media (max-width: 43.74rem) {
+  @supports (field-sizing: content) {
+    select { field-sizing: content; height: auto; white-space: normal; overflow-wrap: anywhere; }
+    .field select { width: 100%; }
+    .filter-main .field select { white-space: nowrap; }
+  }
+}
 .field input[type="file"] { width: 100%; max-width: 100%; }
 .field [aria-invalid="true"] { border-color: var(--over); border-width: 2px; }
 /* A form or confirm page (issue #728, DESIGN.md "A form"): a back link, the title, one card at reading width. The details line folds the fields that are rarely used. */
@@ -1705,6 +1714,20 @@ table.year-categories .amount, .reservation-standing .amount { white-space: norm
    shrink to the width, and what stood side by side stands under each other, so no word and no amount breaks in the middle. */
 @media (max-width: 17.99rem) {
   :root { --card-padding: var(--space-3); }
+  /* The figures under a chart: the date and its amounts stand under each other, each amount whole and with the word of its column (#871). */
+  table.chart-details:not(.month-figures) tbody, table.chart-details:not(.month-figures) tr, table.chart-details:not(.month-figures) tbody th, table.chart-details:not(.month-figures) td { display: block; }
+  table.chart-details:not(.month-figures) thead { display: none; }
+  table.chart-details:not(.month-figures) tr { border-bottom: 1px solid var(--line); padding: var(--space-1) 0; }
+  table.chart-details:not(.month-figures) tbody th, table.chart-details:not(.month-figures) td { border-bottom: 0; padding: 0; text-align: left; }
+  table.chart-details:not(.month-figures) td::before { content: attr(data-label); display: block; color: var(--muted); }
+  table.chart-details:not(.month-figures) .amount { white-space: nowrap; }
+  .table.inbox-table tr { grid-template-columns: minmax(0, 1fr); }
+  .table.inbox-table td.col-amount { grid-column: 1; grid-row: auto; justify-self: start; }
+  fieldset.choices label.choice-box { gap: var(--space-1); }
+  .filter-main { grid-template-columns: minmax(0, 1fr); }
+  .filter-main .field select { white-space: normal; }
+  .filter-main .filter-q { flex-wrap: wrap; gap: 0; }
+  .filter-main .filter-q input { flex: 1 1 100%; }
   h1 { font-size: min(var(--title-phone), 13vw); }
   h2 { font-size: min(var(--section), 9vw); }
   button, .button, fieldset.choices label.choice-box { padding-inline: var(--space-2); }
@@ -1727,3 +1750,11 @@ table.year-categories .amount, .reservation-standing .amount { white-space: norm
   .advances-table tr, .table.year-categories tr { grid-template-columns: minmax(0, 1fr); }
   .advances-table td.col-person, .advances-table td.col-open, .advances-table td.col-what, .advances-table td.col-since, .table.year-categories td.col-name, .table.year-categories td.col-amount { grid-column: 1; grid-row: auto; text-align: left; }
 }
+
+/* A long amount (HUF 1,234,567.89) as the big figure of a card, at every width: smaller by its length, so it stays inside the card on a phone (RegionalText.fit). */
+.headline-number.amount.long, .spent-number.amount.long { font-size: min(var(--headline-size-phone), 13cqi); }
+.headline-number.amount.longest, .spent-number.amount.longest { font-size: min(var(--headline-size-phone), 9cqi); }
+.summary-number.amount.long, .transaction-amount.amount.long { font-size: min(var(--key-size), 13cqi); }
+.summary-number.amount.longest, .transaction-amount.amount.longest { font-size: min(var(--key-size), 9cqi); }
+/* Words around an amount in a row (Spent HUF 351,500.00) may go to a second line; the amount itself has a space that does not break. */
+ul.rows > li > .row-amount > .amount { white-space: normal; }

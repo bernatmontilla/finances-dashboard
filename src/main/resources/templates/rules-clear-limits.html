@@ -8,7 +8,7 @@
   <main id="content" class="narrow" th:with="cancelTo=@{/rules}">
     <p th:replace="~{fragments :: backLink(${cancelTo})}"></p>
     <h1 th:text="#{rules.clearLimits.title}"></h1>
-    <p class="purpose" th:text="#{rules.clearLimits.purpose}"></p>
+    <p th:unless="${flagged.empty}" class="purpose" th:text="#{rules.clearLimits.purpose}"></p>
     <p th:if="${error != null}" class="notice warning" role="alert" th:text="#{${error}}"></p>
     <p th:if="${flagged.empty}" th:text="#{rules.clearLimits.none}"></p>
     <th:block th:unless="${flagged.empty}">
@@ -20,6 +20,10 @@
         </li>
       </ul>
       <p class="notice warning" th:text="#{rules.clearLimits.warning}"></p>
+      <details class="details">
+        <summary th:text="#{details.label}"></summary>
+        <p th:text="#{rules.clearLimits.warning.more}"></p>
+      </details>
       <form class="card" method="post" th:action="@{/rules/clear-limits}">
         <input type="hidden" name="ids" th:each="row : ${flagged}" th:value="${row.id}">
         <p class="actions">

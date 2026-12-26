@@ -28,6 +28,6 @@ business whose accounts are not in the app. Now the owner chooses, in *Settings,
   accounts follow the same choice. A replaced account in use that has no balance before that day makes the business unknown before it, so the line then
   starts on that day; with no business account here at all the line keeps its past and the sentence says that the business is not in it. With `none` the business is out of the whole line.
 - The investment and debt cards cover all accounts whatever the choice: they are about those accounts, not about net worth.
-- Migration V70 adds the column. An older backup restores with the default. The data export has it as the last column of `appearance.csv`.
+- Migration V71 adds the column. An older backup restores with the default. The data export has it as the last column of `appearance.csv`.
 
 No existing assertion was loosened: `DataExportTest` lists the new last column.

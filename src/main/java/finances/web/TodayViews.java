@@ -177,8 +177,8 @@ final class TodayViews {
      */
     static Entry forecast(ForecastViews.Page page) {
         Kind kind = page.lowest().negative() ? Kind.FORECAST_BELOW_ZERO : Kind.FORECAST_BELOW_THRESHOLD;
-        return new Entry(new Need(kind, 0, null), new Item("forecast-warning", kind, true, "overview.forecast", page.lowest().amount(),
-                page.lowest().date(), null, null, "today.also.forecast", page.lowest().amount(), null, 0, "/forecast", "today.button.forecast", null,
+        return new Entry(new Need(kind, 0, null), new Item("forecast-warning", kind, true, "overview.forecast", page.lowest().amountInText(),
+                page.lowest().date(), null, null, "today.also.forecast", page.lowest().amountInText(), null, 0, "/forecast", "today.button.forecast", null,
                 "/forecast", null, null, page));
     }
 

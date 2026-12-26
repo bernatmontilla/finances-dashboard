@@ -3,6 +3,7 @@ package finances.accounts;
 import finances.accounts.SavingsGoal.Status;
 import finances.accounts.SavingsGoalException.Reason;
 import finances.money.Money;
+import finances.money.Regional;
 import finances.money.Reserving;
 import finances.money.Saving;
 import java.sql.ResultSet;
@@ -177,9 +178,9 @@ public class SavingsGoalService {
         List<SavingsGoalStanding> reachedStandings = goals.stream().filter(goal -> !goal.isOpen())
                 .map(goal -> standing(goal, newest, goal.hasShare() ? goal.share().cents() : balance == null ? 0 : balance.cents(), underWater, false, null, today))
                 .toList();
-        return new AccountGoals(account, balance, newest == null ? null : newest.date(), openStandings, reachedStandings, Money.eur(assigned),
-                balance == null ? null : Money.eur(Saving.unassigned(balance.cents(), assigned)),
-                balance == null ? null : Money.eur(Saving.shortfall(balance.cents(), assigned)), underWater);
+        return new AccountGoals(account, balance, newest == null ? null : newest.date(), openStandings, reachedStandings, Money.ofCents(assigned),
+                balance == null ? null : Money.ofCents(Saving.unassigned(balance.cents(), assigned)),
+                balance == null ? null : Money.ofCents(Saving.shortfall(balance.cents(), assigned)), underWater);
     }
 
     /**
@@ -240,7 +241,7 @@ public class SavingsGoalService {
             return null;
         }
         YearMonth reached = Saving.reachedIn(toGo, growth.aMonthCents(), balanceDate, today).orElse(null);
-        return new SavingsGoalStanding.Pace(Money.eur(growth.aMonthCents()), growth.since(), reached,
+        return new SavingsGoalStanding.Pace(Money.ofCents(growth.aMonthCents()), growth.since(), reached,
                 reached != null && targetDate != null && reached.isAfter(YearMonth.from(targetDate)));
     }
 
@@ -256,8 +257,8 @@ public class SavingsGoalService {
         long needed = Saving.stillNeeded(target, held);
         boolean active = goal.status() == Status.ACTIVE;
         var monthly = active ? Saving.monthly(needed, today, goal.targetDate()) : java.util.OptionalLong.empty();
-        return new SavingsGoalStanding(goal, Money.eur(held), newest.date(), Money.eur(needed), Saving.percent(target, held).stream().boxed().findFirst().orElse(null),
-                held >= target, monthly.isPresent() ? Money.eur(monthly.getAsLong()) : null, pastDate, open && goal.hasShare() && accountUnderWater,
+        return new SavingsGoalStanding(goal, Money.ofCents(held), newest.date(), Money.ofCents(needed), Saving.percent(target, held).stream().boxed().findFirst().orElse(null),
+                held >= target, monthly.isPresent() ? Money.ofCents(monthly.getAsLong()) : null, pastDate, open && goal.hasShare() && accountUnderWater,
                 wholeBalance, pace);
     }
 
@@ -276,7 +277,7 @@ public class SavingsGoalService {
                         insert into savings_goal (account_id, name, target_cents, currency, target_date, share_cents, status, created_at)
                         values (?, ?, ?, ?, ?, ?, 'active', ?)
                         """)
-                .params(accountId, cleanName, target.cents(), Money.EUR, targetDate == null ? null : targetDate.toString(),
+                .params(accountId, cleanName, target.cents(), Regional.currency(), targetDate == null ? null : targetDate.toString(),
                         share == null ? null : share.cents(), now())
                 .update(key);
         return get(key.getKey().longValue());

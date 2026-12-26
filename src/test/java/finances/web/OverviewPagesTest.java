@@ -501,12 +501,6 @@ class OverviewPagesTest {
         assertThat(budgets.substring(fold)).contains("Show 1 other budget</summary>").contains(names.get(0).name()).contains("Read from transactions");
     }
 
-    /** {@code days} from now, or the last day of the month when that is sooner: what is due next month is not still to come. */
-    private LocalDate thisMonth(int days) {
-        LocalDate monthEnd = today().withDayOfMonth(today().lengthOfMonth());
-        return today().plusDays(days).isAfter(monthEnd) ? monthEnd : today().plusDays(days);
-    }
-
     @Test
     void moreThanFiveFixedCostsStillToComeGiveFiveRowsAndTheLinkToAllOfThem() throws Exception {
         account("Example Bank current", Scope.PRIVATE, Kind.CURRENT, 900_000, today());

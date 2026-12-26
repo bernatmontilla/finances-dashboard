@@ -13,16 +13,30 @@ import java.util.List;
  */
 final class GoalViews {
 
+    /** How many goals of one account Today shows. */
+    static final int TODAY_ROWS = 2;
+
     private GoalViews() {
     }
 
     /**
      * One goal. {@code progress}, {@code stillNeeded} and {@code monthly} are null when there is nothing to show (no balance yet; no
      * monthly amount without a date after today, for a paused or reached goal, or with nothing still needed); {@code share} is null for
-     * a goal that takes the whole balance.
+     * a goal without one: it takes the whole balance ({@code wholeBalance}) or is filled in turn. {@code bar} is the percent as a bar shows it, 0 to 100;
+     * {@code paceKey} is the sentence about the pace of saving with its {@code pace}, {@code paceSince} and {@code paceReached}, null when nothing can be said.
      */
     record Row(long id, String name, String status, String target, String share, String progress, Integer percent, String stillNeeded,
-            boolean targetMet, String monthly, String targetDate, boolean pastDate, boolean underWater, String reachedOn) {
+            boolean targetMet, String monthly, String targetDate, boolean pastDate, boolean underWater, String reachedOn, boolean wholeBalance,
+            int bar, String paceKey, String pace, String paceSince, String paceReached, boolean late) {
+
+        public boolean hasPace() {
+            return paceKey != null;
+        }
+
+        /** The month it is reached in at the pace so far, when one can be named. */
+        public boolean hasPaceReached() {
+            return paceReached != null;
+        }
 
         public boolean hasProgress() {
             return progress != null;
@@ -57,6 +71,17 @@ final class GoalViews {
     record Block(long accountId, String name, boolean archived, String balance, String balanceDate, AccountViews.StaleView stale,
             String assigned, String unassigned, String shortfall, boolean underWater, List<Row> open, List<Row> reached) {
 
+        /** The goals Today shows of an account: the first {@value #TODAY_ROWS} that are still being filled, or the first ones when every target is met. */
+        public List<Row> today() {
+            List<Row> toGo = open.stream().filter(row -> !row.targetMet()).toList();
+            return (toGo.isEmpty() ? open : toGo).stream().limit(TODAY_ROWS).toList();
+        }
+
+        /** How many open goals Today does not show. */
+        public int todayMore() {
+            return open.size() - today().size();
+        }
+
         public boolean hasBalance() {
             return balance != null;
         }
@@ -87,10 +112,16 @@ final class GoalViews {
         SavingsGoal goal = standing.goal();
         LocalDate reachedOn = goal.status() == SavingsGoal.Status.REACHED && goal.changedAt() != null
                 ? LocalDate.ofInstant(goal.changedAt(), zone) : null;
+        SavingsGoalStanding.Pace pace = standing.pace();
+        boolean reachable = pace != null && pace.reached() != null;
         return new Row(goal.id(), goal.name(), goal.status().code(), goal.target().format(), goal.hasShare() ? goal.share().format() : null,
                 standing.hasProgress() ? standing.progress().format() : null, standing.percent(),
                 standing.stillNeeded() == null ? null : standing.stillNeeded().format(), standing.targetMet(),
                 standing.hasMonthly() ? standing.monthly().format() : null, goal.targetDate() == null ? null : DateText.longDate(goal.targetDate()),
-                standing.pastDate(), standing.underWater(), reachedOn == null ? null : DateText.longDate(reachedOn));
+                standing.pastDate(), standing.underWater(), reachedOn == null ? null : DateText.longDate(reachedOn), standing.wholeBalance(),
+                standing.targetMet() ? 100 : standing.percent() == null ? 0 : Math.max(0, Math.min(100, standing.percent())),
+                pace == null ? null : !reachable ? "goals.pace.none" : pace.late() ? "goals.pace.late" : "goals.pace",
+                pace == null ? null : pace.aMonth().format(), pace == null ? null : DateText.longDate(pace.since()),
+                reachable ? DateText.monthAndYear(pace.reached()) : null, reachable && pace.late());
     }
 }

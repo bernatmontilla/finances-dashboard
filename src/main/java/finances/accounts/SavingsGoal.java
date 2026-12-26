@@ -7,7 +7,7 @@ import java.util.Locale;
 
 /**
  * A savings goal the owner entered by hand on a savings or investment account (issue #126): a target, an optional date, and the part of
- * the account's balance set aside for it ({@code share}, null: the whole balance). Progress is worked out on read, never stored.
+ * the account's balance set aside for it ({@code share}, null: what the balance leaves for it). Progress is worked out on read, never stored.
  */
 public record SavingsGoal(long id, long accountId, String name, Money target, LocalDate targetDate, Money share, Status status,
         Instant createdAt, Instant changedAt) {

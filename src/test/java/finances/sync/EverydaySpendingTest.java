@@ -20,6 +20,7 @@ import finances.money.Money;
 import finances.money.MonthlyReview;
 import finances.money.Rhythm;
 import finances.money.SpendingSignals;
+import finances.money.SuggestedLimits;
 import java.nio.file.Path;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -372,5 +373,30 @@ class EverydaySpendingTest {
             assertThat(high.spentCents()).isEqualTo(12_000);
         });
         assertThat(reviews.soFar(Map.of()).high()).isEqualTo(reviews.high());
+    }
+
+    // ----- limits suggested from the usual month
+
+    @Test
+    void theSuggestedLimitsAreTheUsualMonthOfTheReviewForCategoriesThatCanGetABudget() {
+        for (String month : new String[] {"2027-01", "2027-02"}) {
+            pay(month + "-01", 95_000, "Example Landlord", "Housing");
+            pay(month + "-05", 30_000, "Corner Grocery", "Groceries");
+            pay(month + "-06", 6_000, "Example Client BV", "Eating out");
+        }
+        pay("2027-03-05", 50_000, "Corner Grocery", "Groceries");
+        rent();
+        h.fixedCosts.matchPayments();
+
+        SuggestedLimits.Result result = reviews.suggestedLimits();
+
+        assertThat(result.months()).isEqualTo(2);
+        assertThat(result.suggestions()).extracting(SuggestedLimits.Suggestion::name, SuggestedLimits.Suggestion::usualCents)
+                .containsExactly(tuple("Groceries", 30_000L), tuple("Eating out", 6_000L));
+        assertThat(result.mostlyBills()).containsExactly("Housing");
+
+        new BudgetService(h.jdbc, h.clock, h.manager, h.accounts, h.transactions, 80).set(id("Groceries"), 25_000, "EUR");
+        assertThat(reviews.suggestedLimits().suggestions()).as("one with a budget is not suggested again").extracting(SuggestedLimits.Suggestion::name)
+                .containsExactly("Eating out");
     }
 }

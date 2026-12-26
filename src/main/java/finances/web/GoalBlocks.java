@@ -34,7 +34,7 @@ class GoalBlocks {
     }
 
     /**
-     * The open goals of the accounts the wealth page counts: archived accounts are left out (they are in no figure of that page), and so are
+     * The open goals of the accounts in use, for the wealth page, the monthly review and Today: archived accounts are left out (they are in no figure of that page), and so are
      * accounts with no open goal (reached goals are history and stay on the goals page).
      */
     List<GoalViews.Block> forWealth() {

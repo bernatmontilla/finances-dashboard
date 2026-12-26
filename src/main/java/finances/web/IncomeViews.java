@@ -194,7 +194,7 @@ final class IncomeViews {
         return new SourceRow(source.id(), source.name(), source.isRepeating(), source.amount() == null ? null : source.amount().format(),
                 source.rhythm() == null ? null : "rhythm." + source.rhythm().code(), payer,
                 month.expected().map(m -> m.format()).orElse(null), month.expected().map(m -> AccountsController.plainAmount(m)).orElse(""),
-                month.received().format(), Money.eur(Math.abs(difference)).format(), difference > 0 ? "above" : difference < 0 ? "below" : "even",
+                month.received().format(), Money.ofCents(Math.abs(difference)).format(), difference > 0 ? "above" : difference < 0 ? "below" : "even",
                 month.rows().stream().map(r -> received(r, today)).toList(), source.builtIn(), month.percent().isPresent() ? month.percent().getAsInt() : null,
                 month.paused(), pausedNow);
     }

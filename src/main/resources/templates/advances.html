@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en" th:with="themeValue=${@theme.value()}" th:data-theme="${themeValue}">
+<html lang="en" th:lang="${#locale.language}" th:with="themeValue=${@theme.value()}" th:data-theme="${themeValue}">
 <head th:replace="~{fragments :: pageHead(~{::title})}">
   <title th:text="#{advances.title}"></title>
 </head>
@@ -13,7 +13,7 @@
 
     <section class="card summary-card" id="owed" aria-labelledby="owed-title">
         <h2 class="muted summary-label" id="owed-title" th:text="#{advances.owed}"></h2>
-        <p class="summary-number amount" th:text="${view.owed}"></p>
+        <p class="summary-number amount" th:classappend="${@regional.fit(view.owed)}" th:text="${view.owed}"></p>
         <ul th:if="${view.hasPeople()}" class="list owed-people" id="owed-people" th:attr="aria-label=#{advances.people}">
           <li th:each="person : ${view.people}">
             <strong th:text="${person.person}"></strong>

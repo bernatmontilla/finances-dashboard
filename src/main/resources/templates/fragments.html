@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en" th:with="themeValue=${@theme.value()}" th:data-theme="${themeValue}">
+<html lang="en" th:lang="${#locale.language}" th:with="themeValue=${@theme.value()}" th:data-theme="${themeValue}">
 <!-- The shared layout (issue #78): every page takes its head, its navigation and its footer from here. -->
 <head th:fragment="pageHead(title)">
   <meta charset="utf-8">
@@ -405,6 +405,7 @@
     The form parts (issue #728, DESIGN.md "A form"). `backLink(href)`: the link above the title of a form or confirm page, to where Cancel goes.
     `choices(name, legendKey, codes, current, prefix, hintKey)`: two to four fixed answers as radio boxes; the label of a code is the message `prefix + code` (the empty code is "Any"), the
     checked box is the one equal to `current` (the first when none is), so a refused form shows what was chosen and a post sends what a select sent.
+    A label with an amount in it gets it from `choiceAmounts` (`th:with`: code to amount), so no message names a currency.
     The fieldset takes the field's id, so "go to the field" lands on it; `hintKey` (or null) is the sentence under the group.
   -->
   <p th:fragment="backLink(href)"><a class="back-link" th:href="${href}" th:text="#{form.back}"></a></p>
@@ -415,7 +416,7 @@
       <legend th:text="#{${legendKey}}"></legend>
       <label class="choice-box" th:each="code, state : ${codes}">
         <input type="radio" th:name="${name}" th:value="${code}" th:checked="${code == current or (state.first and !#lists.contains(codes, current))}">
-        <span th:text="${code == ''} ? #{transactions.filter.any} : #{${prefix + code}}"></span>
+        <span th:text="${code == ''} ? #{transactions.filter.any} : (${choiceAmounts == null} ? #{${prefix + code}} : #{${prefix + code}(${choiceAmounts.get(code)})})"></span>
       </label>
     </fieldset>
     <p th:if="${hintKey != null}" class="field-hint" th:id="${name + '-hint'}" th:text="#{${hintKey}}"></p>
@@ -494,7 +495,7 @@
       </div>
       <p class="headline-title" id="headline-title" th:text="#{${block.titleKey}}"></p>
       <th:block th:if="${block.shown()}">
-        <p class="headline-number amount" th:classappend="${block.negative} ? 'negative'" th:text="${block.amount}"></p>
+        <p class="headline-number amount" th:classappend="${#strings.trim((block.negative ? 'negative' : '') + ' ' + @regional.fit(block.amount))}" th:text="${block.amount}"></p>
         <p th:if="${block.negative}" class="headline-negative" th:text="#{headline.negative}"></p>
         <p class="headline-sentence" th:text="#{${block.madeKey}}"></p>
         <div class="age-line headline-meta">
@@ -569,6 +570,13 @@
     <th:block th:if="${setup.start}">
       <h2 id="setup-title" th:text="#{setup.title}"></h2>
       <p class="muted" th:text="#{setup.intro}"></p>
+      <!-- The other languages in their own words: who needs one cannot read this page. -->
+      <form method="post" th:action="@{/settings/language}" class="setup-language">
+        <input type="hidden" name="from" th:value="'today'">
+        <span th:text="#{setup.language}"></span>
+        <button th:each="code : ${@regional.otherLanguages()}" type="submit" class="link" name="language" th:value="${code}" th:lang="${code}" th:text="#{'language.option.' + ${code}}"></button>
+      </form>
+      <p><span th:text="#{setup.currency(${@regional.name()})}"></span> <a th:if="${@regional.canChange()}" th:href="@{/settings/appearance#currency}" th:text="#{setup.currency.change}"></a></p>
       <div th:replace="~{fragments :: setupSteps(${setup})}"></div>
     </th:block>
     <!-- Once there is an account the list is one line that opens: it is work for once, not for every day. -->

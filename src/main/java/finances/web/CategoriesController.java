@@ -12,6 +12,7 @@ import finances.categories.CategoryException;
 import finances.categories.CategoryRule;
 import finances.categories.CategoryService;
 import finances.categories.InboxStartService;
+import finances.money.Money;
 import finances.money.SpendingSignals;
 import finances.settings.AutomationSettings;
 import jakarta.servlet.http.HttpServletResponse;
@@ -26,6 +27,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.function.Function;
+import java.util.stream.Collectors;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
@@ -201,6 +203,8 @@ class CategoriesController {
         model.addAttribute("fileAfterCodes", FILE_AFTER);
         model.addAttribute("fileAfterChoice", Integer.toString(automation.fileAfter()));
         model.addAttribute("warningCodes", Arrays.stream(SpendingSignals.Sensitivity.values()).map(SpendingSignals.Sensitivity::code).toList());
+        model.addAttribute("warningAmounts", Arrays.stream(SpendingSignals.Sensitivity.values())
+                .collect(Collectors.toMap(SpendingSignals.Sensitivity::code, one -> Money.ofCents(one.fromCents()).format())));
         model.addAttribute("warningChoice", automation.spendingWarning().code());
         model.addAttribute("error", error);
         return "categories";

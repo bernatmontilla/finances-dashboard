@@ -1,5 +1,6 @@
 package finances.web;
 
+import finances.money.Regional;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
@@ -69,7 +70,7 @@ class OwnAddressFilter extends OncePerRequestFilter {
         response.setStatus(HttpServletResponse.SC_FORBIDDEN);
         response.setContentType("text/plain;charset=UTF-8");
         response.setHeader("Cache-Control", "no-store");
-        response.getWriter().write(messages.getMessage("address.refused", null, Locale.ENGLISH));
+        response.getWriter().write(messages.getMessage("address.refused", null, Regional.locale()));
     }
 
     private boolean isOwn(String host) {

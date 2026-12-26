@@ -2,6 +2,7 @@ package finances.accounts;
 
 import finances.accounts.ReservationException.Reason;
 import finances.money.Money;
+import finances.money.Regional;
 import finances.money.Reserving;
 import java.sql.ResultSet;
 import java.sql.SQLException;
@@ -527,10 +528,11 @@ public class ReservationService {
             Money anchorAmount, Long followsId) {
         KeyHolder key = new GeneratedKeyHolder();
         jdbc.sql("""
-                insert into reservation (name, scope, amount_cents, due_date, yearly, anchor_date, anchor_cents, follows_id, created_at)
-                values (?, ?, ?, ?, ?, ?, ?, ?, ?)""")
+                insert into reservation (name, scope, amount_cents, due_date, yearly, anchor_date, anchor_cents, follows_id, created_at,
+                    currency)
+                values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""")
                 .params(name, scope.code(), amount.cents(), dueDate.toString(), yearly ? 1 : 0, anchorDate.toString(),
-                        anchorAmount.cents(), followsId, now())
+                        anchorAmount.cents(), followsId, now(), Regional.currency())
                 .update(key);
         return get(key.getKey().longValue());
     }

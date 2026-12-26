@@ -252,7 +252,7 @@ Nothing here is specific to an installation: `<host>`, `<port>`, `<application i
    create a new account (you choose name, scope and kind) or attach it to an existing account without a bank link
    (an account with the same IBAN is proposed; its history stays). Nothing is created until you confirm, and the first
    sync starts at once: do it **within the hour**, because banks give the full history only for about an hour after the
-   consent (later fetches often reach back 90 days only). Accounts in another currency than the euro are listed as not supported.
+   consent (later fetches often reach back 90 days only). Accounts in another currency than the dashboard's (the euro, unless you chose another one under *Settings, Appearance* before the first amount) are listed as not supported.
 
 6. **What runs by itself.** A daily sync at `FINANCES_SYNC_TIME` (HH:mm, default `04:30`, your time zone; *Settings, Bank and
    sources* can set another time) and *Sync now* on
@@ -316,7 +316,7 @@ python3 -m http.server 8099 --bind 127.0.0.1
 
 Press *Test the source*: the page shows €12,345.00, the gross balance of €20,000.00 and the two reserved lines. Stop the
 web server and press the button again: the same value is shown as *Stale* with *the source could not be reached*. A
-source that does not follow the contract is refused with a reason (the amounts must be JSON integers, the currency `EUR`, the
+source that does not follow the contract is refused with a reason (the amounts must be JSON integers, the currency that of the dashboard (`EUR` unless you chose another), the
 version `1`; a moment more than five minutes in the future is refused too).
 
 ## Connecting a private-expenses source

@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en" th:with="themeValue=${@theme.value()}" th:data-theme="${themeValue}">
+<html lang="en" th:lang="${#locale.language}" th:with="themeValue=${@theme.value()}" th:data-theme="${themeValue}">
 <head th:replace="~{fragments :: pageHead(~{::title})}">
   <title th:text="#{fixedcosts.title}"></title>
 </head>
@@ -27,7 +27,7 @@
       <h2 th:text="#{${group.labelKey}}"></h2>
       <div th:if="${group.hasRunning()}" class="card summary-card">
         <p class="muted summary-label" th:text="#{fixedcosts.stillIn(${monthName})}"></p>
-        <p class="summary-number amount" th:text="${group.stillToComeTotal}"></p>
+        <p class="summary-number amount" th:classappend="${@regional.fit(group.stillToComeTotal)}" th:text="${group.stillToComeTotal}"></p>
         <p class="muted summary-rhythm">
           <span th:text="#{fixedcosts.perMonth(${group.perMonth})}"></span>
           <span th:text="#{fixedcosts.perYear(${group.perYear})}"></span>

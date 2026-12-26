@@ -3,6 +3,7 @@ package finances.accounts;
 import static finances.data.VisitMemory.once;
 
 import finances.money.Money;
+import finances.money.Regional;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.Clock;
@@ -107,7 +108,7 @@ public class AccountService {
         if (existing.isPresent()) {
             return existing.get();
         }
-        return insert(BOOKKEEPING_ACCOUNT_NAME, Scope.PRIVATE, Kind.CURRENT, null, Source.BOOKKEEPING);
+        return insert(Regional.language().text("builtin.account.bookkeeping"), Scope.PRIVATE, Kind.CURRENT, null, Source.BOOKKEEPING);
     }
 
     /**
@@ -150,8 +151,9 @@ public class AccountService {
         requireIbanFree(cleanIban, -1);
         KeyHolder key = new GeneratedKeyHolder();
         try {
-            jdbc.sql("insert into account (name, scope, kind, source, iban, created_at) values (?, ?, ?, ?, ?, ?)")
-                    .params(cleanName, scope.code(), kind.code(), source.code(), cleanIban, Instant.now(clock).toString())
+            jdbc.sql("insert into account (name, scope, kind, source, iban, created_at, currency) "
+                    + "values (?, ?, ?, ?, ?, ?, ?)")
+                    .params(cleanName, scope.code(), kind.code(), source.code(), cleanIban, Instant.now(clock).toString(), Regional.currency())
                     .update(key);
         } catch (DataIntegrityViolationException e) {
             throw new AccountException(AccountException.Reason.IBAN_DUPLICATE);

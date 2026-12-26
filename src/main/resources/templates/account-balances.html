@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en" th:with="themeValue=${@theme.value()}" th:data-theme="${themeValue}">
+<html lang="en" th:lang="${#locale.language}" th:with="themeValue=${@theme.value()}" th:data-theme="${themeValue}">
 <head th:replace="~{fragments :: pageHead(~{::title})}">
   <title th:text="#{account.title.part(${account.name}, #{account.tab.balances})}"></title>
 </head>
@@ -19,7 +19,7 @@
       <p th:replace="~{fragments :: error}"></p>
       <form method="post" th:action="@{/accounts/{id}/balances(id=${account.id})}">
         <div class="field">
-          <label for="amount" th:text="#{balances.field.amount}"></label>
+          <label for="amount" th:text="#{balances.field.amount(${@regional.unit()})}"></label>
           <input id="amount" name="amount" type="text" inputmode="decimal" autocomplete="off" required th:value="${amount}" th:attr="aria-invalid=${errorField == 'amount'} ? 'true', aria-describedby=${errorField == 'amount'} ? (${debt} ? 'amount-hint amount-error' : 'amount-error') : (${debt} ? 'amount-hint' : null)">
           <p th:if="${debt}" class="field-hint" id="amount-hint" th:text="#{account.debtHint}"></p>
           <p th:replace="~{fragments :: fieldError('amount')}"></p>
@@ -61,7 +61,7 @@
             <p th:replace="~{fragments :: fieldErrorOf('flowDirection', ${flowError}, ${flowErrorField})}"></p>
           </div>
           <div class="field">
-            <label for="flowAmount" th:text="#{investment.flow.field.amount}"></label>
+            <label for="flowAmount" th:text="#{investment.flow.field.amount(${@regional.unit()})}"></label>
             <input id="flowAmount" name="amount" type="text" inputmode="decimal" autocomplete="off" required th:value="${flowAmount}" th:attr="aria-invalid=${flowErrorField == 'flowAmount'} ? 'true', aria-describedby=${flowErrorField == 'flowAmount'} ? 'flowAmount-error'">
             <p th:replace="~{fragments :: fieldErrorOf('flowAmount', ${flowError}, ${flowErrorField})}"></p>
           </div>

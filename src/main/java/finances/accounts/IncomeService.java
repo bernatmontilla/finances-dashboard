@@ -4,6 +4,7 @@ import static finances.data.VisitMemory.once;
 
 import finances.accounts.IncomeException.Reason;
 import finances.money.Money;
+import finances.money.Regional;
 import finances.money.Reserving;
 import finances.money.Rhythm;
 import java.sql.ResultSet;
@@ -70,7 +71,7 @@ public class IncomeService {
     public List<StoredIncomeExpected> storedExpected() {
         return jdbc.sql("select source_id, month, amount_cents, set_at from income_expected order by source_id, month")
                 .query((rs, row) -> new StoredIncomeExpected(rs.getLong("source_id"), YearMonth.parse(rs.getString("month")),
-                        Money.eur(rs.getLong("amount_cents")), Instant.parse(rs.getString("set_at"))))
+                        Money.ofCents(rs.getLong("amount_cents")), Instant.parse(rs.getString("set_at"))))
                 .list();
     }
 
@@ -95,7 +96,7 @@ public class IncomeService {
     /** The expected amount of an irregular source for a month, empty when none was entered. */
     public Optional<Money> expectedOf(long sourceId, YearMonth month) {
         return jdbc.sql("select amount_cents from income_expected where source_id = ? and month = ?").params(sourceId, month.toString())
-                .query(Long.class).optional().map(Money::eur);
+                .query(Long.class).optional().map(Money::ofCents);
     }
 
     /** The calendar month of today in the application's own time zone. */
@@ -439,10 +440,10 @@ public class IncomeService {
         KeyHolder key = new GeneratedKeyHolder();
         jdbc.sql("""
                 insert into income_source (name, kind, amount_cents, rhythm, first_due, ended_on, counterparty_name, counterparty_iban,
-                    created_at)
-                values (?, ?, ?, ?, ?, ?, ?, ?, ?)""")
+                    created_at, currency)
+                values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""")
                 .params(valid.name(), kind.code(), cents(amount), code(rhythm), text(firstDue), text(endedOn), valid.payerName(), valid.payerIban(),
-                        now())
+                        now(), Regional.currency())
                 .update(key);
         long id = key.getKey().longValue();
         if (expected != null) {
@@ -455,15 +456,15 @@ public class IncomeService {
     /**
      * Makes sure the built-in source "Paid by the business" exists (issue #296); does nothing when it does. The private-expenses service
      * calls it when an expense is stored, and the migration V30 adds it for an installation that already holds some. A source made again
-     * takes the name the owner last chose for it (issue #623, {@code business_paid_name}), else {@link #BUSINESS_PAID_NAME}.
+     * takes the name the owner last chose for it (issue #623, {@code business_paid_name}), else {@link #BUSINESS_PAID_NAME} in the installation's language.
      */
     @Transactional
     public void ensureBusinessPaidSource() {
         jdbc.sql("""
-                insert into income_source (name, kind, builtin, created_at)
-                select ifnull((select name from business_paid_name where id = 1), ?), 'irregular', ?, ?
+                insert into income_source (name, kind, builtin, created_at, currency)
+                select ifnull((select name from business_paid_name where id = 1), ?), 'irregular', ?, ?, ?
                 where not exists (select 1 from income_source where builtin = ?)""")
-                .params(BUSINESS_PAID_NAME, BUSINESS_PAID, now(), BUSINESS_PAID).update();
+                .params(Regional.language().text("builtin.income.businessPaid"), BUSINESS_PAID, now(), Regional.currency(), BUSINESS_PAID).update();
     }
 
     /** Changes a source. Its kind never changes: remove it and add another. Expected amounts and the owner's choices stay. */

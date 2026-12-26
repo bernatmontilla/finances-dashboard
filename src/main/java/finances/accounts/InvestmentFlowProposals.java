@@ -191,7 +191,7 @@ public class InvestmentFlowProposals {
             List<InvestmentFlow> matches = flows.stream()
                     .filter(f -> f.amount().cents() == signed && Math.abs(ChronoUnit.DAYS.between(f.date(), date)) <= MATCH_DAYS)
                     .toList();
-            found.add(new InvestmentFlowProposal(rs.getLong("id"), target.id(), Money.eur(signed), date, other, matches));
+            found.add(new InvestmentFlowProposal(rs.getLong("id"), target.id(), Money.ofCents(signed), date, other, matches));
         });
         return found;
     }
@@ -312,7 +312,7 @@ public class InvestmentFlowProposals {
                 signed = -cents;
             }
         }
-        return new InvestmentFlowRejection(rs.getLong("transaction_id"), account, Money.eur(signed), LocalDate.parse(rs.getString("booking_date")),
+        return new InvestmentFlowRejection(rs.getLong("transaction_id"), account, Money.ofCents(signed), LocalDate.parse(rs.getString("booking_date")),
                 Instant.parse(rs.getString("rejected_at")));
     }
 }

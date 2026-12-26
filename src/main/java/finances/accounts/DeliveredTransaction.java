@@ -4,7 +4,7 @@ import java.time.LocalDate;
 
 /**
  * One transaction as a source delivers it (bank sync, CSV import), before it is stored. The amount
- * is signed whole cents, spending negative, with its currency: a currency other than EUR is not
+ * is signed whole cents, spending negative, with its currency: a currency other than the installation's is not
  * refused here but by the delivery, which counts it and stores the rest of the batch.
  *
  * @param reference the source's own reference; null or blank when it has none

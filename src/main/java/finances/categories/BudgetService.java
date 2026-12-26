@@ -11,6 +11,7 @@ import finances.accounts.TransactionService;
 import finances.categories.BudgetException.Reason;
 import finances.categories.BudgetHistory.Step;
 import finances.money.Money;
+import finances.money.Regional;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -50,7 +51,7 @@ public class BudgetService {
     /** The default of {@code finances.budgets.near-percent}. */
     public static final int DEFAULT_NEAR_PERCENT = 80;
 
-    /** The largest limit (a thousand million euro): far above any budget, and small enough that no product of cents below can overflow. */
+    /** The largest limit (a thousand million): far above any budget, and small enough that no product of cents below can overflow. */
     public static final long MAX_LIMIT_CENTS = 100_000_000_000L;
 
     /** How many months after the current one a limit can be set for (issue #199): two years. */
@@ -297,7 +298,7 @@ public class BudgetService {
     // ----- writing
 
     /**
-     * Gives a category a monthly limit from this month on, or changes it. Only a limit above zero, in euro and not above
+     * Gives a category a monthly limit from this month on, or changes it. Only a limit above zero, in the installation's currency and not above
      * {@link #MAX_LIMIT_CENTS}; only an active category of the private scope or both. Doing it twice in one month keeps one row holding
      * the last value; earlier months keep the limit they had. Refused with nothing stored when anything is wrong.
      */
@@ -312,7 +313,7 @@ public class BudgetService {
      */
     public synchronized void set(long categoryId, long limitCents, String currency, YearMonth from) {
         checkFrom(from);
-        if (!Money.EUR.equals(currency)) {
+        if (!Regional.currency().equals(currency)) {
             throw new BudgetException(Reason.NOT_EURO);
         }
         if (limitCents == 0) {
@@ -365,7 +366,7 @@ public class BudgetService {
                 return;
             }
             try {
-                set(categoryId, limitCents, Money.EUR);
+                set(categoryId, limitCents, Regional.currency());
             } catch (BudgetException e) {
                 throw new StartRefused(categoryId, e);
             }

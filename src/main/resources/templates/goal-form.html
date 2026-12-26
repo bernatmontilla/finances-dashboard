@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en" th:with="themeValue=${@theme.value()}" th:data-theme="${themeValue}">
+<html lang="en" th:lang="${#locale.language}" th:with="themeValue=${@theme.value()}" th:data-theme="${themeValue}">
 <head th:replace="~{fragments :: pageHead(~{::title})}">
   <title th:text="#{goals.edit.title}"></title>
 </head>
@@ -25,7 +25,7 @@
         <p th:replace="~{fragments :: fieldError('name')}"></p>
       </div>
       <div class="field">
-        <label for="target" th:text="#{goals.field.target}"></label>
+        <label for="target" th:text="#{goals.field.target(${@regional.unit()})}"></label>
         <input id="target" name="target" type="text" inputmode="decimal" autocomplete="off" required th:value="${target}" th:attr="aria-invalid=${errorField == 'target'} ? 'true', aria-describedby=${errorField == 'target'} ? 'target-error'">
         <p th:replace="~{fragments :: fieldError('target')}"></p>
       </div>
@@ -38,7 +38,7 @@
         <p th:replace="~{fragments :: fieldError('date')}"></p>
       </div>
       <div class="field">
-        <label for="share" th:text="#{goals.field.share}"></label>
+        <label for="share" th:text="#{goals.field.share(${@regional.unit()})}"></label>
         <input id="share" name="share" type="text" inputmode="decimal" autocomplete="off" th:value="${share}" th:attr="aria-invalid=${errorField == 'share'} ? 'true', aria-describedby=${errorField == 'share'} ? 'share-hint share-error' : 'share-hint'">
         <p class="field-hint" id="share-hint" th:text="#{goals.field.share.hint}"></p>
         <p th:replace="~{fragments :: fieldError('share')}"></p>

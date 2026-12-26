@@ -165,7 +165,7 @@ final class BudgetViews {
                 month.current().toString(), current, month.isFuture(), month.rows().stream().map(row -> row(row, current, BudgetProgress.monthElapsedPercent(month.month(), today))).toList(),
                 month.available().stream().map(BudgetViews::option).toList(), IncomeViews.basis(month.basis(), zone, today, stale),
                 current ? planned.stream().map(p -> new PlannedView(p.category().id(), p.category().name(), p.from().toString(),
-                        p.limitCents() == null ? null : Money.eur(p.limitCents()).format())).toList() : List.of(),
+                        p.limitCents() == null ? null : Money.ofCents(p.limitCents()).format())).toList() : List.of(),
                 fromMonths);
     }
 
@@ -215,12 +215,12 @@ final class BudgetViews {
             wordKey = ahead ? "budgets.pace.ahead" : "budgets.state.onTrack";
             wordClass = ahead ? "ahead" : "on-track";
         }
-        return new RowView(category.id(), category.name(), category.archived(), Money.eur(progress.spentCents()).format(),
-                Money.eur(progress.limitCents()).format(), AccountsController.plainAmount(Money.eur(progress.limitCents())), progress.percent(), progress.drawnPercent(),
-                left >= 0 ? "budgets.left" : "budgets.overBy", Money.eur(Math.abs(left)).format(), stateKey, paceKey, progress.over(),
-                progress.near(), Money.eur(progress.committedCents()).format(),
-                row.overdueCommittedCents() > 0 ? Money.eur(row.overdueCommittedCents()).format() : null,
-                Money.eur(row.dueLaterCommittedCents()).format(),
+        return new RowView(category.id(), category.name(), category.archived(), Money.ofCents(progress.spentCents()).format(),
+                Money.ofCents(progress.limitCents()).format(), AccountsController.plainAmount(Money.ofCents(progress.limitCents())), progress.percent(), progress.drawnPercent(),
+                left >= 0 ? "budgets.left" : "budgets.overBy", Money.ofCents(Math.abs(left)).format(), stateKey, paceKey, progress.over(),
+                progress.near(), Money.ofCents(progress.committedCents()).format(),
+                row.overdueCommittedCents() > 0 ? Money.ofCents(row.overdueCommittedCents()).format() : null,
+                Money.ofCents(row.dueLaterCommittedCents()).format(),
                 row.committed().stream().map(cost -> new CommittedView(cost.cost().name(), cost.amount().format(),
                         cost.expected().map(DateText::longDate).orElse(null), cost.overdue())).toList(),
                 CategoryColour.cssClass(category.id()), monthMark, wordKey, wordClass);

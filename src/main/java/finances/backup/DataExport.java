@@ -55,7 +55,9 @@ import finances.categories.StoredSplit;
 import finances.categories.StoredSplitPart;
 import finances.categories.InboxStartService;
 import finances.money.Money;
+import finances.money.Regional;
 import finances.settings.AutomationSettings;
+import finances.settings.BusinessInNetWorth;
 import finances.settings.OptionalPages;
 import finances.settings.SetupListService;
 import finances.settings.ThemeService;
@@ -210,7 +212,7 @@ public class DataExport {
     public static final List<String> SAVINGS_GOAL_COLUMNS = List.of("id", "account_id", "account", "name", "target", "target_cents", "currency",
             "target_date", "share", "share_cents", "status", "created_at", "changed_at");
     public static final List<String> DEBT_COLUMNS = List.of("account_id", "account", "debt_kind", "entered_at");
-    public static final List<String> APPEARANCE_COLUMNS = List.of("theme", "changed_at", "menu_pages", "setup_hidden_at", "today_blocks");
+    public static final List<String> APPEARANCE_COLUMNS = List.of("theme", "changed_at", "menu_pages", "setup_hidden_at", "currency", "net_worth_business", "language", "today_blocks");
     public static final List<String> AUTOMATION_SETTINGS_COLUMNS = List.of("sync_time", "current_days", "savings_days", "investment_days", "debt_days",
             "bank_sync_hours", "spending_warning", "file_after", "changed_at");
     public static final List<String> INBOX_START_COLUMNS = List.of("start_date", "changed_at");
@@ -298,7 +300,6 @@ public class DataExport {
     /** Balance rows per read. */
     static final int BATCH = 200;
 
-    private static final String EUR = "EUR";
     private static final List<String> NUMERIC_NAMES = List.of("id", "position", "balance_date", "amount", "amount_cents", "entered_at",
             "as_of", "due_date", "closed_at", "created_at", "changed_at", "anchor_date", "anchor_amount", "anchor_cents", "first_due",
             "paused_at", "ended_on", "received_at", "available", "available_cents", "gross_balance", "gross_balance_cents", "month", "ticked_at", "unticked_at",
@@ -315,6 +316,7 @@ public class DataExport {
     private final SetupListService setupList;
     private final TodayLayout todayLayout;
     private final AutomationSettings automation;
+    private final BusinessInNetWorth businessInNetWorth;
     private final InboxStartService inboxStart;
     private final NotificationService notifications;
     private final CategoryService categories;
@@ -332,7 +334,7 @@ public class DataExport {
     private final Clock clock;
     private final TransactionTemplate snapshot;
 
-    public DataExport(AccountService accounts, InvestmentService investments, SavingsGoalService savingsGoals, DebtService debts, ThemeService themes, OptionalPages pages, SetupListService setupList, TodayLayout todayLayout, AutomationSettings automation, InboxStartService inboxStart, NotificationService notifications, CategoryService categories, ReservationService reservations, FixedCostService fixedCosts,
+    public DataExport(AccountService accounts, InvestmentService investments, SavingsGoalService savingsGoals, DebtService debts, ThemeService themes, OptionalPages pages, SetupListService setupList, BusinessInNetWorth businessInNetWorth, TodayLayout todayLayout, AutomationSettings automation, InboxStartService inboxStart, NotificationService notifications, CategoryService categories, ReservationService reservations, FixedCostService fixedCosts,
             FixedCostProposalService proposals, AfterTaxService afterTax, IncomeService income, BudgetService budgets,
             TransferService transfers, OwnIbanService ownIbans, TransactionExport transactions, IncomeProposalService incomeProposals,
             BusinessFixedCostsService businessFixedCosts, Clock clock, PlatformTransactionManager manager) {
@@ -345,6 +347,7 @@ public class DataExport {
         this.setupList = setupList;
         this.todayLayout = todayLayout;
         this.automation = automation;
+        this.businessInNetWorth = businessInNetWorth;
         this.inboxStart = inboxStart;
         this.notifications = notifications;
         this.categories = categories;
@@ -406,7 +409,7 @@ public class DataExport {
         Map<Long, java.time.LocalDate> archivedOn = accounts.archiveDates();
         table(zip, ACCOUNTS_ENTRY, now, csv -> {
             for (Account a : every) {
-                csv.row(List.of(Long.toString(a.id()), a.name(), a.scope().code(), a.kind().code(), a.source().code(), text(a.iban()), EUR,
+                csv.row(List.of(Long.toString(a.id()), a.name(), a.scope().code(), a.kind().code(), a.source().code(), text(a.iban()), Regional.currency(),
                         yesNo(a.archived()), archivedOn.containsKey(a.id()) ? archivedOn.get(a.id()).toString() : ""));
             }
         });
@@ -465,7 +468,7 @@ public class DataExport {
                 AfterTaxValue v = entry.value();
                 csv.row(List.of(Long.toString(v.id()), v.receivedAt().toString(), v.asOf().toString(), v.available().plain(),
                         Long.toString(v.availableCents()), v.hasGross() ? v.gross().plain() : "",
-                        v.hasGross() ? Long.toString(v.grossBalanceCents()) : "", EUR, yesNo(v.mismatch()), yesNo(entry.setApart())));
+                        v.hasGross() ? Long.toString(v.grossBalanceCents()) : "", Regional.currency(), yesNo(v.mismatch()), yesNo(entry.setApart())));
             }
         });
         table(zip, AFTER_TAX_RESERVED_ENTRY, now, csv -> {
@@ -473,7 +476,7 @@ public class DataExport {
                 int position = 0;
                 for (AfterTaxValue.Reserved line : v.reserved()) {
                     csv.row(List.of(Long.toString(v.id()), Integer.toString(position++), line.label(), line.amount().plain(),
-                            Long.toString(line.amountCents()), EUR));
+                            Long.toString(line.amountCents()), Regional.currency()));
                 }
             }
         });
@@ -491,7 +494,7 @@ public class DataExport {
         table(zip, FIXED_COST_PRICES_KEPT_ENTRY, now, csv -> {
             for (KeptPrice k : fixedCosts.keptPrices()) {
                 csv.row(List.of(Long.toString(k.fixedCostId()), name(fixedCostNames, k.fixedCostId()), Long.toString(k.transactionId()),
-                        k.amount() == null ? "" : k.amount().plain(), k.amount() == null ? "" : Long.toString(k.amount().cents()), EUR,
+                        k.amount() == null ? "" : k.amount().plain(), k.amount() == null ? "" : Long.toString(k.amount().cents()), Regional.currency(),
                         moment(k.keptAt())));
             }
         });
@@ -521,7 +524,7 @@ public class DataExport {
             for (IncomeSource s : sources) {
                 boolean amount = s.amount() != null;
                 csv.row(List.of(Long.toString(s.id()), s.name(), s.kind().code(), amount ? s.amount().plain() : "",
-                        amount ? Long.toString(s.amount().cents()) : "", EUR, s.rhythm() == null ? "" : s.rhythm().code(), date(s.firstDue()),
+                        amount ? Long.toString(s.amount().cents()) : "", Regional.currency(), s.rhythm() == null ? "" : s.rhythm().code(), date(s.firstDue()),
                         date(s.endedOn()), text(s.counterpartyName()), text(s.counterpartyIban()), moment(s.createdAt()), moment(s.changedAt()),
                         yesNo(s.builtIn())));
             }
@@ -541,7 +544,7 @@ public class DataExport {
         table(zip, BUDGETS_ENTRY, now, csv -> {
             for (StoredBudget b : budgets.storedBudgets()) {
                 csv.row(List.of(Long.toString(b.categoryId()), name(categoryNames, b.categoryId()), b.fromMonth().toString(),
-                        b.limit() == null ? "" : b.limit().plain(), b.limit() == null ? "" : Long.toString(b.limit().cents()), EUR,
+                        b.limit() == null ? "" : b.limit().plain(), b.limit() == null ? "" : Long.toString(b.limit().cents()), Regional.currency(),
                         moment(b.setAt())));
             }
         });
@@ -640,7 +643,7 @@ public class DataExport {
         table(zip, APPEARANCE_ENTRY, now, csv -> {
             ThemeService.Stored stored = themes.stored();
             csv.row(List.of(stored.theme().value(), moment(stored.changedAt()), pages.choice().value(), moment(setupList.hiddenAt().orElse(null)),
-                    text(todayLayout.stored())));
+                    Regional.currency(), businessInNetWorth.choice().value(), Regional.language().code(), text(todayLayout.stored())));
         });
 
         table(zip, INBOX_START_ENTRY, now, csv -> {
@@ -757,7 +760,7 @@ public class DataExport {
         table(zip, BUSINESS_FIXED_COSTS_ENTRY, now, csv -> {
             String asOf = businessFixedCosts.appliedAsOf().map(Instant::toString).orElse("");
             for (BusinessFixedCost c : businessFixedCosts.costs().stream().sorted(Comparator.comparing(BusinessFixedCost::id)).toList()) {
-                csv.row(List.of(c.id(), c.name(), Money.eur(c.amountCents()).plain(), Long.toString(c.amountCents()), EUR, c.rhythm().code(),
+                csv.row(List.of(c.id(), c.name(), Money.ofCents(c.amountCents()).plain(), Long.toString(c.amountCents()), Regional.currency(), c.rhythm().code(),
                         c.nextDue().toString(), text(c.counterparty()), asOf));
             }
         });

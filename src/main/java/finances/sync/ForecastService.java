@@ -51,7 +51,7 @@ public class ForecastService {
     /** The default of {@code finances.forecast.warn-below-euros}. */
     public static final long DEFAULT_WARN_BELOW_EUROS = 0;
 
-    /** The largest threshold, in euro. */
+    /** The largest threshold, in whole units of the currency (the property is older than the choice of a currency, hence its name). */
     public static final long MAX_WARN_BELOW_EUROS = 1_000_000;
 
     /** How many months after this one the forecast goes on. */
@@ -178,13 +178,13 @@ public class ForecastService {
     public Optional<Money> stored() {
         return jdbc.sql("select forecast_warn_below_cents from notification_settings where id = 1").query((rs, row) -> {
             long cents = rs.getLong(1);
-            return rs.wasNull() ? Optional.<Money>empty() : Optional.of(Money.eur(cents));
+            return rs.wasNull() ? Optional.<Money>empty() : Optional.of(Money.ofCents(cents));
         }).optional().orElse(Optional.empty());
     }
 
     /** The threshold of the configuration property, which applies while the owner has set none. */
     public Money configured() {
-        return Money.eur(Math.multiplyExact(warnBelowEuros, 100L));
+        return Money.ofCents(Math.multiplyExact(warnBelowEuros, 100L));
     }
 
     /** Whether the lowest expected balance is below zero or strictly below the threshold. A hidden forecast never warns. */
@@ -216,7 +216,7 @@ public class ForecastService {
             for (BuildUp.Line line : startNumber.lines()) {
                 startCents = Math.addExact(startCents, line.amount().cents());
             }
-            Money start = Money.eur(startCents);
+            Money start = Money.ofCents(startCents);
             LocalDate horizon = thisMonth.plusMonths(MONTHS_AHEAD).atEndOfMonth();
             Set<Long> countedIds = new HashSet<>();
             number.counted().stream().map(AccountSummary::account).forEach(a -> countedIds.add(a.id()));
@@ -281,7 +281,7 @@ public class ForecastService {
                 LocalDate due = row.source().isRepeating() ? row.source().schedule().chargeIn(month).orElse(month.atEndOfMonth())
                         : month.atEndOfMonth();
                 boolean late = due.isBefore(today);
-                events.add(new Forecast.Event(late ? today : due, Forecast.Kind.INCOME, row.source().name(), Money.eur(open), late));
+                events.add(new Forecast.Event(late ? today : due, Forecast.Kind.INCOME, row.source().name(), Money.ofCents(open), late));
             }
         }
     }
@@ -369,7 +369,7 @@ public class ForecastService {
             long id = row.category().id();
             long thisCharges = chargesOf(counted, id, today, thisMonth);
             long left = Math.max(0, Math.subtractExact(Math.subtractExact(row.limitCents(), row.spentCents()), thisCharges));
-            spread(events, Forecast.Kind.BUDGET, row.category().name(), Money.eur(left), today, thisMonth.atEndOfMonth());
+            spread(events, Forecast.Kind.BUDGET, row.category().name(), Money.ofCents(left), today, thisMonth.atEndOfMonth());
             take(takes, row.category().name(), thisMonth, left, thisCharges);
         }
         for (int i = 1; i <= MONTHS_AHEAD; i++) {
@@ -380,7 +380,7 @@ public class ForecastService {
                 }
                 long charges = chargesOf(counted, limit.category().id(), today, month);
                 long rest = Math.max(0, Math.subtractExact(limit.limitCents(), charges));
-                spread(events, Forecast.Kind.BUDGET, limit.category().name(), Money.eur(rest), month.atDay(1), month.atEndOfMonth());
+                spread(events, Forecast.Kind.BUDGET, limit.category().name(), Money.ofCents(rest), month.atDay(1), month.atEndOfMonth());
                 take(takes, limit.category().name(), month, rest, charges);
             }
         }
@@ -435,18 +435,18 @@ public class ForecastService {
             boolean spends = !budgetedNow.contains(entry.getKey());
             if (spends) {
                 long left = Math.max(0, Math.subtractExact(average, spentIn(spent, thisMonth, entry.getKey())));
-                spread(events, Forecast.Kind.AVERAGE, entry.getValue(), Money.eur(left), today, thisMonth.atEndOfMonth());
+                spread(events, Forecast.Kind.AVERAGE, entry.getValue(), Money.ofCents(left), today, thisMonth.atEndOfMonth());
             }
             for (int i = 1; i <= MONTHS_AHEAD; i++) {
                 YearMonth month = thisMonth.plusMonths(i);
                 if (entry.getKey() != null && limits.get(month).stream().anyMatch(l -> l.category().id() == entry.getKey())) {
                     continue; // a budget stands in for it in that month
                 }
-                spread(events, Forecast.Kind.AVERAGE, entry.getValue(), Money.eur(average), month.atDay(1), month.atEndOfMonth());
+                spread(events, Forecast.Kind.AVERAGE, entry.getValue(), Money.ofCents(average), month.atDay(1), month.atEndOfMonth());
                 spends = true;
             }
             if (spends) {
-                used.add(new AverageUsed(entry.getValue(), Money.eur(average)));
+                used.add(new AverageUsed(entry.getValue(), Money.ofCents(average)));
             }
         }
         used.sort(Comparator.comparing((AverageUsed u) -> u.category().isEmpty()).thenComparing(u -> u.category().toLowerCase(java.util.Locale.ROOT)));
@@ -474,7 +474,7 @@ public class ForecastService {
 
     private static void take(List<BudgetTake> takes, String category, YearMonth month, long left, long charges) {
         if (charges > 0) {
-            takes.add(new BudgetTake(category, month, Money.eur(left), Money.eur(charges)));
+            takes.add(new BudgetTake(category, month, Money.ofCents(left), Money.ofCents(charges)));
         }
     }
 

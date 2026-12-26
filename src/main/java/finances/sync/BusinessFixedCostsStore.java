@@ -1,5 +1,6 @@
 package finances.sync;
 
+import finances.money.Regional;
 import finances.money.Rhythm;
 import java.sql.ResultSet;
 import java.sql.SQLException;
@@ -69,8 +70,10 @@ class BusinessFixedCostsStore {
     void replaceAll(List<BusinessFixedCost> costs) {
         jdbc.sql("delete from business_fixed_cost").update();
         for (BusinessFixedCost cost : costs) {
-            jdbc.sql("insert into business_fixed_cost (id, name, amount_cents, currency, rhythm, next_due, counterparty) values (?, ?, ?, 'EUR', ?, ?, ?)")
-                    .params(cost.id(), cost.name(), cost.amountCents(), cost.rhythm().code(), cost.nextDue().toString(), cost.counterparty())
+            jdbc.sql("insert into business_fixed_cost (id, name, amount_cents, currency, rhythm, next_due, counterparty) "
+                    + "values (?, ?, ?, ?, ?, ?, ?)")
+                    .params(cost.id(), cost.name(), cost.amountCents(), Regional.currency(), cost.rhythm().code(), cost.nextDue().toString(),
+                            cost.counterparty())
                     .update();
         }
     }

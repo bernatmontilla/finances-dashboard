@@ -1,5 +1,6 @@
 package finances.sync;
 
+import finances.money.Regional;
 import java.time.Instant;
 
 /**
@@ -13,8 +14,8 @@ public record BankAccountLink(long id, long consentId, String uid, String identi
         return accountId != null;
     }
 
-    /** Only the euro exists (hard rule 8): an account in another currency, or a multi-currency one ({@code XXX}), is not supported. */
+    /** Only the installation's currency exists (hard rule 8): an account in another currency, or a multi-currency one ({@code XXX}), is not supported. */
     public boolean supported() {
-        return "EUR".equals(currency);
+        return Regional.currency().equals(currency);
     }
 }

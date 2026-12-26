@@ -5,6 +5,7 @@ import finances.accounts.BalanceEntry;
 import finances.money.BalanceSeries;
 import finances.money.Money;
 import finances.money.MonthlyReview;
+import finances.money.Regional;
 import finances.money.Runway;
 import finances.sync.BusinessRunwayService;
 import finances.sync.FreshnessService;
@@ -138,7 +139,7 @@ final class RunwayViews {
         Figure figure = result.shown() ? new Figure(result.monthsText(), null, null, "", stale)
                 : new Figure(null, "runway.business.hidden." + result.status().name().toLowerCase(Locale.ROOT), null, "", stale);
         boolean known = result.months() > 0 && result.status() != Runway.Status.TOO_LARGE;
-        return new BusinessPage(figure, available, known ? Money.eur(result.averageCents()).format() : null, result.months(), basis);
+        return new BusinessPage(figure, available, known ? Money.ofCents(result.averageCents()).format() : null, result.months(), basis);
     }
 
     static Page page(RunwayService.Estimate estimate, IncomeViews.Basis basis, LocalDate today, ZoneId zone) {
@@ -155,7 +156,7 @@ final class RunwayViews {
                 amount(estimate.investmentsCents()), averageText(estimate),
                 estimate.savings().months(), assignedText(estimate.assignedToGoals()),
                 goalsOnInvestments ? assignedText(estimate.assignedToInvestmentGoals()) : null, rows,
-                oldest.map(day -> AccountViews.balance(new BalanceEntry(0, 0, Money.eur(0), day, null), today)).orElse(null), staleRows, basis,
+                oldest.map(day -> AccountViews.balance(new BalanceEntry(0, 0, Money.ofCents(0), day, null), today)).orElse(null), staleRows, basis,
                 estimate.history().stream().map(RunwayViews::historyRow).toList(),
                 estimate.gaps().stream().map(gap -> gap(gap, zone)).toList(), historyChart(estimate.history()));
     }
@@ -186,14 +187,14 @@ final class RunwayViews {
         if (!open.isEmpty()) {
             segments.add(new BalanceSeries.Segment(open));
         }
-        return known < 2 ? null : LineChart.ofNumbers(segments, tenths -> tenths / 10 + "." + tenths % 10).orElse(null);
+        return known < 2 ? null : LineChart.ofNumbers(segments, tenths -> Regional.language().decimalText(tenths / 10 + "." + tenths % 10)).orElse(null);
     }
 
     /** The average spending, shown whenever there is one to show (also while a balance is unknown), also when it is zero or below. */
     private static String averageText(RunwayService.Estimate estimate) {
         Runway.Result result = estimate.savings();
         boolean known = result.months() > 0 && result.status() != Runway.Status.TOO_LARGE;
-        return known ? Money.eur(result.averageCents()).format() : null;
+        return known ? Money.ofCents(result.averageCents()).format() : null;
     }
 
     /** Why the months of the average may be incomplete, in the words of the average (several months), not of one month. */
@@ -214,7 +215,7 @@ final class RunwayViews {
     }
 
     private static String amount(OptionalLong cents) {
-        return cents.isPresent() && cents.getAsLong() != Long.MIN_VALUE ? Money.eur(cents.getAsLong()).format() : null;
+        return cents.isPresent() && cents.getAsLong() != Long.MIN_VALUE ? Money.ofCents(cents.getAsLong()).format() : null;
     }
 
     private static Figure figure(Runway.Result result, List<String> unknown, boolean stale) {
@@ -235,7 +236,7 @@ final class RunwayViews {
 
     private static HistoryRow historyRow(RunwayService.HistoryRow row) {
         Runway.Result result = row.result();
-        String average = result.months() > 0 && result.status() != Runway.Status.TOO_LARGE ? Money.eur(result.averageCents()).format() : null;
+        String average = result.months() > 0 && result.status() != Runway.Status.TOO_LARGE ? Money.ofCents(result.averageCents()).format() : null;
         return new HistoryRow(row.month().toString(), DateText.longDate(row.end()), amount(row.savingsCents()), average, result.months(),
                 figure(result, List.of(), false));
     }

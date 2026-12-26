@@ -34,6 +34,11 @@ mention the test here.
   own must take the gate too (`docs/decisions/12-backup-and-restore.md`).
 - `GatedDataSource` keeps a few connections open and hands them out again (`docs/decisions/faster-pages.md`): what a use leaves on a
   connection (a `pragma`, a temporary table) is there for the next one, so set it back yourself; a transaction and open statements are ended for you.
+- One currency per installation (`docs/decisions/main-currency.md`): make an amount with `Money.ofCents`, never `Money.eur` (that is for tests), and name `currency` in every
+  insert, because the column's default is `EUR` and a trigger refuses it in an installation in dollars. A new table with a `currency` column needs the two triggers of
+  `V70__main_currency.sql` and a line in `RegionalService.HOLDERS`; no `check (currency = 'EUR')`. A test that changes `Regional` puts it back.
+- One language per installation (`docs/decisions/languages.md`): a new or changed text goes in all three messages files. In a text with a placeholder write an apostrophe twice, in one
+  without write it once. A decimal that is shown goes through `Regional.language().decimalText`, a date through `DateText`; a file never does.
 - `VisitMemory.once(...)` answers a repeated question once while a page is made (`docs/decisions/visit-memory.md`): put every value the answer
   depends on in the question, and hand a copy to a caller who may change the answer. It is on for a GET only, so a test that calls a service itself never sees it.
 - Reading speed: `raw` makes a row of `transactions` wide, so a full read is slow. "First or last per account" is one `order by booking_date limit 1`
@@ -294,6 +299,9 @@ mention the test here.
 - Which payments are bills is one rule, `finances.sync.Bills` (`docs/decisions/everyday-spending.md`): the forecast and the spending pages both use it. Everyday spending
   plus bills is always all spending; the monthly review, the budgets and `/spending` count both.
 
+- Net worth and the business (`docs/decisions/business-in-net-worth.md`): `NetWorthService.Business` decides what counts. An account line with
+  `counted` false is still in `Wealth.lines` (the investment and debt cards use every line), so a new sum of net worth must filter on it. Business
+  available stands for the business current **and** savings accounts: never add both.
 - Balance history chart (#123): one value per day is `AccountService.dailyHistory`, the carry-forward and the gaps are `finances.money.BalanceSeries` (the
   limit is `FreshnessService.limitDays`, so a gap is where the figure would be stale), the drawing is `finances.web.LineChart` and `fragments :: lineChart`; all
   of it in `long` and never a zero for a missing balance. `thinBankBalances` deletes bank rows only (`as_of_basis is not null`), at the end of `syncAll`.

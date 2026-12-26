@@ -2,6 +2,7 @@ package finances.accounts;
 
 import finances.money.AmountFormatException;
 import finances.money.Money;
+import finances.money.Regional;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.Clock;
@@ -96,7 +97,7 @@ public class InvestmentService {
         checkTotal(account.id(), signed, null);
         KeyHolder key = new GeneratedKeyHolder();
         jdbc.sql("insert into investment_flow (account_id, flow_date, amount_cents, currency, entered_at) values (?, ?, ?, ?, ?)")
-                .params(accountId, date.toString(), signed, Money.EUR, Instant.now(clock).toString())
+                .params(accountId, date.toString(), signed, Regional.currency(), Instant.now(clock).toString())
                 .update(key);
         return getFlow(accountId, key.getKey().longValue());
     }
@@ -120,7 +121,7 @@ public class InvestmentService {
         KeyHolder key = new GeneratedKeyHolder();
         try {
             jdbc.sql("insert into investment_flow (account_id, flow_date, amount_cents, currency, entered_at, transaction_id) values (?, ?, ?, ?, ?, ?)")
-                    .params(accountId, date.toString(), signedCents, Money.EUR, Instant.now(clock).toString(), transactionId)
+                    .params(accountId, date.toString(), signedCents, Regional.currency(), Instant.now(clock).toString(), transactionId)
                     .update(key);
         } catch (DataAccessException e) {
             // Two confirms of one transaction at once: the unique index let the first one in; the second finds the proposal no longer open.
@@ -233,7 +234,7 @@ public class InvestmentService {
                     total = Math.addExact(total, existing.amount().cents());
                 }
             }
-            Money.eur(Math.addExact(total, signed)); // Money refuses Long.MIN_VALUE, which no page could show
+            Money.ofCents(Math.addExact(total, signed)); // Money refuses Long.MIN_VALUE, which no page could show
         } catch (ArithmeticException | AmountFormatException e) {
             throw new InvestmentException(InvestmentException.Reason.TOTAL_TOO_LARGE);
         }

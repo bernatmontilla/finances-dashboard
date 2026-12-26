@@ -155,6 +155,10 @@ parts, page patterns) is in [DESIGN.md](DESIGN.md), with pictures in `design/`.
 
 ### Savings, investments and debt
 - Savings, investments and debts as balances over time, and net worth.
+- The business counts in net worth as the owner chooses: with *Business available* instead of the balances of
+  its current and savings accounts (the default, for a business that is the same in law as its owner), with
+  the full balances of its accounts, or not at all (for example a separate company). Never two of these at once. Without an
+  after-tax source the first choice counts the full balances.
 - Investments are one value per account, updated by hand or by CSV, together with the amount put
   in, so the gain or loss shows without share prices.
 - A debt has an interest rate and a monthly payment, and shows interest per year, remaining
@@ -214,13 +218,13 @@ parts, page patterns) is in [DESIGN.md](DESIGN.md), with pictures in `design/`.
   network in front of it for access control.
 - No bookkeeping, invoices or tax calculation.
 - No live stock prices and no per-share positions.
-- No currency other than the euro, and no conversion. An account in another currency is refused.
+- No second currency and no conversion: an installation has one currency, the euro unless another one is chosen before the first amount is stored. An
+  account in another currency is refused.
 - No cloud AI and no third-party analytics; categorising is local rules and local suggestions only.
   The history is not categorised for the owner: older rows may stay *not categorised*.
 - No native mobile app; it is a web page that works well on a phone.
 - No receipt scanning and no document storage.
-- No interface language other than English (texts are in message files, so one could be added in
-  a later round).
+- No interface language per device or per person: an installation has one, English, Dutch or Spanish (`docs/decisions/languages.md`). The documentation is in English.
 - No Docker image for now; it ships as one jar.
 
 ## Words

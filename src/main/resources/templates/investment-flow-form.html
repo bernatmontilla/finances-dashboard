@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en" th:with="themeValue=${@theme.value()}" th:data-theme="${themeValue}">
+<html lang="en" th:lang="${#locale.language}" th:with="themeValue=${@theme.value()}" th:data-theme="${themeValue}">
 <head th:replace="~{fragments :: pageHead(~{::title})}">
   <title th:text="#{investment.flow.edit.title}"></title>
 </head>
@@ -13,7 +13,7 @@
     <form class="card" method="post" th:action="@{/accounts/{id}/flows/{flow}(id=${account.id}, flow=${flow.id})}">
       <th:block th:replace="~{fragments :: choices('direction', 'investment.flow.field.direction', ${directions}, ${direction}, 'investment.flow.', null)}"></th:block>
       <div class="field">
-        <label for="amount" th:text="#{investment.flow.field.amount}"></label>
+        <label for="amount" th:text="#{investment.flow.field.amount(${@regional.unit()})}"></label>
         <input id="amount" name="amount" type="text" inputmode="decimal" autocomplete="off" required th:value="${amount}" th:attr="aria-invalid=${errorField == 'amount'} ? 'true', aria-describedby=${errorField == 'amount'} ? 'amount-error'">
         <p th:replace="~{fragments :: fieldError('amount')}"></p>
       </div>

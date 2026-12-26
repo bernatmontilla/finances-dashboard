@@ -4,6 +4,7 @@ import finances.categories.SpendingService;
 import finances.money.Freshness;
 import finances.money.Money;
 import finances.money.MonthlyReview;
+import finances.money.Regional;
 import finances.money.SpendingSignals;
 import finances.sync.MonthlyReviewService;
 import java.time.LocalDate;
@@ -80,19 +81,19 @@ final class SpendingViews {
             return null;
         }
         MonthlyReview.Spending spending = soFar.everyday();
-        Map<Long, String> high = soFar.high().stream().collect(Collectors.toMap(SpendingSignals.High::categoryId, one -> Money.eur(one.aboveCents()).format()));
+        Map<Long, String> high = soFar.high().stream().collect(Collectors.toMap(SpendingSignals.High::categoryId, one -> Money.ofCents(one.aboveCents()).format()));
         MonthlyReview.Largest largest = MonthlyReview.largest(spending, TODAY_ROWS, high.keySet());
         long scale = MonthlyReviewViews.scale(largest.lines(), spending.noCategory());
-        return new Card(Money.eur(spending.totalCents()).format(), soFar.hasBills() ? Money.eur(soFar.bills().spentCents()).format() : null,
-                soFar.hasBills() ? Money.eur(soFar.spending().totalCents()).format() : null,
+        return new Card(Money.ofCents(spending.totalCents()).format(), soFar.hasBills() ? Money.ofCents(soFar.bills().spentCents()).format() : null,
+                soFar.hasBills() ? Money.ofCents(soFar.spending().totalCents()).format() : null,
                 MonthlyReviewViews.usual(spending.totalDifferenceCents(), spending.totalAverageCents()),
                 MonthlyReviewViews.through(soFar.month(), today), spending.averageMonths(),
                 largest.lines().stream().map(line -> high.containsKey(line.categoryId()) ? MonthlyReviewViews.line(line, List.of(), soFar.month(), scale).asHigh(high.get(line.categoryId()))
                         : MonthlyReviewViews.line(line, List.of(), soFar.month(), scale)).toList(),
                 spending.noCategory().spentCents() == 0 ? null : MonthlyReviewViews.line(spending.noCategory(), List.of(), soFar.month(), scale),
-                largest.otherCount(), Money.eur(largest.otherCents()).format(), "/monthly-review?month=" + soFar.month(), payeesHref(soFar.month()),
+                largest.otherCount(), Money.ofCents(largest.otherCents()).format(), "/monthly-review?month=" + soFar.month(), payeesHref(soFar.month()),
                 IncomeViews.basis(soFar.basis(), zone, today, stale), MonthlyReviewViews.gaps(soFar.gaps(), zone, true),
-                Money.eur(soFar.week().spentCents()).format(), week(soFar.week()), !soFar.week().sure() && soFar.week().level().isPresent());
+                Money.ofCents(soFar.week().spentCents()).format(), week(soFar.week()), !soFar.week().sure() && soFar.week().level().isPresent());
     }
 
     /** How the week compares, with the level the weekly message uses: a difference up to a tenth of the usual week is "as usual". */
@@ -111,7 +112,7 @@ final class SpendingViews {
 
     /** Null when there are no bills in the month or in the usual one. */
     private static BillsView bills(MonthlyReview.PayeeLine line) {
-        return line.any() ? new BillsView(line.spentCents() == 0 ? null : Money.eur(line.spentCents()).format(), Money.eur(line.averageCents().orElse(0)).format()) : null;
+        return line.any() ? new BillsView(line.spentCents() == 0 ? null : Money.ofCents(line.spentCents()).format(), Money.ofCents(line.averageCents().orElse(0)).format()) : null;
     }
 
     /** All counterparties of the everyday spending of a month. */
@@ -146,14 +147,14 @@ final class SpendingViews {
 
     static OftenView often(MonthlyReview.Often often) {
         boolean usual = often.usualTimesTenths().isPresent() && often.usualEachCents().isPresent();
-        return new OftenView(often.times(), often.eachCents().isPresent() ? Money.eur(often.eachCents().getAsLong()).format() : null,
+        return new OftenView(often.times(), often.eachCents().isPresent() ? Money.ofCents(often.eachCents().getAsLong()).format() : null,
                 usual ? Long.valueOf(often.usualTimesTenths().getAsLong()) : null, usual ? tenths(often.usualTimesTenths().getAsLong()) : null,
-                usual ? Money.eur(often.usualEachCents().getAsLong()).format() : null);
+                usual ? Money.ofCents(often.usualEachCents().getAsLong()).format() : null);
     }
 
     /** 35 is 3.5 and 40 is 4. */
     private static String tenths(long tenths) {
-        return tenths % 10 == 0 ? String.valueOf(tenths / 10) : tenths / 10 + "." + tenths % 10;
+        return tenths % 10 == 0 ? String.valueOf(tenths / 10) : Regional.language().decimalText(tenths / 10 + "." + tenths % 10);
     }
 
     /** One column of the chart: {@code x} is its place, {@code height} 0 to 100 and {@code y} its top; {@code month} and {@code amount} are for its title. */
@@ -205,7 +206,7 @@ final class SpendingViews {
         for (int i = 0; i < months.size(); i++) {
             MonthlyReview.MonthSpent month = months.get(i);
             String name = DateText.monthAndYear(month.month());
-            String amount = month.spentCents().isPresent() ? Money.eur(month.spentCents().getAsLong()).format() : null;
+            String amount = month.spentCents().isPresent() ? Money.ofCents(month.spentCents().getAsLong()).format() : null;
             int height = YearlyReviewViews.bar(month.spentCents().orElse(0), scale);
             if (height > 0) {
                 columns.add(new ColumnView(i * SLOT + COLUMN_AT, 100 - height, height, name, amount));
@@ -214,7 +215,7 @@ final class SpendingViews {
             rows.addFirst(new MonthRowView(DateText.shortMonthAndYear(month.month()), amount, href.apply(month.month())));
         }
         return new ChartView(List.copyOf(columns), List.copyOf(ticks), months.size() * SLOT, 100 - YearlyReviewViews.bar(usual, scale),
-                Money.eur(usual).format(), DateText.monthAndYear(highest.month()), Money.eur(highest.spentCents().getAsLong()).format(),
+                Money.ofCents(usual).format(), DateText.monthAndYear(highest.month()), Money.ofCents(highest.spentCents().getAsLong()).format(),
                 soFar ? DateText.monthAndYear(months.getLast().month()) : null, List.copyOf(rows));
     }
 
@@ -303,7 +304,7 @@ final class SpendingViews {
                 IncomeViews.basis(found.basis(), zone, today, stale), found.soFar(),
                 MonthlyReviewViews.gaps(found.gaps(), zone, found.soFar()),
                 found.leftOut().stream().map(row -> new PaymentView(row.transactionId(), DateText.shortDate(row.booked(), today), row.counterparty(),
-                        AmountText.signed(Money.eur(row.cents())), null)).toList());
+                        AmountText.signed(Money.ofCents(row.cents())), null)).toList());
     }
 
     /**
@@ -324,7 +325,7 @@ final class SpendingViews {
         List<PayeeView> all = found.payees().stream().map(payee -> payee(payee, month, scale, today, null)).toList();
         // A single other one is listed: a fold with one line takes the same room and says less.
         int shown = all.size() == TOP_PAYEES + 1 ? all.size() : Math.min(TOP_PAYEES, all.size());
-        return new PayeesPage(MonthlyReviewViews.nav(month, current), Money.eur(found.everyday().totalCents()).format(),
+        return new PayeesPage(MonthlyReviewViews.nav(month, current), Money.ofCents(found.everyday().totalCents()).format(),
                 MonthlyReviewViews.usual(found.everyday().totalDifferenceCents(), found.everyday().totalAverageCents()),
                 MonthlyReviewViews.through(month, today), found.everyday().averageMonths(),
                 bills(found.bills()), all.subList(0, shown), all.subList(shown, all.size()),
@@ -376,7 +377,7 @@ final class SpendingViews {
     private static PayeeView payee(MonthlyReviewService.PayeeMonth payee, YearMonth month, long scale, LocalDate today, Map<Long, String> categories) {
         MonthlyReview.PayeeLine line = payee.line();
         String href = line.name().isEmpty() || payee.payments().isEmpty() ? null : payeeHref(month, payee.payments().getFirst().transactionId());
-        return new PayeeView(line.name(), Money.eur(line.spentCents()).format(), MonthlyReviewViews.usual(line.differenceCents(), line.averageCents()),
+        return new PayeeView(line.name(), Money.ofCents(line.spentCents()).format(), MonthlyReviewViews.usual(line.differenceCents(), line.averageCents()),
                 often(payee.often()), payee.bill(), YearlyReviewViews.bar(line.spentCents(), scale), YearlyReviewViews.bar(line.averageCents().orElse(0), scale),
                 payee.payments().stream().map(payment -> payment(payment, today, categories)).toList(), href);
     }
@@ -385,6 +386,6 @@ final class SpendingViews {
         Long categoryId = payment.categoryId();
         String category = categories == null ? null : categoryId == null ? "" : categories.getOrDefault(categoryId, "");
         return new PaymentView(payment.transactionId(), DateText.shortDate(payment.booked(), today), payment.description(),
-                AmountText.signed(Money.eur(payment.cents())), category);
+                AmountText.signed(Money.ofCents(payment.cents())), category);
     }
 }

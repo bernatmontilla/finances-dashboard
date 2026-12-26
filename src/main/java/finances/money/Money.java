@@ -1,18 +1,22 @@
 package finances.money;
 
 import java.util.Collection;
+import java.util.Currency;
+import java.util.Locale;
 import java.util.regex.Pattern;
 
 /**
- * An amount: whole cents as a {@code long} plus a currency. Euro only (AGENTS.md, hard rule 8);
- * no {@code double}, {@code float} or decimal arithmetic anywhere in here.
+ * An amount: whole cents as a {@code long} plus a currency. Only the installation's own currency exists ({@link Regional}, AGENTS.md,
+ * hard rule 8); no {@code double}, {@code float} or decimal arithmetic anywhere in here.
  */
 public record Money(long cents, String currency) {
 
     public static final String EUR = "EUR";
 
+    private static final char NO_BREAK_SPACE = '\u00A0';
+
     public Money {
-        if (!EUR.equals(currency)) {
+        if (!Regional.currency().equals(currency)) {
             throw new UnsupportedCurrencyException();
         }
         if (cents == Long.MIN_VALUE) {
@@ -21,6 +25,12 @@ public record Money(long cents, String currency) {
         }
     }
 
+    /** An amount in the installation's currency. */
+    public static Money ofCents(long cents) {
+        return new Money(cents, Regional.currency());
+    }
+
+    /** An amount in euro, whatever the installation's currency is: for tests. The application uses {@link #ofCents} ({@code CurrencyGuardTest}). */
     public static Money eur(long cents) {
         return new Money(cents, EUR);
     }
@@ -30,7 +40,7 @@ public record Money(long cents, String currency) {
     }
 
     public static Money zero() {
-        return eur(0);
+        return ofCents(0);
     }
 
     public static Money sum(Collection<Money> amounts) {
@@ -38,19 +48,19 @@ public record Money(long cents, String currency) {
         for (Money amount : amounts) {
             total = Math.addExact(total, amount.cents);
         }
-        return eur(total);
+        return ofCents(total);
     }
 
     public Money plus(Money other) {
-        return eur(Math.addExact(cents, other.cents));
+        return ofCents(Math.addExact(cents, other.cents));
     }
 
     public Money minus(Money other) {
-        return eur(Math.subtractExact(cents, other.cents));
+        return ofCents(Math.subtractExact(cents, other.cents));
     }
 
     public Money negate() {
-        return eur(-cents);
+        return ofCents(-cents);
     }
 
     public boolean isNegative() {
@@ -61,19 +71,33 @@ public record Money(long cents, String currency) {
         return cents == 0;
     }
 
-    /** {@code €1,234.56}, {@code -€12.34}. */
+    /**
+     * The amount as the installation's language writes it: {@code €1,234.56}, {@code € 1.234,56}, {@code 1.234,56 €}. A minus always comes first
+     * ({@code -€12.34}), and a currency without a sign of its own keeps a space: {@code SEK 1,234.56}.
+     */
     public String format() {
+        Language language = Regional.language();
         long absolute = Math.abs(cents);
         String units = Long.toString(absolute / 100);
-        StringBuilder grouped = new StringBuilder();
+        StringBuilder digits = new StringBuilder();
         for (int i = 0; i < units.length(); i++) {
             if (i > 0 && (units.length() - i) % 3 == 0) {
-                grouped.append(',');
+                digits.append(language.grouping());
             }
-            grouped.append(units.charAt(i));
+            digits.append(units.charAt(i));
         }
         long fraction = absolute % 100;
-        return (cents < 0 ? "-" : "") + "€" + grouped + "." + (fraction < 10 ? "0" : "") + fraction;
+        digits.append(language.decimal()).append(fraction < 10 ? "0" : "").append(fraction);
+        // English, so one currency has one sign in every language; an installation has only one currency, so "$" needs no country before it.
+        String symbol = Currency.getInstance(currency).getSymbol(Locale.ENGLISH);
+        // The space is one that does not break, so an amount stays on one line.
+        String space = language.spaced() || Character.isLetter(symbol.charAt(symbol.length() - 1)) ? String.valueOf(NO_BREAK_SPACE) : "";
+        return (cents < 0 ? "-" : "") + (language.symbolLast() ? digits + space + symbol : symbol + space + digits);
+    }
+
+    /** The amount as it stands in a field to change: {@link #plain()} with the decimal separator of the language ({@code 1234,56}). */
+    public String typed() {
+        return Regional.language().decimalText(plain());
     }
 
     /**
@@ -166,7 +190,7 @@ public record Money(long cents, String currency) {
                 hundredths += fraction.charAt(1) - '0';
             }
             long cents = Math.addExact(Math.multiplyExact(units, 100L), hundredths);
-            return eur(negative ? -cents : cents);
+            return ofCents(negative ? -cents : cents);
         } catch (ArithmeticException e) {
             throw new AmountFormatException(AmountFormatException.Reason.TOO_LARGE);
         }

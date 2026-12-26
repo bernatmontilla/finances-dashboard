@@ -8,6 +8,7 @@ import finances.accounts.DebtService;
 import finances.accounts.InvestmentFlow;
 import finances.accounts.InvestmentService;
 import finances.accounts.Kind;
+import finances.accounts.ReservationService;
 import finances.accounts.Scope;
 import finances.money.BalanceSeries;
 import finances.money.DebtSchedule;
@@ -15,7 +16,12 @@ import finances.money.DebtTotal;
 import finances.money.Freshness;
 import finances.money.InvestmentTotal;
 import finances.money.Money;
+import finances.money.NetWorth;
+import finances.outbound.AfterTaxClient;
+import finances.outbound.AfterTaxToken;
+import finances.settings.BusinessInNetWorth;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
@@ -37,15 +43,30 @@ class NetWorthServiceTest {
     NetWorthService netWorth;
     InvestmentService investments;
     DebtService debts;
+    ReservationService reservations;
+    BusinessInNetWorth choice;
+    AfterTaxService afterTax;
+    BusinessAvailableHistory history;
 
     @BeforeEach
     void open() throws Exception {
         h = new BankHarness(folder.resolve("data"), false);
         h.clock.set(Instant.parse("2027-03-10T12:00:00Z"));
-        FreshnessService freshness = new FreshnessService(h.accounts, h.status, h.sessions, h.privateExpenses, Freshness.Limits.defaults(), h.clock);
         investments = new InvestmentService(h.jdbc, h.clock, h.accounts);
         debts = new DebtService(h.jdbc, h.clock, h.accounts);
-        netWorth = new NetWorthService(h.accounts, freshness, investments, debts);
+        reservations = new ReservationService(h.jdbc, h.clock, h.accounts, h.transactions);
+        choice = new BusinessInNetWorth(h.jdbc);
+        netWorth = netWorthWith("");
+    }
+
+    /** The service with this address of the after-tax source; empty is no source. */
+    private NetWorthService netWorthWith(String url) {
+        FreshnessService freshness = new FreshnessService(h.accounts, h.status, h.sessions, h.privateExpenses, Freshness.Limits.defaults(), h.clock);
+        afterTax = h.own(new AfterTaxService(new AfterTaxClient(new AfterTaxToken(h.dataFolder), url, Duration.ofSeconds(5)), new AfterTaxStore(h.jdbc),
+                Freshness.Limits.defaults(), h.clock, h.manager));
+        HeadlineService headlines = new HeadlineService(h.accounts, freshness, afterTax, reservations);
+        history = new BusinessAvailableHistory(h.jdbc, headlines, h.accounts, h.clock);
+        return new NetWorthService(h.accounts, freshness, investments, debts, headlines, history, afterTax, choice);
     }
 
     @AfterEach
@@ -378,5 +399,202 @@ class NetWorthServiceTest {
         NetWorthService.Wealth wealth = netWorth.wealth();
 
         assertThat(wealth.history().segments().getFirst().steps()).extracting(step -> step.cents()).containsExactly(100_000L);
+    }
+
+    // ----- how the business counts (docs/decisions/business-in-net-worth.md)
+
+    /** 1,000.00 private; business: 500.00 current, 300.00 savings, 200.00 invested, 50.00 owed. */
+    private void privateAndBusiness() {
+        balance(account("Example Bank current", Scope.PRIVATE, Kind.CURRENT, "NL51XMPL0000000001"), "1000.00", "2027-03-08");
+        balance(account("Business current", Scope.BUSINESS, Kind.CURRENT, "NL94XMPL0000000003"), "500.00", "2027-03-08");
+        balance(account("Business savings", Scope.BUSINESS, Kind.SAVINGS, null), "300.00", "2027-03-08");
+        balance(account("Business investments", Scope.BUSINESS, Kind.INVESTMENT, null), "200.00", "2027-03-08");
+        balance(account("Business loan", Scope.BUSINESS, Kind.DEBT, null), "50.00", "2027-03-08");
+    }
+
+    private static List<String> counted(List<NetWorthService.Line> lines) {
+        return lines.stream().filter(NetWorthService.Line::counted).map(line -> line.account().name()).toList();
+    }
+
+    @Test
+    void withASourceBusinessAvailableCountsInsteadOfTheBusinessCurrentAndSavingsAccountsAndNeverBesideThem() throws Exception {
+        try (FakeAfterTaxSource source = new FakeAfterTaxSource()) {
+            netWorth = netWorthWith(source.url());
+            privateAndBusiness();
+            source.answer(FakeAfterTaxSource.available(Instant.parse("2027-03-10T06:00:00Z"), 40_000));
+            assertThat(afterTax.test()).isEqualTo(AfterTaxService.TestResult.OK);
+            reservations.create("Accountant", Scope.BUSINESS, Money.eur(10_000), LocalDate.parse("2027-03-10"), false, Money.eur(10_000));
+
+            NetWorthService.Wealth wealth = netWorth.wealth();
+
+            assertThat(wealth.business().how()).isEqualTo(BusinessInNetWorth.Choice.AVAILABLE);
+            assertThat(wealth.business().available().orElseThrow().amount()).as("the headline number, its reservations taken off").isEqualTo(Money.eur(30_000));
+            assertThat(counted(wealth.lines())).containsExactly("Business investments", "Business loan", "Example Bank current");
+            assertThat(wealth.figures().total().cents()).isEqualTo(100_000 + 30_000 + 20_000 - 5_000);
+            assertThat(wealth.figures().kinds()).extracting(p -> p.key() + ":" + p.figure().cents())
+                    .containsExactly("current:100000", "investment:20000", "available:30000", "debt:5000");
+            assertThat(wealth.figures().scopes()).extracting(p -> p.key() + ":" + p.figure().cents()).containsExactly("private:100000", "business:45000");
+            assertThat(netWorth.today().figures()).as("Today shows the same").isEqualTo(wealth.figures());
+        }
+    }
+
+    @Test
+    void theAgeAndTheStaleMarkFollowWhatCounts() throws Exception {
+        try (FakeAfterTaxSource source = new FakeAfterTaxSource()) {
+            netWorth = netWorthWith(source.url());
+            balance(account("Example Bank current", Scope.PRIVATE, Kind.CURRENT, "NL51XMPL0000000001"), "1000.00", "2027-03-10");
+            balance(account("Business current", Scope.BUSINESS, Kind.CURRENT, "NL94XMPL0000000003"), "500.00", "2027-01-01");
+            source.answer(FakeAfterTaxSource.available(Instant.parse("2027-03-09T12:00:00Z"), 40_000));
+            afterTax.test();
+
+            assertThat(netWorth.today().anyStale()).as("the stale business account does not count").isFalse();
+            assertThat(netWorth.today().oldest()).contains(LocalDate.parse("2027-03-09"));
+
+            h.clock.set(Instant.parse("2027-03-12T12:00:00Z"));
+            NetWorthService.Wealth later = netWorth.wealth();
+            assertThat(later.anyStale()).isTrue();
+            assertThat(later.business().available().orElseThrow().stale().orElseThrow().reason()).isEqualTo(Freshness.Reason.SOURCE_OLD);
+            assertThat(later.figures().total().cents()).as("the last good value stays").isEqualTo(140_000);
+        }
+    }
+
+    @Test
+    void aSourceThatNeverAnsweredMeansNoNetWorthNotOneWithoutTheBusiness() throws Exception {
+        try (FakeAfterTaxSource source = new FakeAfterTaxSource()) {
+            netWorth = netWorthWith(source.url());
+            privateAndBusiness();
+
+            NetWorthService.Wealth wealth = netWorth.wealth();
+
+            assertThat(wealth.figures().total().status()).isEqualTo(NetWorth.Status.UNKNOWN);
+            assertThat(wealth.figures().unknown()).as("no account is to blame").isEmpty();
+            assertThat(wealth.business().available().orElseThrow().known()).isFalse();
+            assertThat(wealth.history().segments()).isEmpty();
+        }
+    }
+
+    @Test
+    void withoutASourceTheDefaultCountsTheBalancesAsBefore() {
+        privateAndBusiness();
+
+        NetWorthService.Wealth wealth = netWorth.wealth();
+
+        assertThat(choice.choice()).isEqualTo(BusinessInNetWorth.Choice.AVAILABLE);
+        assertThat(wealth.business().how()).isEqualTo(BusinessInNetWorth.Choice.ACCOUNTS);
+        assertThat(wealth.business().available()).isEmpty();
+        assertThat(wealth.figures().total().cents()).isEqualTo(195_000);
+    }
+
+    @Test
+    void theOwnerCanCountTheBalancesOrLeaveTheBusinessOutThoughThereIsASource() throws Exception {
+        try (FakeAfterTaxSource source = new FakeAfterTaxSource()) {
+            netWorth = netWorthWith(source.url());
+            privateAndBusiness();
+            source.answer(FakeAfterTaxSource.available(Instant.parse("2027-03-10T06:00:00Z"), 40_000));
+            afterTax.test();
+
+            choice.choose(BusinessInNetWorth.Choice.ACCOUNTS);
+            assertThat(netWorth.wealth().figures().total().cents()).isEqualTo(195_000);
+            assertThat(netWorth.wealth().history().segments().getLast().steps().getLast().cents()).isEqualTo(195_000);
+
+            choice.choose(BusinessInNetWorth.Choice.NONE);
+            NetWorthService.Wealth without = netWorth.wealth();
+            assertThat(without.figures().total().cents()).isEqualTo(100_000);
+            assertThat(without.figures().scopes()).extracting(NetWorth.Part::key).containsExactly("private");
+            assertThat(without.history().segments().getLast().steps().getLast().cents()).as("the chart too").isEqualTo(100_000);
+            assertThat(without.lines()).as("the accounts are still listed, and the investment card still covers them").hasSize(5);
+            assertThat(without.investments().accounts()).isEqualTo(1);
+        }
+    }
+
+    @Test
+    void thePastCountsTheBalancesUntilBusinessAvailableHasItsFirstDayAndNoDayCountsBoth() throws Exception {
+        try (FakeAfterTaxSource source = new FakeAfterTaxSource()) {
+            netWorth = netWorthWith(source.url());
+            privateAndBusiness();
+            Account old = account("Old business current", Scope.BUSINESS, Kind.CURRENT, null);
+            balance(old, "900.00", "2027-03-08");
+            h.accounts.archive(old.id());
+            source.answer(FakeAfterTaxSource.available(Instant.parse("2027-03-10T06:00:00Z"), 40_000));
+            afterTax.test();
+            history.record();
+            h.clock.set(Instant.parse("2027-03-11T12:00:00Z"));
+            source.answer(FakeAfterTaxSource.available(Instant.parse("2027-03-11T06:00:00Z"), 60_000));
+            afterTax.test();
+
+            NetWorthService.Wealth wealth = netWorth.wealth();
+
+            assertThat(wealth.availableSince()).contains(LocalDate.parse("2027-03-10"));
+            assertThat(BalanceSeries.valueOn(wealth.history().segments(), LocalDate.parse("2027-03-09"))).as("the balances, the archived account too")
+                    .hasValue(195_000 + 90_000);
+            assertThat(BalanceSeries.valueOn(wealth.history().segments(), LocalDate.parse("2027-03-10"))).hasValue(155_000);
+            assertThat(BalanceSeries.valueOn(wealth.history().segments(), LocalDate.parse("2027-03-11"))).as("not recorded yet today: the figure shown")
+                    .hasValue(wealth.figures().total().cents()).hasValue(175_000);
+            assertThat(wealth.history().segments()).as("no break where the one takes over from the other").hasSize(1);
+
+            choice.choose(BusinessInNetWorth.Choice.NONE);
+            assertThat(BalanceSeries.valueOn(netWorth.wealth().history().segments(), LocalDate.parse("2027-03-09"))).as("left out of the past too").hasValue(100_000);
+        }
+    }
+
+    @Test
+    void aReplacedAccountWithoutABalanceBeforeThatDayStartsTheLineThereAndIsNeverCountedAsZero() throws Exception {
+        try (FakeAfterTaxSource source = new FakeAfterTaxSource()) {
+            netWorth = netWorthWith(source.url());
+            privateAndBusiness();
+            source.answer(FakeAfterTaxSource.available(Instant.parse("2027-03-10T06:00:00Z"), 40_000));
+            afterTax.test();
+            history.record();
+            h.clock.set(Instant.parse("2027-03-11T12:00:00Z"));
+            Account later = account("Later business savings", Scope.BUSINESS, Kind.SAVINGS, null);
+
+            for (boolean withBalance : new boolean[] {false, true}) {
+                if (withBalance) {
+                    balance(later, "70.00", "2027-03-11");
+                }
+                NetWorthService.Wealth wealth = netWorth.wealth();
+
+                assertThat(BalanceSeries.valueOn(wealth.history().segments(), LocalDate.parse("2027-03-09"))).as("the business was not known").isEmpty();
+                assertThat(BalanceSeries.valueOn(wealth.history().segments(), LocalDate.parse("2027-03-10"))).hasValue(155_000);
+                assertThat(BalanceSeries.valueOn(wealth.history().segments(), LocalDate.parse("2027-03-11"))).hasValue(155_000);
+            }
+        }
+    }
+
+    @Test
+    void withoutBusinessAccountsThePastStaysAndIsMarkedAsWithoutTheBusinessAndTodayEndsAtTheFigureShown() throws Exception {
+        try (FakeAfterTaxSource source = new FakeAfterTaxSource()) {
+            netWorth = netWorthWith(source.url());
+            balance(account("Example Bank current", Scope.PRIVATE, Kind.CURRENT, "NL51XMPL0000000001"), "1000.00", "2027-03-08");
+            source.answer(FakeAfterTaxSource.available(Instant.parse("2027-03-10T06:00:00Z"), 40_000));
+            afterTax.test();
+            history.record();
+            source.answer(FakeAfterTaxSource.available(Instant.parse("2027-03-10T09:00:00Z"), 60_000));
+            afterTax.test();
+
+            NetWorthService.Wealth wealth = netWorth.wealth();
+
+            assertThat(wealth.balancesBefore()).isFalse();
+            assertThat(BalanceSeries.valueOn(wealth.history().segments(), LocalDate.parse("2027-03-09"))).hasValue(100_000);
+            assertThat(BalanceSeries.valueOn(wealth.history().segments(), LocalDate.parse("2027-03-10"))).as("newer than the row of today")
+                    .hasValue(wealth.figures().total().cents()).hasValue(160_000);
+        }
+    }
+
+    @Test
+    void aDayWithoutACurrentBusinessAvailableIsABreakNotADayWithTheBalances() throws Exception {
+        try (FakeAfterTaxSource source = new FakeAfterTaxSource()) {
+            netWorth = netWorthWith(source.url());
+            privateAndBusiness();
+            source.answer(FakeAfterTaxSource.available(Instant.parse("2027-03-10T06:00:00Z"), 40_000));
+            afterTax.test();
+            history.record();
+            h.clock.set(Instant.parse("2027-03-15T12:00:00Z"));
+
+            NetWorthService.Wealth wealth = netWorth.wealth();
+
+            assertThat(wealth.history().segments().getLast().to()).as("two days, the limit of the source").isEqualTo(LocalDate.parse("2027-03-12"));
+            assertThat(wealth.anyStale()).isTrue();
+        }
     }
 }

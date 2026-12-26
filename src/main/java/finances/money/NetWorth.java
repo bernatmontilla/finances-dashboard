@@ -10,13 +10,17 @@ import java.util.OptionalLong;
 /**
  * Net worth (issue #265): what the owner has in current, savings and investment accounts minus what is owed on debt accounts. Pure rules
  * on plain values (no clock, no database, no web layer), {@code long} cents with {@code Math.*Exact}. A debt balance is the positive
- * amount owed (decision 7); it is always subtracted, never added. An unknown balance is never zero: the figures it would feed have no
+ * amount owed (decision 7); it is always subtracted, never added. The business may count with one amount, Business available, instead of the
+ * balances of its accounts ({@link #AVAILABLE}): which of the two is the caller's choice, never both. An unknown balance is never zero: the figures it would feed have no
  * value, and a sum that does not fit in a {@code long} is "too large", never a wrapped number.
  */
 public final class NetWorth {
 
-    /** The kinds of account in the order they are shown. */
-    public static final List<String> KINDS = List.of("current", "savings", "investment", "debt");
+    /** The {@link Item#kind()} of Business available, which is not an account. */
+    public static final String AVAILABLE = "available";
+
+    /** The kinds of account, and Business available, in the order they are shown. */
+    public static final List<String> KINDS = List.of("current", "savings", "investment", AVAILABLE, "debt");
 
     /** The scopes in the order they are shown. */
     public static final List<String> SCOPES = List.of("private", "business");
@@ -45,7 +49,10 @@ public final class NetWorth {
     public record Part(String key, Figure figure) {
     }
 
-    /** Today: the total, the parts per kind and per scope (only those with an account), and the names of the accounts without a balance. */
+    /**
+     * Today: the total, the parts per kind and per scope (only those with something counted), and the names of the accounts without a balance.
+     * Business available has no name here: when it is unknown its own part says so.
+     */
     public record Today(Figure total, List<Part> kinds, List<Part> scopes, List<String> unknown) {
 
         public Today {
@@ -71,7 +78,7 @@ public final class NetWorth {
                 scopes.add(new Part(scope, sum(of, true)));
             }
         }
-        List<String> unknown = items.stream().filter(item -> item.cents().isEmpty()).map(Item::name).toList();
+        List<String> unknown = items.stream().filter(item -> item.cents().isEmpty() && !item.kind().equals(AVAILABLE)).map(Item::name).toList();
         return new Today(sum(items, true), kinds, scopes, unknown);
     }
 
@@ -95,20 +102,30 @@ public final class NetWorth {
     /**
      * One account's line over time ({@link BalanceSeries#of}) and whether it is a debt. {@code until} is the day an archived account was
      * archived (issue #328): it counts on the days before it and not on or after it, as today's figure does not count it. Null for an
-     * account in use.
+     * account in use. {@code since} is the first day the line counts at all, for Business available, which takes the place of the accounts that
+     * have that day as their {@code until}: before it the line is not missing, it is not counted. Null for a line that always counts.
      */
-    public record Line(boolean debt, List<Segment> segments, LocalDate until) {
+    public record Line(boolean debt, List<Segment> segments, LocalDate since, LocalDate until) {
 
         public Line {
             segments = List.copyOf(segments);
         }
 
+        public Line(boolean debt, List<Segment> segments, LocalDate until) {
+            this(debt, segments, null, until);
+        }
+
         public Line(boolean debt, List<Segment> segments) {
-            this(debt, segments, null);
+            this(debt, segments, null, null);
+        }
+
+        /** Whether the line has a value on a day it counts. A line that stopped counting before its first value never was part of a figure. */
+        private boolean everCounted() {
+            return segments.stream().anyMatch(segment -> !segment.steps().isEmpty() && (until == null || segment.from().isBefore(until)));
         }
 
         private boolean countsOn(LocalDate day) {
-            return until == null || day.isBefore(until);
+            return (since == null || !day.isBefore(since)) && (until == null || day.isBefore(until));
         }
     }
 
@@ -128,13 +145,14 @@ public final class NetWorth {
     public static History overTime(List<Line> given) {
         // An archived account that never had a balance was never part of any day's figure: it is left out. An account in use without one makes
         // every day unknown, as before.
-        List<Line> lines = given.stream().filter(line -> line.until() == null || line.segments().stream().anyMatch(segment -> !segment.steps().isEmpty()))
-                .toList();
+        List<Line> lines = given.stream().filter(line -> line.until() == null || line.everCounted()).toList();
         List<List<Step>> steps = lines.stream().map(line -> line.segments().stream().flatMap(segment -> segment.steps().stream()).toList()).toList();
         if (lines.isEmpty() || steps.stream().anyMatch(List::isEmpty) || lines.stream().allMatch(line -> line.until() != null)) {
             return new History(List.of(), 0);
         }
-        LocalDate from = steps.stream().map(List::getFirst).map(Step::from).max(LocalDate::compareTo).orElseThrow();
+        // A line with a first day does not hold the start back: before that day it does not count.
+        LocalDate from = java.util.stream.IntStream.range(0, lines.size()).filter(i -> lines.get(i).since() == null).mapToObj(i -> steps.get(i).getFirst().from())
+                .max(LocalDate::compareTo).orElseGet(() -> steps.getFirst().getFirst().from());
         // The last day is the earliest end of an account in use: an archived account stops counting, it does not end the line.
         LocalDate to = java.util.stream.IntStream.range(0, lines.size()).filter(i -> lines.get(i).until() == null)
                 .mapToObj(i -> steps.get(i).getLast().to()).min(LocalDate::compareTo).orElseThrow();
@@ -179,6 +197,7 @@ public final class NetWorth {
         long total = 0;
         boolean complete = true;
         boolean fits = true;
+        boolean any = false;
         for (int i = 0; i < lines.size(); i++) {
             List<Step> own = steps.get(i);
             while (cursor[i] + 1 < own.size() && !own.get(cursor[i] + 1).from().isAfter(day)) {
@@ -187,6 +206,7 @@ public final class NetWorth {
             if (!lines.get(i).countsOn(day)) {
                 continue;
             }
+            any = true;
             Step step = own.get(cursor[i]);
             if (day.isBefore(step.from()) || day.isAfter(step.to())) {
                 complete = false;
@@ -198,6 +218,6 @@ public final class NetWorth {
                 fits = false;
             }
         }
-        return complete && fits ? OptionalLong.of(total) : OptionalLong.empty();
+        return any && complete && fits ? OptionalLong.of(total) : OptionalLong.empty();
     }
 }

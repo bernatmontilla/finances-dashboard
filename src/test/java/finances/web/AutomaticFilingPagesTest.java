@@ -199,7 +199,8 @@ class AutomaticFilingPagesTest {
 
     @Test
     void theOwnerChoosesHowSoonACategoryIsWellAboveUsual() throws Exception {
-        assertThat(get("/categories")).containsPattern("name=\"spendingWarning\" value=\"normal\" checked=\"checked\"");
+        assertThat(get("/categories")).containsPattern("name=\"spendingWarning\" value=\"normal\" checked=\"checked\"")
+                .contains("at least €60.00 above it").contains("at least €30.00 above it").contains("at least €15.00 above it");
         assertThat(post("/categories/spending-warning", Map.of("spendingWarning", "more"))).isEqualTo("/categories?spendingWarning=saved#spending-warning");
         assertThat(get("/categories?spendingWarning=saved")).contains("Warning saved.").containsPattern("name=\"spendingWarning\" value=\"more\" checked=\"checked\"");
         jdbc.sql("update automation_settings set spending_warning = 'normal' where id = 1").update();

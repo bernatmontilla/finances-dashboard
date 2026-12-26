@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en" th:with="themeValue=${@theme.value()}" th:data-theme="${themeValue}">
+<html lang="en" th:lang="${#locale.language}" th:with="themeValue=${@theme.value()}" th:data-theme="${themeValue}">
 <head th:replace="~{fragments :: pageHead(~{::title})}">
   <title th:text="#{categories.title}"></title>
 </head>
@@ -97,7 +97,7 @@
       <p class="purpose" th:text="#{categories.warning.purpose}"></p>
       <p th:if="${param.spendingWarning != null and error == null}" class="notice" role="status" th:text="#{categories.warning.saved}"></p>
       <form method="post" th:action="@{/categories/spending-warning}">
-        <th:block th:replace="~{fragments :: choices('spendingWarning', 'categories.warning.legend', ${warningCodes}, ${warningChoice}, 'categories.warning.option.', 'categories.warning.hint')}"></th:block>
+        <th:block th:with="choiceAmounts=${warningAmounts}"><th:block th:replace="~{fragments :: choices('spendingWarning', 'categories.warning.legend', ${warningCodes}, ${warningChoice}, 'categories.warning.option.', 'categories.warning.hint')}"></th:block></th:block>
         <p class="actions">
           <button type="submit" th:text="#{categories.warning.save}"></button>
         </p>

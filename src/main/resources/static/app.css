@@ -688,6 +688,8 @@ ul.rows .received li { padding: var(--space-2) 0; }
 .link-form { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: center; margin-top: var(--space-1); }
 .link-form select, .expected-form input { min-height: var(--tap); }
 .month-nav { justify-content: space-between; }
+/* A month is written small in Dutch and Spanish; here it begins the line. */
+.month-nav > strong::first-letter { text-transform: uppercase; }
 
 /* Budgets (issue #119): each part of a budget sits on its own line at phone width; controls are at least 2.75rem high. */
 .budgets li { overflow-wrap: anywhere; }
@@ -1505,6 +1507,7 @@ main > section.card { margin: var(--space-4) 0; }
 .setup-steps .setup-body { min-width: 0; overflow-wrap: anywhere; }
 .setup-steps .setup-head { margin: 0; }
 .setup-steps .setup-text { margin: 0; color: var(--muted); }
+.setup-language { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--space-3); }
 .setup-steps .setup-link { display: inline-flex; align-items: center; min-height: var(--tap); }
 @media (min-width: 48rem) {
   .setup-steps > li { flex-direction: row; align-items: center; justify-content: space-between; gap: var(--space-4); }
@@ -1754,4 +1757,23 @@ table.year-categories .amount, .reservation-standing .amount { white-space: norm
   .transaction-summary .transaction-meta > * + *::before { content: none; }
   .advances-table tr, .table.year-categories tr { grid-template-columns: minmax(0, 1fr); }
   .advances-table td.col-person, .advances-table td.col-open, .advances-table td.col-what, .advances-table td.col-since, .table.year-categories td.col-name, .table.year-categories td.col-amount { grid-column: 1; grid-row: auto; text-align: left; }
+}
+
+/* A long amount (HUF 1,234,567.89) as the big figure of a card, at every width: smaller by its length, so it stays inside the card on a phone (RegionalText.fit). */
+.headline-number.amount.long, .spent-number.amount.long { font-size: min(var(--headline-size-phone), 13cqi); }
+.headline-number.amount.longest, .spent-number.amount.longest { font-size: min(var(--headline-size-phone), 9cqi); }
+.summary-number.amount.long, .transaction-amount.amount.long { font-size: min(var(--key-size), 13cqi); }
+.summary-number.amount.longest, .transaction-amount.amount.longest { font-size: min(var(--key-size), 9cqi); }
+/* Words around an amount in a row (Spent HUF 351,500.00) may go to a second line; the amount itself has a space that does not break. */
+ul.rows > li > .row-amount > .amount { white-space: normal; }
+
+/* Words are longer in the other languages (docs/decisions/languages.md): on a phone a category has the first line to itself instead of breaking inside its name, and the note
+   about the order goes under the head of its column. English keeps its layout. */
+:root:not([lang="en"]) .table.transactions-table th.col-date { white-space: normal; }
+.bank-row > strong.error { display: inline-block; }
+@media (max-width: 43.74rem) {
+  :root:not([lang="en"]) ul.review-bars > li { grid-template-columns: minmax(0, 1fr); }
+  :root:not([lang="en"]) ul.review-bars > li > .row-amount { grid-column: 1; grid-row: 2; text-align: left; }
+  :root:not([lang="en"]) .table.year-categories tr { grid-template-columns: minmax(0, 1fr); }
+  :root:not([lang="en"]) .table.year-categories :is(td.col-name, td.col-amount) { grid-column: 1; grid-row: auto; text-align: left; }
 }

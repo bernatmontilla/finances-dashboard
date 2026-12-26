@@ -118,7 +118,8 @@ Use the `explorer` subagent for searches across many files, so your own context 
    fixed-cost or account name unless the owner turned on *include amounts and names*; a person's name
    and an IBAN never.
 8. **Money is integer cents (`long`) with a currency**: never `double`, `float` or decimal
-   arithmetic on amounts. Euro only; another currency is refused, not converted. Times are stored
+   arithmetic on amounts. One currency per installation (`Regional.currency()`, the euro unless the
+   owner chose another before the first amount); another one is refused, not converted, and no code names the euro itself. Times are stored
    in UTC, booking dates as plain dates.
 9. **No figure without its age**: every amount that comes from a source is shown with when it was
    last correct, and as stale when the source failed, expired or is too old.
@@ -156,8 +157,9 @@ bind the code.
 - Domain rules live in the domain packages under `finances` (`money`, `accounts`, `sync`,
   `importing`, `backup`), never in controllers or templates. A calculation that ends up on a
   page has a unit test that does not start the web layer.
-- Every text a user sees is in `messages.properties` (English), never in a template or in Java;
-  a guard test enforces it.
+- Every text a user sees is in `messages.properties` (English), never in a template or in Java, and
+  in Dutch and Spanish in `messages_nl.properties` and `messages_es.properties` in the same PR, with
+  the words of `docs/decisions/languages.md`; guard tests enforce it.
 - Every page works at phone width (360 px) without horizontal scrolling, uses the whole screen on a
   laptop, and works in light and dark. It follows *Look and use* in `docs/product/PRODUCT.md`:
   number first and details folded, colour never alone, WCAG 2.2 AA, and it works without the one

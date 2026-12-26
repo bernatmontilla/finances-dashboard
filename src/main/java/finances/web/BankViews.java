@@ -2,6 +2,7 @@ package finances.web;
 
 import finances.accounts.AsOfBasis;
 import finances.accounts.BankBalanceInfo;
+import finances.money.Regional;
 import finances.sync.BankAccountLink;
 import finances.sync.BankStatus;
 import finances.sync.Consent;
@@ -176,7 +177,7 @@ final class BankViews {
 
     /** The name of a country as the owner reads it ("NL" is Netherlands); the code itself when unknown. */
     static String countryName(String code) {
-        String name = Locale.of("", code).getDisplayCountry(Locale.ENGLISH);
+        String name = Locale.of("", code).getDisplayCountry(Regional.locale());
         return name.isBlank() ? code : name;
     }
 }

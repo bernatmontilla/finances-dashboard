@@ -92,7 +92,7 @@ class AccountViewsTest {
 
     @Test
     void everyKnownCodeAndTheGeneralTextHaveAMessage() {
-        ResourceBundle messages = ResourceBundle.getBundle("messages");
+        ResourceBundle messages = ResourceBundle.getBundle("messages", java.util.Locale.ROOT);
 
         for (String code : AccountViews.BANK_REASON_CODES) {
             assertThat(messages.containsKey("bank.reason." + code)).as("bank.reason." + code).isTrue();

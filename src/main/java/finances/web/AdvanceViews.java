@@ -104,19 +104,19 @@ final class AdvanceViews {
         List<Row> repaid = advances.stream().filter(a -> !a.hasOpenRest() && !a.hasWriteOff()).map(AdvanceViews::row).toList();
         List<WrittenOffRow> writtenOff = advances.stream().filter(Advance::hasWriteOff).map(AdvanceViews::writtenOffRow).toList();
         List<Person> people = AdvanceService.totalsPerPerson(advances).stream()
-                .map(p -> new Person(p.person(), Money.eur(p.openCents()).format(), p.advances())).toList();
-        return new Page(Money.eur(AdvanceService.totalOwed(advances)).format(), people, open, repaid, writtenOff, basis);
+                .map(p -> new Person(p.person(), Money.ofCents(p.openCents()).format(), p.advances())).toList();
+        return new Page(Money.ofCents(AdvanceService.totalOwed(advances)).format(), people, open, repaid, writtenOff, basis);
     }
 
     private static WrittenOffRow writtenOffRow(Advance advance) {
         return new WrittenOffRow(advance.id(), advance.transactionId(), advance.person(), advance.hasNote() ? advance.note() : advance.counterparty(),
-                DateText.longDate(advance.booked()), Money.eur(advance.writeOff().cents()).format(), advance.writeOff().categoryName());
+                DateText.longDate(advance.booked()), Money.ofCents(advance.writeOff().cents()).format(), advance.writeOff().categoryName());
     }
 
     private static Row row(Advance advance) {
         String whatFor = advance.hasNote() ? advance.note() : advance.counterparty();
-        return new Row(advance.id(), advance.transactionId(), advance.person(), whatFor, DateText.longDate(advance.booked()), Money.eur(advance.openCents()).format(),
-                Money.eur(advance.sizeCents()).format(), advance.partlyRepaid());
+        return new Row(advance.id(), advance.transactionId(), advance.person(), whatFor, DateText.longDate(advance.booked()), Money.ofCents(advance.openCents()).format(),
+                Money.ofCents(advance.sizeCents()).format(), advance.partlyRepaid());
     }
 
     // ----- writing off (issue #517)
@@ -140,7 +140,7 @@ final class AdvanceViews {
 
     static WriteOffForm writeOffForm(Advance advance, List<CategoryViews.Option> categories, String error) {
         return new WriteOffForm(advance.id(), advance.person(), advance.hasNote() ? advance.note() : advance.counterparty(), DateText.longDate(advance.booked()),
-                Money.eur(advance.openCents()).format(), categories, error);
+                Money.ofCents(advance.openCents()).format(), categories, error);
     }
 
     // ----- the picker of the incoming transaction (issue #519)
@@ -171,9 +171,9 @@ final class AdvanceViews {
 
     static Picker picker(Advance advance, List<AdvanceService.Candidate> candidates) {
         return new Picker(advance.id(), advance.person(), advance.hasNote() ? advance.note() : advance.counterparty(), DateText.longDate(advance.booked()),
-                Money.eur(advance.openCents()).format(),
+                Money.ofCents(advance.openCents()).format(),
                 candidates.stream().map(c -> new CandidateRow(c.transactionId(), DateText.longDate(c.booked()), c.counterparty(),
-                        c.description() == null ? "" : c.description(), AmountText.signed(Money.eur(c.amountCents())))).toList());
+                        c.description() == null ? "" : c.description(), AmountText.signed(Money.ofCents(c.amountCents())))).toList());
     }
 
     // ----- the transaction page of an incoming row
@@ -205,12 +205,12 @@ final class AdvanceViews {
             return null;
         }
         return new PaybackSection(links.stream().map(AdvanceViews::link).toList(), canLink,
-                !links.isEmpty() && restCents > 0 ? Money.eur(restCents).format() : null);
+                !links.isEmpty() && restCents > 0 ? Money.ofCents(restCents).format() : null);
     }
 
     private static LinkView link(AdvanceService.Link link) {
         return new LinkView(link.advanceTransactionId(), link.person(), link.hasNote() ? link.note() : link.counterparty(), DateText.longDate(link.advanceBooked()),
-                Money.eur(link.amountCents()).format());
+                Money.ofCents(link.amountCents()).format());
     }
 
     // ----- the form
@@ -278,7 +278,7 @@ final class AdvanceViews {
         }
         List<PaybackRow> rows = open.stream()
                 .map(a -> new PaybackRow(a.id(), a.person(), a.hasNote() ? a.note() : a.counterparty(), DateText.longDate(a.booked()),
-                        Money.eur(a.openCents()).format(), filled.getOrDefault(a.id(), "")))
+                        Money.ofCents(a.openCents()).format(), filled.getOrDefault(a.id(), "")))
                 .toList();
         String errorField = null;
         for (int i = 0; i < rows.size() && errorAdvance != null; i++) {

@@ -113,7 +113,8 @@ Use the `explorer` subagent for searches across many files, so your own context 
 6. **Read-only**: no code that moves money or starts a payment, and no payment scope requested
    from a bank API.
 7. **Nothing leaves the machine** except through `finances.outbound`, to the hosts the installer
-   configured (Enable Banking, the after-tax, private-expenses and business-fixed-costs sources, the notification channel). No telemetry; no
+   configured (Enable Banking, the after-tax, private-expenses and business-fixed-costs sources, the notification channel, which the owner can also
+   set in Settings). No telemetry; no
    font, script, stylesheet or image loaded from another host. A notification carries no amount, counterparty,
    fixed-cost or account name unless the owner turned on *include amounts and names*; a person's name
    and an IBAN never.

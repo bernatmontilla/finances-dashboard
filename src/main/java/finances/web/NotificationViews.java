@@ -1,6 +1,7 @@
 package finances.web;
 
 import finances.money.Money;
+import finances.outbound.NtfyAddress;
 import finances.sync.NotificationKind;
 import finances.sync.NotificationService;
 import java.time.Clock;
@@ -66,19 +67,64 @@ final class NotificationViews {
             return noticeKey != null;
         }
 
+        /** Whether the outcome is about the address: it is shown there. */
+        public boolean phoneNotice() {
+            return "notifications.notice.address".equals(noticeKey) || "notifications.notice.removed".equals(noticeKey);
+        }
+
+        /** Whether the outcome is of a test: it is shown at the button that was pressed. */
+        public boolean testNotice() {
+            return "notifications.notice.sent".equals(noticeKey) || "notifications.notice.failed".equals(noticeKey) || "notifications.notice.busy".equals(noticeKey);
+        }
+
         /** Nothing was ever tried or sent. */
         public boolean nothingYet() {
             return lastSentAge == null && failure == null;
         }
     }
 
-    /** Only the outcomes of the two buttons become a message: whatever else is in the address is ignored. */
+    /**
+     * The part that sets up a phone (docs/decisions/phone-setup.md). {@code publicHost} is the server the button makes an address on, or null when there is
+     * none; {@code channel} the address the owner set, or null. {@code open} unfolds the steps until a message arrived at this address, and right after a test.
+     * {@code link} is how the box for a link starts: as it is now; {@code installed} whether there is also an address in the configuration.
+     */
+    record Phone(String publicHost, NtfyAddress.Channel channel, boolean open, boolean link, boolean installed) {
+        /** The server the ntfy apps use when no other one is filled in. */
+        private static final String SERVER_OF_THE_APPS = "ntfy.sh";
+
+        public boolean own() {
+            return channel != null;
+        }
+
+        public String otherServer() {
+            return SERVER_OF_THE_APPS.equals(channel.url().getAuthority()) ? null : channel.server();
+        }
+    }
+
+    static Phone phone(NotificationService service, boolean justTested) {
+        NtfyAddress.Channel channel = service.address().channel().orElse(null);
+        Instant since = service.address().since().orElse(null);
+        Instant lastOk = service.status().newestOkAt();
+        return new Phone(service.address().publicHost(), channel, justTested || lastOk == null || since == null || lastOk.isBefore(since),
+                channel == null ? service.configuredLink() != null : channel.clickBase() != null, service.installed());
+    }
+
+    /**
+     * The address this page was opened at, for a link in a message. A browser says it in {@code Origin} when it sends a form; the scheme cannot be seen in
+     * another way behind a proxy, so without it there is no link (null) rather than a wrong one. {@link SameOriginFilter} let the request through, so it is this
+     * site and no other.
+     */
+    static String dashboardAddress(String origin) {
+        return origin != null && origin.matches("https?://.+") ? origin : null;
+    }
+
+    /** Only the outcomes of the buttons become a message: whatever else is in the address is ignored. */
     static String notice(String code) {
         if (code == null) {
             return null;
         }
         return switch (code) {
-            case "sent", "failed", "busy", "saved" -> "notifications.notice." + code;
+            case "sent", "failed", "busy", "saved", "address", "removed" -> "notifications.notice." + code;
             default -> null;
         };
     }

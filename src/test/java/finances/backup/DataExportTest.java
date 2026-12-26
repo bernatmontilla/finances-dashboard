@@ -117,7 +117,7 @@ class DataExportTest {
         transactionExport = new TransactionExport(transactions, categories, transfers, accounts, new DebtService(jdbc, CLOCK, accounts), manager);
         income = new IncomeService(jdbc, CLOCK, accounts, transactions);
         budgets = new BudgetService(jdbc, CLOCK, manager, accounts, transactions, BudgetService.DEFAULT_NEAR_PERCENT);
-        notifications = new finances.sync.NotificationService(jdbc, new finances.outbound.NtfyClient(null, "", ""), CLOCK, manager);
+        notifications = new finances.sync.NotificationService(jdbc, new finances.outbound.NtfyClient(null, null, "", ""), CLOCK, manager);
         export = exportOver(accounts);
         everyday = accounts.addManual("Everyday", Scope.PRIVATE, Kind.CURRENT, "NL51XMPL0000000001");
     }

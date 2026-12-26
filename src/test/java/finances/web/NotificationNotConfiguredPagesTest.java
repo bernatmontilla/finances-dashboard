@@ -65,7 +65,7 @@ class NotificationNotConfiguredPagesTest {
         int from = page.indexOf("<section id=\"notifications\">");
         String section = page.substring(from, page.indexOf("</section>", from));
 
-        assertThat(section).contains("No notification channel is configured.").contains("docs/install.md")
+        assertThat(section).contains("Nothing is sent yet, because there is no address to send to.")
                 .doesNotContain("Send a test").doesNotContain("action=\"/settings/notifications").doesNotContain("Include amounts and names")
                 .doesNotContain(StaleSign.SIGN);
         assertThat(page).satisfies(PageAssertions.ONLY_THE_APP_SCRIPT);

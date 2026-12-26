@@ -18,10 +18,11 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
 /**
- * Every message to the notification channel goes through here and nowhere else (AGENTS.md hard rule 7), to the one topic URL the installer
- * configured ({@code finances.outbound.ntfy.url}, docs/decisions/arch-notifications-ntfy.md): {@code POST <url>} with the text as the UTF-8 body,
+ * Every message to the notification channel goes through here and nowhere else (AGENTS.md hard rule 7), to the one topic URL the owner set in
+ * Settings ({@link NtfyAddress}) or else the installer configured ({@code finances.outbound.ntfy.url},
+ * docs/decisions/arch-notifications-ntfy.md): {@code POST <url>} with the text as the UTF-8 body,
  * the title as an RFC 2047 encoded header (so a label with any character works), {@code Priority}, a {@code Click} link when
- * {@code finances.outbound.ntfy.click-base-url} is set, and the token as a bearer token when there is one. A redirect is never followed. The
+ * the dashboard's own address is set, and the token as a bearer token when there is one. A redirect is never followed. The
  * whole exchange, up to the last byte of the answer, has ten seconds; any 2xx answer is success and its body is discarded. Nothing here logs,
  * and no exception holds the URL, the token, the title or the text (hard rule 11). Modelled on {@link PrivateExpensesClient}.
  */
@@ -31,23 +32,29 @@ public class NtfyClient {
     public static final Duration TIMEOUT = Duration.ofSeconds(10);
 
     private final NtfyToken token;
-    private final URI url;
-    private final String clickBase;
+    private final NtfyAddress address; // null in tests that only use the configured address
+    private final URI configuredUrl;
+    private final String configuredClickBase;
     private final Duration timeout;
     private final HttpClient http;
 
     @Autowired
-    public NtfyClient(NtfyToken token, @Value("${finances.outbound.ntfy.url:}") String url,
+    public NtfyClient(NtfyToken token, NtfyAddress address, @Value("${finances.outbound.ntfy.url:}") String url,
             @Value("${finances.outbound.ntfy.click-base-url:}") String clickBase) {
-        this(token, url, clickBase, TIMEOUT);
+        this(token, address, url, clickBase, TIMEOUT);
     }
 
     /** With a shorter timeout, for tests. */
     public NtfyClient(NtfyToken token, String url, String clickBase, Duration timeout) {
+        this(token, null, url, clickBase, timeout);
+    }
+
+    /** The same, with the address the owner may set in Settings. */
+    public NtfyClient(NtfyToken token, NtfyAddress address, String url, String clickBase, Duration timeout) {
         this.token = token;
-        this.url = checked(url, "finances.outbound.ntfy.url");
-        URI base = checked(clickBase == null ? null : stripTrailingSlashes(clickBase.strip()), "finances.outbound.ntfy.click-base-url");
-        this.clickBase = base == null ? null : base.toString();
+        this.address = address;
+        this.configuredUrl = checked(url, "finances.outbound.ntfy.url");
+        this.configuredClickBase = checkedBase(clickBase, "finances.outbound.ntfy.click-base-url");
         this.timeout = timeout;
         this.http = HttpClient.newBuilder()
                 .connectTimeout(timeout)
@@ -67,7 +74,7 @@ public class NtfyClient {
      * Empty means "not set"; else an absolute http or https address of a host, without credentials, query or fragment. The message names the
      * property and never quotes the value.
      */
-    private static URI checked(String value, String property) {
+    static URI checked(String value, String property) {
         if (value == null || value.isBlank()) {
             return null;
         }
@@ -85,6 +92,53 @@ public class NtfyClient {
         }
     }
 
+    /** The same for an address that paths are put behind: no slash at the end. */
+    static String checkedBase(String value, String property) {
+        URI base = checked(value == null ? null : stripTrailingSlashes(value.strip()), property);
+        return base == null ? null : base.toString();
+    }
+
+    /** Where messages go now: the address the owner set in Settings, else the one the installer configured, else null. */
+    private NtfyAddress.Channel channel() {
+        return ownChannel().orElse(configuredUrl == null ? null : new NtfyAddress.Channel(configuredUrl, configuredClickBase));
+    }
+
+    /** The address the owner set in Settings, if any. It holds the topic name: only for the page it was set on. */
+    public Optional<NtfyAddress.Channel> ownChannel() {
+        return address == null ? Optional.empty() : address.channel();
+    }
+
+    /** Where the owner's address is kept: Settings makes, changes and removes it there. */
+    public NtfyAddress address() {
+        return address;
+    }
+
+    /**
+     * Whether the token goes along: it was put there for the server the installer configured, so it never travels to another host the owner
+     * chose later. Without a configured address it belongs to the one the owner set, except on the public server: an address there needs none, and the
+     * token may be left from a server of before.
+     */
+    private boolean tokenBelongsTo(NtfyAddress.Channel channel) {
+        if (channel == null) {
+            return true;
+        }
+        if (configuredUrl == null) {
+            return !address.onPublicServer(channel);
+        }
+        return configuredUrl.getScheme().equals(channel.url().getScheme())
+                && configuredUrl.getHost().equalsIgnoreCase(channel.url().getHost()) && configuredUrl.getPort() == channel.url().getPort();
+    }
+
+    /** Whether the installer configured an address. */
+    public boolean installed() {
+        return configuredUrl != null;
+    }
+
+    /** The address of the dashboard the installer configured for links in messages, or null. */
+    public String configuredLink() {
+        return configuredClickBase;
+    }
+
     /** The most the whole exchange may take. */
     public Duration timeout() {
         return timeout;
@@ -92,22 +146,24 @@ public class NtfyClient {
 
     /** Whether a channel is configured. */
     public boolean configured() {
-        return url != null;
+        return channel() != null;
     }
 
     /** Whether the configured address is https (false when none is configured). */
     public boolean https() {
-        return url != null && "https".equals(url.getScheme());
+        NtfyAddress.Channel channel = channel();
+        return channel != null && "https".equals(channel.url().getScheme());
     }
 
     /** The host of the configured address, or null when none is configured. It is for deciding, never for showing. */
     public String host() {
-        return url == null ? null : url.getHost();
+        NtfyAddress.Channel channel = channel();
+        return channel == null ? null : channel.url().getHost();
     }
 
-    /** Whether the token file exists. */
+    /** Whether there is a token file that goes along with a message. */
     public boolean tokenPresent() {
-        return token.present();
+        return token.present() && tokenBelongsTo(channel());
     }
 
     /**
@@ -115,21 +171,22 @@ public class NtfyClient {
      * when a click base address is configured. Any answer but 2xx, and any failure, is a {@link NtfyException} with a short code.
      */
     public void send(String title, String text, int priority, String pagePath) {
-        if (url == null) {
+        NtfyAddress.Channel channel = channel();
+        if (channel == null) {
             throw new NtfyException(NtfyException.Reason.NOT_CONFIGURED);
         }
         if (priority < 1 || priority > 5) {
             throw new IllegalArgumentException("priority");
         }
-        Optional<String> bearer = token.read();
-        HttpRequest.Builder builder = HttpRequest.newBuilder(url)
+        Optional<String> bearer = tokenBelongsTo(channel) ? token.read() : Optional.empty();
+        HttpRequest.Builder builder = HttpRequest.newBuilder(channel.url())
                 .POST(HttpRequest.BodyPublishers.ofString(text, StandardCharsets.UTF_8))
                 .timeout(timeout)
                 .header("Content-Type", "text/plain; charset=utf-8")
                 .header("Title", encodedWord(title))
                 .header("Priority", Integer.toString(priority));
-        if (clickBase != null) {
-            builder.header("Click", clickBase + pagePath);
+        if (channel.clickBase() != null) {
+            builder.header("Click", channel.clickBase() + pagePath);
         }
         bearer.ifPresent(value -> builder.header("Authorization", "Bearer " + value));
         long deadline = System.nanoTime() + timeout.toNanos();

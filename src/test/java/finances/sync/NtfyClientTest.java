@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import finances.data.DataFolder;
+import finances.outbound.NtfyAddress;
 import finances.outbound.NtfyClient;
 import finances.outbound.NtfyException;
 import finances.outbound.NtfyToken;
@@ -242,5 +243,49 @@ class NtfyClientTest {
         assertThat(client(ntfy.url(), "", Duration.ofSeconds(5)).configured()).isTrue();
         assertThat(client(ntfy.url(), "", Duration.ofSeconds(5)).https()).isFalse();
         assertThat(client("https://example.com/topic", "", Duration.ofSeconds(5)).https()).isTrue();
+    }
+
+    @Test
+    void theAddressTheOwnerSetWinsAndTheTokenOfTheInstallerStaysWithTheServerOfTheInstaller() throws Exception {
+        writeToken("fictional-token");
+        NtfyAddress address = new NtfyAddress(dataFolder, ntfy.base());
+        try (FakeNtfy other = new FakeNtfy()) {
+            NtfyClient client = new NtfyClient(new NtfyToken(dataFolder), address, other.url(), other.base(), Duration.ofSeconds(5));
+            client.send("Title", "Text", 3, "/budgets");
+            assertThat(other.requests().getLast().header("authorization")).isEqualTo("Bearer fictional-token");
+            assertThat(other.requests().getLast().header("click")).isEqualTo(other.base() + "/budgets");
+
+            assertThat(address.set(ntfy.base() + "/own", null)).isTrue();
+            assertThat(client.tokenPresent()).isFalse();
+            client.send("Title", "Text", 3, "/budgets");
+            assertThat(ntfy.requests("/own")).hasSize(1);
+            assertThat(ntfy.requests("/own").getFirst().header("authorization")).as("another server never sees the token").isNull();
+            assertThat(ntfy.requests("/own").getFirst().header("click")).as("nor the address of the dashboard, unless asked").isNull();
+
+            assertThat(address.set(other.base() + "/another-topic", null)).isTrue();
+            client.send("Title", "Text", 3, "/budgets");
+            assertThat(other.requests("/another-topic").getFirst().header("authorization")).as("the same server, another topic").isEqualTo("Bearer fictional-token");
+
+            address.remove();
+            client.send("Title", "Text", 3, "/budgets");
+            assertThat(other.requests()).hasSize(3);
+        }
+        NtfyClient button = new NtfyClient(new NtfyToken(dataFolder), address, "", "", Duration.ofSeconds(5));
+        assertThat(address.makeRandom(null)).isTrue();
+        String made = address.channel().orElseThrow().topic();
+        button.send("Title", "Text", 3, "/budgets");
+        assertThat(ntfy.requests("/" + made).getLast().header("authorization")).as("a token left behind never goes to the public server").isNull();
+        address.remove();
+
+        address = new NtfyAddress(dataFolder, "https://example.com");
+        NtfyClient alone = new NtfyClient(new NtfyToken(dataFolder), address, "", "", Duration.ofSeconds(5));
+        assertThat(alone.configured()).isFalse();
+        address.set(ntfy.base() + "/own", null);
+        alone.send("Title", "Text", 3, "/budgets");
+        assertThat(ntfy.requests("/own").getLast().header("authorization")).as("with no other server the token is for this one").isEqualTo("Bearer fictional-token");
+        assertThat(address.channel().orElseThrow().toString()).as("a log line shows no address").doesNotContain("own");
+
+        Files.writeString(folder.resolve("secrets").resolve("ntfy-address"), "no address\n");
+        assertThat(alone.configured()).as("a file that holds no address counts as none").isFalse();
     }
 }

@@ -1,6 +1,7 @@
 package finances.sync;
 
 import finances.money.Money;
+import finances.outbound.NtfyAddress;
 import finances.outbound.NtfyClient;
 import finances.outbound.NtfyException;
 import java.time.Clock;
@@ -250,7 +251,52 @@ public class NotificationService {
 
     // ----- what the pages show
 
-    /** Whether a channel is configured ({@code finances.outbound.ntfy.url}). */
+    /** The address the owner can set in Settings (docs/decisions/phone-setup.md). */
+    public NtfyAddress address() {
+        return client.address();
+    }
+
+    /** What became of a change of the address. */
+    public enum AddressChange { REFUSED, DONE, AMOUNTS_OFF }
+
+    /**
+     * Changes where messages go. The owner allowed amounts and names for the server of that moment, so with another server that is not on a private network
+     * they are off again ({@link AddressChange#AMOUNTS_OFF}); they are off during the change too, so no message leaves with them in between.
+     */
+    public AddressChange changeAddress(Predicate<NtfyAddress> change) {
+        boolean included = includeAmountsAndNames();
+        String before = client.host();
+        if (included) {
+            include(false);
+        }
+        boolean changed = false;
+        try {
+            changed = change.test(client.address());
+        } finally {
+            String now = client.host();
+            if (included && (now == null || now.equalsIgnoreCase(before) || privateHost(now))) {
+                include(true);
+            }
+        }
+        return !changed ? AddressChange.REFUSED : included && !includeAmountsAndNames() ? AddressChange.AMOUNTS_OFF : AddressChange.DONE;
+    }
+
+    private void include(boolean on) {
+        jdbc.sql("update notification_settings set include_amounts_and_names = :on, changed_at = :at where id = 1").param("on", on ? 1 : 0)
+                .param("at", Instant.now(clock).toString()).update();
+    }
+
+    /** Whether the installer configured an address: what is left when the owner removes theirs. */
+    public boolean installed() {
+        return client.installed();
+    }
+
+    /** The address of the dashboard for a link in a message: the one the installer configured, or null. */
+    public String configuredLink() {
+        return client.configuredLink();
+    }
+
+    /** Whether messages have somewhere to go: the address the owner set, or {@code finances.outbound.ntfy.url}. */
     public boolean configured() {
         return client.configured();
     }

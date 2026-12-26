@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import finances.money.SpendingSignals.Above;
 import finances.money.SpendingSignals.High;
 import finances.money.SpendingSignals.Level;
+import finances.money.SpendingSignals.Sensitivity;
 import finances.money.SpendingSignals.Spent;
 import finances.money.SpendingSignals.Use;
 import finances.money.SpendingSignals.Week;
@@ -145,7 +146,7 @@ class SpendingSignalsTest {
     }
 
     private static List<High> high(long spent, long usual, long usualMonth, int payments, int months) {
-        return SpendingSignals.high(soFar(false, spent, usual), Map.of(OUT, usualMonth), Map.of(OUT, new Use(payments, months)));
+        return SpendingSignals.high(soFar(false, spent, usual), Map.of(OUT, usualMonth), Map.of(OUT, new Use(payments, months)), Sensitivity.NORMAL);
     }
 
     @Test
@@ -167,8 +168,26 @@ class SpendingSignalsTest {
     void oneLargePaymentANewCategoryOrAnArchivedOneDoesNotRunHigh() {
         assertThat(high(50_000, 2_000, 4_000, 2, 12)).isEmpty();
         assertThat(high(50_000, 2_000, 4_000, 9, 2)).isEmpty();
-        assertThat(SpendingSignals.high(soFar(true, 50_000, 2_000), Map.of(OUT, 4_000L), Map.of(OUT, new Use(9, 9)))).isEmpty();
-        assertThat(SpendingSignals.high(soFar(false, 50_000, 2_000), Map.of(), Map.of())).isEmpty();
+        assertThat(SpendingSignals.high(soFar(true, 50_000, 2_000), Map.of(OUT, 4_000L), Map.of(OUT, new Use(9, 9)), Sensitivity.NORMAL)).isEmpty();
+        assertThat(SpendingSignals.high(soFar(false, 50_000, 2_000), Map.of(), Map.of(), Sensitivity.NORMAL)).isEmpty();
+    }
+
+    @Test
+    void theOwnerCanBeWarnedLessOftenOrSooner() {
+        assertThat(high(Sensitivity.FEWER, 12_000, 6_000, 12_000, 4)).as("twice the usual").hasSize(1);
+        assertThat(high(Sensitivity.FEWER, 11_999, 6_000, 12_000, 4)).isEmpty();
+        assertThat(high(Sensitivity.FEWER, 19_000, 10_000, 20_000, 4)).as("not twice").isEmpty();
+        assertThat(high(Sensitivity.FEWER, 12_000, 6_000, 12_000, 3)).as("three payments").isEmpty();
+        assertThat(high(Sensitivity.MORE, 7_500, 6_000, 12_000, 2)).as("a quarter more").hasSize(1);
+        assertThat(high(Sensitivity.MORE, 7_499, 6_000, 12_000, 2)).isEmpty();
+        assertThat(high(Sensitivity.MORE, 12_499, 10_000, 20_000, 2)).as("not a quarter").isEmpty();
+        assertThat(high(Sensitivity.MORE, 12_000, 6_000, 12_000, 1)).as("one payment").isEmpty();
+        assertThat(Sensitivity.of("more")).contains(Sensitivity.MORE);
+        assertThat(Sensitivity.of("MORE")).isEmpty();
+    }
+
+    private static List<High> high(Sensitivity sensitivity, long spent, long usual, long usualMonth, int payments) {
+        return SpendingSignals.high(soFar(false, spent, usual), Map.of(OUT, usualMonth), Map.of(OUT, new Use(payments, 3)), sensitivity);
     }
 
     @Test
@@ -176,6 +195,6 @@ class SpendingSignalsTest {
         MonthlyReview.Line line = new MonthlyReview.Line(OUT, "Going out", false, 50_000, OptionalLong.empty(), OptionalLong.empty());
         MonthlyReview.Spending first = new MonthlyReview.Spending(0, List.of(line), line, 50_000, OptionalLong.empty(), OptionalLong.empty());
 
-        assertThat(SpendingSignals.high(first, Map.of(), Map.of(OUT, new Use(9, 9)))).isEmpty();
+        assertThat(SpendingSignals.high(first, Map.of(), Map.of(OUT, new Use(9, 9)), Sensitivity.NORMAL)).isEmpty();
     }
 }

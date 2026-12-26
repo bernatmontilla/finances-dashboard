@@ -157,7 +157,7 @@
   <th:block th:fragment="inboxFacts">
     <details th:if="${!filedRows.empty}" id="filed" class="details filed" th:attr="open=${total == 0} ? 'open'">
       <summary th:text="#{review.filed(${filedCount})}"></summary>
-      <p class="muted" th:text="#{review.filed.intro}"></p>
+      <p class="muted"><span th:text="#{review.filed.intro}"></span> <a th:href="@{/categories} + '#automatic-filing'" th:text="#{review.filed.change}"></a></p>
       <ul class="filed-rows">
         <li th:each="f : ${filedRows}">
           <p class="filed-what">
@@ -405,6 +405,7 @@
     The form parts (issue #728, DESIGN.md "A form"). `backLink(href)`: the link above the title of a form or confirm page, to where Cancel goes.
     `choices(name, legendKey, codes, current, prefix, hintKey)`: two to four fixed answers as radio boxes; the label of a code is the message `prefix + code` (the empty code is "Any"), the
     checked box is the one equal to `current` (the first when none is), so a refused form shows what was chosen and a post sends what a select sent.
+    A label with an amount in it gets it from `choiceAmounts` (`th:with`: code to amount), so no message names a currency.
     The fieldset takes the field's id, so "go to the field" lands on it; `hintKey` (or null) is the sentence under the group.
   -->
   <p th:fragment="backLink(href)"><a class="back-link" th:href="${href}" th:text="#{form.back}"></a></p>
@@ -415,7 +416,7 @@
       <legend th:text="#{${legendKey}}"></legend>
       <label class="choice-box" th:each="code, state : ${codes}">
         <input type="radio" th:name="${name}" th:value="${code}" th:checked="${code == current or (state.first and !#lists.contains(codes, current))}">
-        <span th:text="${code == ''} ? #{transactions.filter.any} : #{${prefix + code}}"></span>
+        <span th:text="${code == ''} ? #{transactions.filter.any} : (${choiceAmounts == null} ? #{${prefix + code}} : #{${prefix + code}(${choiceAmounts.get(code)})})"></span>
       </label>
     </fieldset>
     <p th:if="${hintKey != null}" class="field-hint" th:id="${name + '-hint'}" th:text="#{${hintKey}}"></p>

@@ -152,7 +152,7 @@ class FreshnessTest {
     void aBusinessFixedCostsLimitBelowOneIsRefusedAtStart() {
         assertThatThrownBy(() -> new Freshness.Limits(36, 14, 45, 100, 100, 48, 48, 0)).isInstanceOf(IllegalArgumentException.class);
         assertThatThrownBy(() -> new FreshnessConfig().freshnessLimits(36, 14, 45, 100, 100, 48, 48, 0)).isInstanceOf(IllegalArgumentException.class);
-        assertThat(new FreshnessConfig().freshnessLimits(36, 14, 45, 100, 100, 48, 48, 12).businessFixedCosts()).isEqualTo(Duration.ofHours(12));
+        assertThat(new FreshnessConfig().freshnessLimits(36, 14, 45, 100, 100, 48, 48, 12).limits().businessFixedCosts()).isEqualTo(Duration.ofHours(12));
     }
 
     @Test

@@ -1616,8 +1616,13 @@ details.payee[open] .payee-head .row-name::after { content: "\25B4"; }
 /* The rest of Today: one column on a phone; from 64rem Still to come beside the stack of Budgets and Reserved, Accounts under them; from 80rem three columns
    side by side. Each column stacks its own cards, so no card leaves a gap for the height of its neighbour. */
 .today-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-3); margin: var(--space-4) 0; align-items: start; }
+.today-grid > :only-child { grid-column: 1 / -1; }
 @media (min-width: 64rem) { .today-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } .today-grid > #accounts-card { grid-column: 1 / -1; } }
 @media (min-width: 80rem) { .today-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } .today-grid > #accounts-card { grid-column: auto; } }
+/* What Today shows, on the appearance page: a row per block with its two moves at the end. */
+.today-blocks > li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-1) var(--space-3); }
+.today-blocks .moves { display: flex; flex-wrap: wrap; gap: var(--space-1); margin-left: auto; }
+.today-blocks > li > .check { margin: 0; }
 .today-stack { display: flex; flex-direction: column; gap: var(--space-3); min-width: 0; }
 .today-grid > .card, .today-stack > .card { min-width: 0; overflow-wrap: anywhere; }
 .card-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 var(--space-3); }

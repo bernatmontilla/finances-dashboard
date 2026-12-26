@@ -85,6 +85,7 @@ class CurrencyPagesTest {
         assertThat(saved.headers().firstValue("Location").orElseThrow()).endsWith("/settings/appearance?currency=saved");
         assertThat(get("/settings/appearance?currency=saved").body()).contains("Currency saved.").contains("<option value=\"USD\" selected=\"selected\">");
         assertThat(get("/").body()).contains("Every amount will be in US Dollar (USD).");
+        assertThat(get("/categories").body()).as("an amount inside a choice").contains("at least $30.00 above it").doesNotContain("€");
 
         assertThat(post("/accounts", "name=Everyday&scope=private&kind=current").statusCode()).isIn(302, 303);
         long account = accounts.list(false).getFirst().account().id();

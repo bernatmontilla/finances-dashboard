@@ -23,7 +23,7 @@ next to this one.
   `fixed_cost_matches.csv`, `fixed_cost_prices_kept.csv`, `fixed_cost_proposals.csv`,
   `fixed_cost_proposal_charges.csv`, `fixed_cost_rejections.csv`, `income_sources.csv`,
   `income_expected.csv`, `income_choices.csv`, `budgets.csv`, `transfer_choices.csv`,
-  `transfer_rejections.csv`, `splits.csv`, `split_parts.csv`, `category_choices.csv`, `review_skips.csv`, `investment_flows.csv`, `savings_goals.csv`, `debts.csv`, `debt_terms.csv`, `appearance.csv`, `inbox_start.csv`, `notification_settings.csv`, `notification_switches.csv`, `advances.csv`, `advance_settlements.csv`, `fixed_cost_proposal_exclusions.csv`, `debt_lenders.csv`, `debt_links.csv`, `debt_link_rejections.csv`, `split_no_category_parts.csv`, `debt_fixed_costs.csv`, `own_ibans.csv`, `no_category_marks.csv`, `income_pauses.csv`, `income_proposals.csv`, `income_proposal_charges.csv`, `income_rejections.csv`, `business_fixed_costs.csv`, `investment_flow_rejections.csv`. A file with no rows is still there, holding the header line only.
+  `transfer_rejections.csv`, `splits.csv`, `split_parts.csv`, `category_choices.csv`, `review_skips.csv`, `investment_flows.csv`, `savings_goals.csv`, `debts.csv`, `debt_terms.csv`, `appearance.csv`, `inbox_start.csv`, `notification_settings.csv`, `notification_switches.csv`, `advances.csv`, `advance_settlements.csv`, `fixed_cost_proposal_exclusions.csv`, `debt_lenders.csv`, `debt_links.csv`, `debt_link_rejections.csv`, `split_no_category_parts.csv`, `debt_fixed_costs.csv`, `own_ibans.csv`, `no_category_marks.csv`, `income_pauses.csv`, `income_proposals.csv`, `income_proposal_charges.csv`, `income_rejections.csv`, `business_fixed_costs.csv`, `investment_flow_rejections.csv`, `automation_settings.csv`. A file with no rows is still there, holding the header line only.
 - All files are read from one committed state of the database: a change committed while the zip is written is in every file or in none, so the ids below always tie the files together.
 - The ids tie the files together: `account_id` is an account's `id` in `accounts.csv`,
   `category_id` a category's `id`, `transaction_id` a transaction's `id` in `transactions.csv`,
@@ -544,7 +544,8 @@ database from before this file existed exports `system` with an empty `changed_a
 | `setup_hidden_at` | when the owner hid the first setup list on Today (UTC); empty while it may be shown. Added later, after the columns before it |
 | `currency` | the currency of every amount of the installation (ISO 4217), `EUR` until the owner chooses another one. Added later, after the columns before it |
 | `net_worth_business` | how the business counts in net worth: `available` (Business available, the default), `accounts` (the balances of its accounts) or `none`. Added later, after the columns before it |
-| `language` | the language of the pages: `en` until the owner chooses another one, `nl` or `es`. Added later, as the last column. Amounts and dates in these files never follow it |
+| `language` | the language of the pages: `en` until the owner chooses another one, `nl` or `es`. Added later, after the columns before it. Amounts and dates in these files never follow it |
+| `today_blocks` | the blocks of Today in the order the owner chose, with a space between them and a `-` before one that is hidden (`spent`, `number`, `needs`, `coming`, `budgets`, `reserved`, `goals`, `accounts`); empty for the order of the app. Added later, as the last column |
 
 ## inbox_start.csv
 
@@ -823,3 +824,20 @@ again. Ordered by `transaction_id`.
 |---|---|
 | `transaction_id` | the transaction, in `transactions.csv` |
 | `rejected_at` | when the owner said so (UTC) |
+
+## automation_settings.csv
+
+What the owner chose about what happens by itself: exactly one row, always present. An empty value means the owner set nothing and the setting of the
+installation applies. Added at the end of the zip, so every earlier entry is unchanged and the contract stays at version 1.
+
+| Column | Content |
+|---|---|
+| `sync_time` | the time of the daily update, `HH:mm` in the time zone of the application |
+| `current_days` | after how many days the balance of a current account counts as out of date |
+| `savings_days` | the same for a savings account |
+| `investment_days` | the same for an investment account |
+| `debt_days` | the same for a debt |
+| `bank_sync_hours` | after how many hours without a successful update a linked bank account counts as out of date |
+| `spending_warning` | when a category counts as well above its usual: `fewer`, `normal` (the default) or `more` |
+| `file_after` | after how many equal choices in a row a payment to that payee is filed without asking: `1`, `2` (the default) or `3`; `0` is never |
+| `changed_at` | when the owner last saved one of them (UTC); empty until the first save |

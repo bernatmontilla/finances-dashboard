@@ -254,7 +254,8 @@ Nothing here is specific to an installation: `<host>`, `<port>`, `<application i
    sync starts at once: do it **within the hour**, because banks give the full history only for about an hour after the
    consent (later fetches often reach back 90 days only). Accounts in another currency than the dashboard's (the euro, unless you chose another one under *Settings, Appearance* before the first amount) are listed as not supported.
 
-6. **What runs by itself.** A daily sync at `FINANCES_SYNC_TIME` (HH:mm, default `04:30`, your time zone) and *Sync now* on
+6. **What runs by itself.** A daily sync at `FINANCES_SYNC_TIME` (HH:mm, default `04:30`, your time zone; *Settings, Bank and
+   sources* can set another time) and *Sync now* on
    the overview. Both fetch what is new since the last successful sync, with an overlap of `FINANCES_SYNC_OVERLAP_DAYS`
    days (default 7). The daily sync is a *background* fetch: many banks allow about four a day per account, and answer
    a rate-limited fetch with an error, which the settings page lists as such (wait about six hours). *Sync now* sends your

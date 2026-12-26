@@ -5,6 +5,7 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.time.temporal.ChronoUnit;
 import java.util.Optional;
+import java.util.function.Supplier;
 
 /**
  * When a figure counts as stale (hard rule 9, PRODUCT invariant 4). Pure rules on plain values: no clock,
@@ -45,10 +46,11 @@ public final class Freshness {
 
     /**
      * How old a figure may get before it is stale: hours for a bank account (it is fetched every day), days
-     * for what is updated by hand, per kind of account.
+     * for what is updated by hand, per kind of account. Who needs them asks a supplier each time, because the owner can change them in Settings;
+     * fixed limits are their own supplier.
      */
     public record Limits(int bankSyncHours, int currentDays, int savingsDays, int investmentDays, int debtDays, int afterTaxHours,
-            int privateExpensesHours, int businessFixedCostsHours) {
+            int privateExpensesHours, int businessFixedCostsHours) implements Supplier<Limits> {
 
         public static final int DEFAULT_BANK_SYNC_HOURS = 36;
         public static final int DEFAULT_CURRENT_DAYS = 14;
@@ -86,6 +88,11 @@ public final class Freshness {
         public static Limits defaults() {
             return new Limits(DEFAULT_BANK_SYNC_HOURS, DEFAULT_CURRENT_DAYS, DEFAULT_SAVINGS_DAYS, DEFAULT_INVESTMENT_DAYS,
                     DEFAULT_DEBT_DAYS, DEFAULT_AFTER_TAX_HOURS, DEFAULT_PRIVATE_EXPENSES_HOURS, DEFAULT_BUSINESS_FIXED_COSTS_HOURS);
+        }
+
+        @Override
+        public Limits get() {
+            return this;
         }
 
         public Duration afterTax() {

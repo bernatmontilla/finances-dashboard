@@ -1,6 +1,7 @@
 package finances.sync;
 
 import finances.accounts.FixedCostCatchUp;
+import finances.settings.AutomationSettings;
 import jakarta.annotation.PreDestroy;
 import java.time.Clock;
 import java.time.Duration;
@@ -10,6 +11,7 @@ import java.time.format.DateTimeParseException;
 import java.util.Map;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
 import java.util.function.BooleanSupplier;
 import org.slf4j.Logger;
@@ -21,7 +23,7 @@ import org.springframework.context.event.EventListener;
 import org.springframework.stereotype.Component;
 
 /**
- * The daily sync, once a day at {@code finances.sync.time} (HH:mm in the owner's time zone, default 04:30).
+ * The daily sync, once a day at the time the owner set in Settings, else at {@code finances.sync.time} (HH:mm in the owner's time zone, default 04:30).
  * It is a background run: no PSU headers. It does nothing when no Enable Banking application is configured.
  * With {@code finances.sync.enabled=false} there is no sync, no fetch and no check, but the run still matches the fixed costs and proposes
  * new ones (issue #508): a new day opens the match window of a charge that is already booked whatever the switch says.
@@ -36,7 +38,7 @@ import org.springframework.stereotype.Component;
  * problems to tell the owner about (issue #319), {@link MoneyWarningNotifier#check()} for money warnings (issue #320) and {@link FixedCostGoalNotifier#check()} for fixed costs and goals (issue #321). Neither the wait nor any check can stop the next run from being scheduled.
  */
 @Component
-class SyncScheduler {
+public class SyncScheduler {
 
     private static final Logger LOG = LoggerFactory.getLogger(SyncScheduler.class);
 
@@ -54,6 +56,8 @@ class SyncScheduler {
     private final Duration waitCap;
     private final Duration poll;
     private ScheduledExecutorService executor;
+    private ScheduledFuture<?> pending;
+    private AutomationSettings settings;
     private int queued;
     private BusinessAvailableHistory history;
     private PrivateFreeToSpendHistory privateHistory;
@@ -217,8 +221,47 @@ class SyncScheduler {
     }
 
     private synchronized void scheduleNext() {
+        if (pending != null) {
+            pending.cancel(false);
+        }
         queued++;
-        executor.schedule(this::runOnce, untilNext(clock, time).toMillis(), TimeUnit.MILLISECONDS);
+        pending = executor.schedule(this::runOnce, untilNext(clock, time()).toMillis(), TimeUnit.MILLISECONDS);
+    }
+
+    /** The time of the daily run: the owner's, else the configured one; also the configured one when the stored one cannot be read, so there is always a next run. */
+    public LocalTime time() {
+        if (settings == null) {
+            return time;
+        }
+        try {
+            return settings.syncTime().orElse(time);
+        } catch (RuntimeException e) {
+            LOG.warn("The time of the daily run could not be read ({}).", e.getClass().getSimpleName());
+            return time;
+        }
+    }
+
+    /** The time of the configuration, which applies while the owner set none. */
+    public LocalTime configuredTime() {
+        return time;
+    }
+
+    /** Whether the daily run fetches anything ({@code finances.sync.enabled}). */
+    public boolean enabled() {
+        return enabled;
+    }
+
+    /** Settings saved another time: the next run is worked out again. Does nothing when no thread is running. */
+    public synchronized void reschedule() {
+        if (executor != null && !executor.isShutdown()) {
+            scheduleNext();
+        }
+    }
+
+    /** Set by Spring; a test that builds the scheduler by hand follows the time it gives. */
+    @Autowired(required = false)
+    void setSettings(AutomationSettings settings) {
+        this.settings = settings;
     }
 
     void runOnce() {
@@ -281,6 +324,11 @@ class SyncScheduler {
         } catch (RuntimeException e) {
             LOG.warn("The daily fixed-cost catch-up failed ({}).", e.getClass().getSimpleName());
         }
+    }
+
+    /** How long until the queued run, for tests: it says that a new time counts at once. */
+    public synchronized Duration untilQueued() {
+        return Duration.ofMillis(pending.getDelay(TimeUnit.MILLISECONDS));
     }
 
     /** How many times a next run was queued (a test checks that every run queues the next one, whatever went wrong in it). */

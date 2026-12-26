@@ -7,6 +7,7 @@ import finances.accounts.Scope;
 import finances.accounts.TransactionFilter;
 import finances.accounts.TransactionService;
 import finances.money.Money;
+import finances.settings.AutomationSettings;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
@@ -69,6 +70,7 @@ public class CategoryService {
     private final CleaningService cleaning;
     private final TransferService transfers;
     private final int batchSize;
+    private final AutomationSettings settings;
 
     @Autowired
     public CategoryService(JdbcClient jdbc, Clock clock, PlatformTransactionManager transactions, CleaningService cleaning,
@@ -84,6 +86,7 @@ public class CategoryService {
         this.cleaning = cleaning;
         this.transfers = transfers;
         this.batchSize = batchSize;
+        this.settings = new AutomationSettings(jdbc, clock);
     }
 
     // ----- categories
@@ -2692,6 +2695,10 @@ public class CategoryService {
 
     /** Every familiar payee, with the category to file under: active and of the payee's scope. The choices are read once, as a stream. */
     private Map<String, Long> familiarPayees() {
+        int needed = settings.fileAfter();
+        if (needed == 0) {
+            return Map.of(); // the owner switched it off
+        }
         Map<String, FamiliarPayee> choices = new HashMap<>();
         Map<String, Scope> scopes = new HashMap<>();
         jdbc.sql(PAYEE_CHOICES).query((RowCallbackHandler) rs -> {
@@ -2699,7 +2706,7 @@ public class CategoryService {
             if (payee != null) {
                 long categoryId = rs.getLong("category_id");
                 Long chosen = rs.wasNull() ? null : categoryId;
-                choices.computeIfAbsent(payee, k -> new FamiliarPayee()).older(chosen, rs.getString("set_at"));
+                choices.computeIfAbsent(payee, k -> new FamiliarPayee(needed)).older(chosen, rs.getString("set_at"));
                 scopes.putIfAbsent(payee, Scope.parse(rs.getString("scope")));
             }
         });
@@ -2709,6 +2716,11 @@ public class CategoryService {
                 .filter(category -> !category.archived() && category.appliesTo(scopes.get(payee)))
                 .ifPresent(category -> familiar.put(payee, category.id())));
         return familiar;
+    }
+
+    /** After the owner changed in Settings how many equal choices are needed: what waits may be filed now. What was filed before stays. */
+    public void fileWaiting() {
+        fileFamiliarAfterChoice();
     }
 
     /** Whether later payments like this transaction are filed automatically: money out to a familiar payee that no rule matches. Reads only. */

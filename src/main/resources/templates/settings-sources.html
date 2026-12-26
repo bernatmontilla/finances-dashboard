@@ -318,6 +318,55 @@
       </th:block>
     </section>
 
+    <section id="daily-update">
+      <h2 th:text="#{dailyupdate.title}"></h2>
+      <p class="purpose" th:text="#{dailyupdate.purpose}"></p>
+      <p th:if="${param.dailyUpdate != null and dailyUpdateError == null}" class="notice" role="status" th:text="#{dailyupdate.saved}"></p>
+      <p class="muted" th:text="${dailyUpdateOn} ? #{dailyupdate.now(${dailyUpdateTime})} : #{dailyupdate.off}"></p>
+      <form th:if="${canSync}" method="post" th:action="@{/sync}" class="sync">
+        <p class="actions"><button type="submit" th:text="#{bank.syncNow}"></button></p>
+      </form>
+      <details class="details" th:if="${dailyUpdateOn}" th:open="${dailyUpdateError}">
+        <summary th:text="#{settings.change}"></summary>
+        <form method="post" th:action="@{/settings/daily-update}">
+          <div class="field">
+            <label for="daily-update-time" th:text="#{dailyupdate.label}"></label>
+            <input id="daily-update-time" name="time" type="time" th:value="${dailyUpdateError} ? ${typedDailyUpdate} : ${dailyUpdateSet}"
+                   th:attr="autofocus=${dailyUpdateError} ? 'autofocus',aria-invalid=${dailyUpdateError} ? 'true',aria-describedby=${dailyUpdateError} ? 'daily-update-time-hint daily-update-time-error' : 'daily-update-time-hint'">
+            <p class="field-hint" id="daily-update-time-hint" th:text="#{dailyupdate.hint(${dailyUpdateConfigured})}"></p>
+            <p th:if="${dailyUpdateError}" id="daily-update-time-error" class="field-error" role="alert"><span aria-hidden="true" class="field-error-sign" th:text="#{form.error.sign}"></span>
+              <span th:text="#{dailyupdate.invalid}"></span></p>
+          </div>
+          <p class="actions">
+            <button type="submit" class="filled" th:text="#{dailyupdate.save}"></button>
+          </p>
+        </form>
+      </details>
+    </section>
+
+    <section id="ages">
+      <h2 th:text="#{ages.title}"></h2>
+      <p class="purpose" th:text="#{ages.purpose}"></p>
+      <p th:if="${param.ages != null and !ages.failed}" class="notice" role="status" th:text="#{ages.saved}"></p>
+      <p class="muted" id="ages-now" th:text="#{ages.now(${agesNow.bankSyncHours()}, ${agesNow.currentDays()}, ${agesNow.savingsDays()}, ${agesNow.investmentDays()}, ${agesNow.debtDays()})}"></p>
+      <details class="details" th:open="${ages.failed}">
+        <summary th:text="#{settings.change}"></summary>
+        <form method="post" th:action="@{/settings/ages}">
+          <div class="field" th:each="field : ${ages.fields}">
+            <label th:for="${field.id()}" th:text="#{${field.labelKey}}"></label>
+            <input th:id="${field.id()}" th:name="${field.name}" type="text" inputmode="numeric" autocomplete="off" th:value="${field.value}"
+                   th:attr="autofocus=${field.focus} ? 'autofocus',aria-invalid=${field.refused} ? 'true',aria-describedby=${field.id() + '-hint' + (field.refused ? ' ' + field.id() + '-error' : '')}">
+            <p class="field-hint" th:id="${field.id() + '-hint'}" th:text="#{${field.hintKey}(${field.configured})}"></p>
+            <p th:if="${field.refused}" th:id="${field.id() + '-error'}" class="field-error" role="alert"><span aria-hidden="true" class="field-error-sign" th:text="#{form.error.sign}"></span>
+              <span th:text="#{ages.invalid(${field.least}, ${field.most})}"></span></p>
+          </div>
+          <p class="actions">
+            <button type="submit" class="filled" th:text="#{ages.save}"></button>
+          </p>
+        </form>
+      </details>
+    </section>
+
     <section id="net-worth">
       <h2 th:text="#{networth.business.title}"></h2>
       <p th:if="${netWorthSaved}" class="notice" role="status"><span th:text="#{networth.business.saved}"></span> <a th:href="@{/wealth}" th:text="#{networth.business.see}"></a></p>

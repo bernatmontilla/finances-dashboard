@@ -72,6 +72,7 @@ class AutomaticFilingPagesTest {
         for (String table : List.of("transaction_category", "transaction_no_category", "transaction_review_skip", "transactions")) {
             jdbc.sql("delete from " + table).update();
         }
+        jdbc.sql("update automation_settings set file_after = 2 where id = 1").update();
         jdbc.sql("update review_inbox_start set start_date = '2000-01-01' where id = 1").update();
         account = accounts.addManual("Filing Account", Scope.PRIVATE, Kind.CURRENT, "").id();
         groceries = category("Groceries");
@@ -153,11 +154,61 @@ class AutomaticFilingPagesTest {
         pay("NEW", "Corner Grocery");
         long id = idOf("NEW");
         String page = get("/transactions/" + id);
-        assertThat(page).contains("filed automatically").contains("You had chosen the same category for this payee twice").contains("Not right? Choose another")
+        assertThat(page).contains("filed automatically").contains("You chose this category for this payee before").contains("Not right? Choose another")
                 .contains("value=\"" + eatingOut + "\" class=\"pill\"").doesNotContain("The rule that set it").doesNotContain("Remove my choice");
         String back = post("/transactions/" + id + "/category", Map.of("category", eatingOut));
         assertThat(get(back)).contains("set by you").doesNotContain("Not right? Choose another");
         assertThat(get("/transactions/" + idOf("A1"))).as("a choice of the owner has no such line").doesNotContain("Not right? Choose another");
+    }
+
+    @Test
+    void theOwnerChoosesAfterHowManyEqualChoicesAPaymentIsFiledOrNever() throws Exception {
+        String page = get("/categories");
+        assertThat(page).containsPattern("name=\"fileAfter\" value=\"2\" checked=\"checked\"").contains("Never, always ask me");
+        assertThat(get("/review?view=one")).as("nothing was filed yet").doesNotContain("#automatic-filing");
+        pay("A1", "Corner Grocery");
+        pay("A2", "Corner Grocery");
+        categories.setHand(idOf("A1"), groceries);
+        assertThat(categoryOf("A2")).as("one choice is not enough").isEmpty();
+
+        String back = post("/categories/automatic-filing", Map.of("fileAfter", "1"));
+        assertThat(back).isEqualTo("/categories?automaticFiling=saved#automatic-filing");
+        assertThat(get("/categories?automaticFiling=saved")).contains("Automatic filing saved.").containsPattern("name=\"fileAfter\" value=\"1\" checked=\"checked\"");
+        assertThat(categoryOf("A2")).as("what waited is filed at once").contains(groceries);
+        assertThat(filedOf(get("/review?view=one"))).contains("href=\"/categories#automatic-filing\"");
+
+        post("/categories/automatic-filing", Map.of("fileAfter", "0"));
+        categories.setHand(idOf("A2"), groceries);
+        pay("A3", "Corner Grocery");
+        assertThat(categoryOf("A3")).as("never means never").isEmpty();
+        assertThat(categories.familiar(idOf("A2"))).as("and no page promises it").isFalse();
+        assertThat(categoryOf("A2")).as("what was filed keeps its category").contains(groceries);
+    }
+
+    @Test
+    void anotherAnswerIsRefusedAndStoresNothing() throws Exception {
+        for (String[] form : new String[][] {{"automatic-filing", "fileAfter=4"}, {"automatic-filing", ""}, {"spending-warning", "spendingWarning=often"}}) {
+            HttpResponse<String> answer = CLIENT.send(HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + "/categories/" + form[0]))
+                    .header("Content-Type", "application/x-www-form-urlencoded").POST(HttpRequest.BodyPublishers.ofString(form[1])).build(),
+                    HttpResponse.BodyHandlers.ofString());
+            assertThat(answer.statusCode()).as(form[1]).isEqualTo(400);
+            assertThat(answer.body()).as(form[1]).contains("Nothing was saved.").contains("aria-invalid=\"true\"");
+        }
+        assertThat(jdbc.sql("select file_after || spending_warning from automation_settings").query(String.class).single()).isEqualTo("2normal");
+    }
+
+    @Test
+    void theOwnerChoosesHowSoonACategoryIsWellAboveUsual() throws Exception {
+        assertThat(get("/categories")).containsPattern("name=\"spendingWarning\" value=\"normal\" checked=\"checked\"")
+                .contains("at least €60.00 above it").contains("at least €30.00 above it").contains("at least €15.00 above it");
+        assertThat(post("/categories/spending-warning", Map.of("spendingWarning", "more"))).isEqualTo("/categories?spendingWarning=saved#spending-warning");
+        assertThat(get("/categories?spendingWarning=saved")).contains("Warning saved.").containsPattern("name=\"spendingWarning\" value=\"more\" checked=\"checked\"");
+        jdbc.sql("update automation_settings set spending_warning = 'normal' where id = 1").update();
+    }
+
+    private java.util.Optional<Long> categoryOf(String reference) {
+        return jdbc.sql("select coalesce(c.category_id, t.rule_category_id) from transactions t left join transaction_category c on c.transaction_id = t.id"
+                + " where t.id = ? and coalesce(c.category_id, t.rule_category_id) is not null").param(idOf(reference)).query(Long.class).optional();
     }
 
     @Test

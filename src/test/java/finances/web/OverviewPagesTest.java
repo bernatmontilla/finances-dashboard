@@ -264,6 +264,25 @@ class OverviewPagesTest {
     }
 
     @Test
+    void howSoonACategoryIsWellAboveUsualIsForTheOwnerToSay() throws Exception {
+        long everyday = account("Example Bank current", Scope.PRIVATE, Kind.CURRENT, 123_456, today());
+        for (int back = 1; back <= 3; back++) {
+            spend(everyday, YearMonth.from(today()).minusMonths(back).atDay(1), 4000, "Example Gym", "Eating out");
+        }
+        spend(everyday, today(), 3000, "Example Gym", "Eating out");
+        spend(everyday, today(), 3000, "Example Gym", "Eating out");
+        try {
+            assertThat(overview()).as("two payments are too few").doesNotContain("Well above usual");
+            jdbc.sql("update automation_settings set spending_warning = 'more' where id = 1").update();
+            assertThat(overview()).contains("Well above usual: €20.00 more");
+            jdbc.sql("update automation_settings set spending_warning = 'fewer' where id = 1").update();
+            assertThat(overview()).doesNotContain("Well above usual");
+        } finally {
+            jdbc.sql("update automation_settings set spending_warning = 'normal' where id = 1").update();
+        }
+    }
+
+    @Test
     void billsAreApartFromEverydaySpendingOnToday() throws Exception {
         long everyday = account("Example Bank current", Scope.PRIVATE, Kind.CURRENT, 123_456, today());
         YearMonth month = YearMonth.from(today());

@@ -2,10 +2,12 @@ package finances.money;
 
 import java.time.LocalDate;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collection;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
@@ -34,12 +36,46 @@ public final class SpendingSignals {
     /** What a category must be above its usual week to be named: less than ten (of whatever the currency is) is not worth a word. */
     public static final long NAMED_FROM_CENTS = 1_000;
 
-    /** A category runs high only from this much above its usual. */
-    public static final long HIGH_FROM_CENTS = 3_000;
-
-    /** The payments a category needs this month, and the earlier months with spending in it, before it can run high. */
-    public static final int HIGH_PAYMENTS = 3;
+    /** The earlier months with spending in it a category needs before it can run high. */
     public static final int HIGH_MONTHS = 3;
+
+    /**
+     * When a category runs high, the owner's choice in Settings: at least {@code percent} above its usual by this day, at least {@code fromCents} and one
+     * {@code partOfMonth}th of a whole usual month above it, and at least {@code payments} payments this month.
+     */
+    public enum Sensitivity {
+        FEWER(100, 6_000, 3, 4), NORMAL(50, 3_000, 5, 3), MORE(25, 1_500, 10, 2);
+
+        private final int percent;
+        private final long fromCents;
+        private final int partOfMonth;
+        private final int payments;
+
+        Sensitivity(int percent, long fromCents, int partOfMonth, int payments) {
+            this.percent = percent;
+            this.fromCents = fromCents;
+            this.partOfMonth = partOfMonth;
+            this.payments = payments;
+        }
+
+        public String code() {
+            return name().toLowerCase(Locale.ROOT);
+        }
+
+        /** The least amount above the usual, in cents of the currency of the installation. */
+        public long fromCents() {
+            return fromCents;
+        }
+
+        public static Optional<Sensitivity> of(String code) {
+            return Arrays.stream(values()).filter(one -> one.code().equals(code)).findFirst();
+        }
+
+        private boolean high(long differenceCents, long usualCents, long usualMonthCents, int paid) {
+            return differenceCents >= fromCents && paid >= payments && Math.multiplyExact(differenceCents, 100L) >= Math.multiplyExact(usualCents, (long) percent)
+                    && Math.multiplyExact(differenceCents, (long) partOfMonth) >= usualMonthCents;
+        }
+    }
 
     /** One payment or a part of it, as spending: {@code cents} is positive for money spent and negative for money back; {@code payee} is empty without a name. */
     public record Spent(LocalDate on, Long categoryId, String payee, long cents) {
@@ -156,23 +192,20 @@ public final class SpendingSignals {
 
     /**
      * The categories that run well above their usual in the running month, the furthest above first. All of these must hold, so that one early or large
-     * payment, or a category that is new, does not count: at least half more than usual by this day, at least {@value #HIGH_FROM_CENTS} cents and a
-     * fifth of a whole usual month above it, {@value #HIGH_PAYMENTS} payments this month and {@value #HIGH_MONTHS} earlier months with spending.
+     * payment, or a category that is new, does not count: what {@code sensitivity} asks for, and {@value #HIGH_MONTHS} earlier months with spending.
      *
      * @param soFar the running month against the same part of the months before it
      * @param usualMonth the average whole month per category; a category that is not in it has none
      */
-    public static List<High> high(MonthlyReview.Spending soFar, Map<Long, Long> usualMonth, Map<Long, Use> use) {
+    public static List<High> high(MonthlyReview.Spending soFar, Map<Long, Long> usualMonth, Map<Long, Use> use, Sensitivity sensitivity) {
         List<High> high = new ArrayList<>();
         for (MonthlyReview.Line line : soFar.lines()) {
             Use used = use.getOrDefault(line.categoryId(), new Use(0, 0));
             long difference = line.differenceCents().orElse(0);
-            if (line.archived() || difference < HIGH_FROM_CENTS || used.payments() < HIGH_PAYMENTS || used.earlierMonths() < HIGH_MONTHS) {
+            if (line.archived() || line.averageCents().isEmpty() || used.earlierMonths() < HIGH_MONTHS) {
                 continue;
             }
-            boolean halfMore = Math.multiplyExact(difference, 2L) >= line.averageCents().getAsLong();
-            boolean partOfMonth = Math.multiplyExact(difference, 5L) >= usualMonth.getOrDefault(line.categoryId(), 0L);
-            if (halfMore && partOfMonth) {
+            if (sensitivity.high(difference, line.averageCents().getAsLong(), usualMonth.getOrDefault(line.categoryId(), 0L), used.payments())) {
                 high.add(new High(line.categoryId(), line.name(), line.spentCents(), line.averageCents().getAsLong()));
             }
         }

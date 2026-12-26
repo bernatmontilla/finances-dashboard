@@ -12,11 +12,14 @@ import finances.money.Money;
 import finances.money.Language;
 import finances.money.Regional;
 import finances.outbound.BankApiException;
+import finances.settings.AutomationSettings;
+import finances.settings.FreshnessLimits;
 import finances.settings.BusinessInNetWorth;
 import finances.settings.OptionalPages;
 import finances.settings.RegionalService;
 import finances.settings.Theme;
 import finances.settings.ThemeService;
+import finances.settings.TodayLayout;
 import finances.sync.AfterTaxService;
 import finances.sync.BankStatus;
 import finances.sync.ForecastService;
@@ -25,6 +28,7 @@ import finances.sync.NotificationKind;
 import finances.sync.NotificationService;
 import finances.sync.BusinessFixedCostsService;
 import finances.sync.PrivateExpensesService;
+import finances.sync.SyncScheduler;
 import finances.sync.WeeklyDigestScheduler;
 import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
@@ -73,13 +77,21 @@ class SettingsController {
     private final RegionalService regional;
     private final RegionalText regionalText;
     private final ForecastService forecast;
+    private final AutomationSettings automation;
+    private final FreshnessLimits freshnessLimits;
+    private final SyncScheduler syncScheduler;
+    private final TodayLayout todayLayout;
     private final BusinessInNetWorth businessInNetWorth;
     private final WeeklyDigestScheduler digestScheduler;
 
     SettingsController(BackupService backups, DataExport export, BankStatus bank, AfterTaxService afterTax, PrivateExpensesService privateExpenses,
             BusinessFixedCostsService businessFixedCosts, NotificationService notifications, WeeklyDigestScheduler digestScheduler, Clock clock, CategoryService categories, FixedCostCatchUp fixedCosts,
-            ThemeService themes, OptionalPages pages, ForecastService forecast, RegionalService regional, RegionalText regionalText,
-            BusinessInNetWorth businessInNetWorth) {
+            ThemeService themes, OptionalPages pages, ForecastService forecast, RegionalService regional, RegionalText regionalText, AutomationSettings automation, FreshnessLimits freshnessLimits,
+            SyncScheduler syncScheduler, TodayLayout todayLayout, BusinessInNetWorth businessInNetWorth) {
+        this.automation = automation;
+        this.freshnessLimits = freshnessLimits;
+        this.syncScheduler = syncScheduler;
+        this.todayLayout = todayLayout;
         this.backups = backups;
         this.export = export;
         this.bank = bank;
@@ -105,7 +117,7 @@ class SettingsController {
         return "settings";
     }
 
-    /** Bank and sources: the bank links, the three sources, how the business counts in net worth and the forecast warning. */
+    /** Bank and sources: the bank links, the three sources, the daily update, the limits for out-of-date figures, how the business counts in net worth and the forecast warning. */
     @GetMapping("/settings/sources")
     String sources(@RequestParam(required = false) String bank, @RequestParam(required = false) String bankFailed,
             @RequestParam(required = false) String afterTax, @RequestParam(required = false) String privateExpenses,
@@ -144,15 +156,16 @@ class SettingsController {
         return backupPage(model, notice, error);
     }
 
-    /** Appearance: the language, the currency, the theme and which pages are in the menu. */
+    /** Appearance: the language, the currency, the theme, which pages are in the menu and what Today shows. */
     @GetMapping("/settings/appearance")
     String appearance(@RequestParam(required = false) String theme, @RequestParam(required = false) String pages,
-            @RequestParam(required = false) String currency, @RequestParam(required = false) String language, Model model) {
+            @RequestParam(required = false) String currency, @RequestParam(required = false) String language, @RequestParam(defaultValue = "") String up,
+            @RequestParam(defaultValue = "") String down, Model model) {
         model.addAttribute("languageSaved", "saved".equals(language));
         model.addAttribute("currencySaved", "saved".equals(currency));
         model.addAttribute("pagesSaved", "saved".equals(pages));
         model.addAttribute("themeSaved", "saved".equals(theme));
-        return appearancePage(model, null);
+        return appearancePage(model, null, TodayLayout.Block.of(up.isEmpty() ? down : up).orElse(null), !up.isEmpty());
     }
 
     /** Only a reason this application names becomes a message: whatever else is in the address is ignored. */
@@ -183,6 +196,15 @@ class SettingsController {
         model.addAttribute("privateExpenses", PrivateExpensesViews.section(privateExpenses, clock, privateExpensesNotice));
         model.addAttribute("businessFixedCosts", BusinessFixedCostsViews.section(businessFixedCosts, clock, businessFixedCostsNotice));
         model.addAttribute("forecastWarning", ForecastViews.warning(forecast));
+        model.addAttribute("dailyUpdateOn", syncScheduler.enabled());
+        model.addAttribute("dailyUpdateSet", automation.syncTime().map(java.time.LocalTime::toString).orElse(""));
+        model.addAttribute("dailyUpdateTime", syncScheduler.time().toString());
+        model.addAttribute("dailyUpdateConfigured", syncScheduler.configuredTime().toString());
+        model.addAttribute("canSync", bank.applicationConfigured() && !bank.consents().isEmpty()); // also here: the card on Today can be hidden
+        model.addAttribute("agesNow", freshnessLimits.get());
+        if (!model.containsAttribute("ages")) {
+            model.addAttribute("ages", AgesViews.stored(freshnessLimits.configured(), automation.stored().ages()));
+        }
         model.addAttribute("netWorthChoice", businessInNetWorth.choice().value());
         model.addAttribute("netWorthCodes", java.util.Arrays.stream(BusinessInNetWorth.Choice.values()).map(BusinessInNetWorth.Choice::value).toList());
         model.addAttribute("notice", notice);
@@ -208,12 +230,26 @@ class SettingsController {
         return "settings-backup";
     }
 
+    /** One block of Today on the appearance page: whether it is shown, may be hidden, can move up or down, and which of the two buttons has the focus. */
+    record TodayBlock(String code, boolean shown, boolean optional, boolean up, boolean down, String focus) {
+    }
+
     private String appearancePage(Model model, String error) {
+        return appearancePage(model, error, null, false);
+    }
+
+    /** {@code moved} is the block that was moved just now, or null: the button that moved it has the focus, or the other one at the end of the list. */
+    private String appearancePage(Model model, String error, TodayLayout.Block moved, boolean up) {
         model.addAttribute("languageChoice", Regional.language().code());
         model.addAttribute("languageCodes", java.util.Arrays.stream(Language.values()).map(Language::code).toList());
         model.addAttribute("themeChoice", themes.current().value());
         model.addAttribute("themeCodes", java.util.Arrays.stream(Theme.values()).map(Theme::value).toList());
         model.addAttribute("pagesChoice", pages.choice().value());
+        List<TodayLayout.Item> items = todayLayout.items();
+        model.addAttribute("todayBlocks", items.stream().map(item -> new TodayBlock(item.block().code(), item.shown(), item.block().optional(),
+                item != items.getFirst(), item != items.getLast(),
+                item.block() != moved ? null : item == items.getFirst() ? "down" : item == items.getLast() || up ? "up" : "down")).toList());
+        model.addAttribute("movedBlock", moved == null ? null : moved.code());
         model.addAttribute("pagesCodes", java.util.Arrays.stream(OptionalPages.Choice.values()).map(OptionalPages.Choice::value).toList());
         boolean currencyCanChange = regional.currencyCanChange();
         model.addAttribute("currencyCanChange", currencyCanChange);
@@ -539,6 +575,59 @@ class SettingsController {
         return "redirect:/settings/sources?forecast=saved#forecast";
     }
 
+    // ----- the daily update and the limits for out-of-date figures (docs/decisions/more-settings.md)
+
+    /** Stores the time of the daily update; an empty field goes back to the configuration. The next run is queued at the new time at once. */
+    @PostMapping("/settings/daily-update")
+    String saveDailyUpdate(@RequestParam(defaultValue = "") String time, Model model, HttpServletResponse response) {
+        java.util.Optional<java.time.LocalTime> chosen = AutomationSettings.time(time.strip());
+        if (!time.isBlank() && chosen.isEmpty()) {
+            response.setStatus(HttpStatus.BAD_REQUEST.value());
+            model.addAttribute("dailyUpdateError", true);
+            model.addAttribute("typedDailyUpdate", time);
+            return sourcesPage(model, null, null);
+        }
+        automation.setSyncTime(chosen.orElse(null));
+        syncScheduler.reschedule();
+        return "redirect:/settings/sources?dailyUpdate=saved#daily-update";
+    }
+
+    /** Stores after how long a figure is out of date; an empty field goes back to the configuration. One field that is refused stores nothing of the form. */
+    @PostMapping("/settings/ages")
+    String saveAges(@RequestParam Map<String, String> typed, Model model, HttpServletResponse response) {
+        AgesViews.Read read = AgesViews.read(typed);
+        if (!read.refused().isEmpty()) {
+            response.setStatus(HttpStatus.BAD_REQUEST.value());
+            model.addAttribute("ages", AgesViews.typed(freshnessLimits.configured(), typed, read.refused()));
+            return sourcesPage(model, null, null);
+        }
+        automation.setAges(read.ages());
+        return "redirect:/settings/sources?ages=saved#ages";
+    }
+
+    /** What Today shows and in which order. A button of a block moves it one place; the ticks are stored with every button, so none is lost by moving. */
+    @PostMapping("/settings/today")
+    String saveToday(@RequestParam(name = "order", required = false) List<String> order, @RequestParam(name = "show", required = false) List<String> show,
+            @RequestParam(defaultValue = "") String up, @RequestParam(defaultValue = "") String down, @RequestParam(defaultValue = "") String reset) {
+        if (!reset.isEmpty()) {
+            todayLayout.reset();
+            return "redirect:/settings/appearance?today=saved#today";
+        }
+        List<TodayLayout.Block> blocks = blocks(order);
+        java.util.Optional<TodayLayout.Block> moved = TodayLayout.Block.of(up.isEmpty() ? down : up);
+        if (moved.isPresent()) {
+            blocks = TodayLayout.moved(blocks, moved.get(), !up.isEmpty());
+        }
+        todayLayout.save(blocks, java.util.Set.copyOf(blocks(show)));
+        // No fragment behind a move: with one, the browser leaves the button that was pressed without the focus.
+        return "redirect:/settings/appearance?today=saved" + moved.map(block -> (up.isEmpty() ? "&down=" : "&up=") + block.code()).orElse("#today");
+    }
+
+    /** The blocks of these names, each once; a name that is not a block is left out. */
+    private static List<TodayLayout.Block> blocks(List<String> codes) {
+        return codes == null ? List.of() : codes.stream().flatMap(code -> TodayLayout.Block.of(code).stream()).distinct().toList();
+    }
+
     // ----- download
 
     @PostMapping("/settings/backup/download")
@@ -607,6 +696,7 @@ class SettingsController {
             businessFixedCosts.claimUnmarked(); // so does the list of a backup from before V62 (issue #626)
             categories.catchUpAfterChange();
             fixedCosts.afterChange();
+            syncScheduler.reschedule(); // the other data may hold another time for the daily update
             return "redirect:/settings/backup?done=restored";
         } catch (BackupException e) {
             if (e.reason() == BackupException.Reason.NOT_CONFIRMED) {
@@ -649,6 +739,7 @@ class SettingsController {
             businessFixedCosts.claimUnmarked();
             categories.catchUpAfterChange();
             fixedCosts.afterChange();
+            syncScheduler.reschedule(); // the other data may hold another time for the daily update
             return "redirect:/settings/backup?done=undone";
         } catch (BackupException e) {
             return refused(model, response, e, e.reason() == BackupException.Reason.NOT_CONFIRMED ? "undo-confirm" : null);

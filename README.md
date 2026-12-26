@@ -44,6 +44,9 @@ a private network is the installer's job.
 | `finances.outbound.ntfy.url` (or `FINANCES_OUTBOUND_NTFY_URL`) | The topic address of the notification channel (ntfy): an `http` or `https` address of a host, without credentials, query or fragment. Empty (the default) means no channel and nothing is sent. The token is a file in the data folder, see `docs/install.md`. |
 | `finances.outbound.ntfy.click-base-url` (or `FINANCES_OUTBOUND_NTFY_CLICK_BASE_URL`) | The address the dashboard is reached at on your private network, with the same checks and without a trailing `/`: a notification links to its page there. Empty (the default) means no link. The ntfy server sees this address, see `docs/install.md`. |
 
+The limits for bank, current, savings, investment and debt accounts and the time of the daily update can also be set in the app, under *Settings, Bank and
+sources*. What is set there wins; an empty field goes back to the value above.
+
 Every limit is a whole number of 1 or more; a smaller one stops the application at start with a message.
 
 *Today* starts with a short setup list (link the banks, check the categories, confirm the fixed costs) and
@@ -118,6 +121,7 @@ Once you have chosen the same category for a payee twice, in two separate answer
 no longer wait in *To do*. They are marked *filed automatically*; *To do* lists the newest ones, and the *Category* filter of the transactions
 page lists them all. One tap on another category corrects a payment, and the app then asks about that payee again until two of your choices in a
 row agree. Money coming in is never filed this way, and a rule you made always comes first.
+*Settings, Categories and rules* changes the two into one or three choices, or switches it off.
 
 ### Budgets
 

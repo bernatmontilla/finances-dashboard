@@ -12,16 +12,22 @@ import finances.categories.CategoryException;
 import finances.categories.CategoryRule;
 import finances.categories.CategoryService;
 import finances.categories.InboxStartService;
+import finances.money.Money;
+import finances.money.SpendingSignals;
+import finances.settings.AutomationSettings;
 import jakarta.servlet.http.HttpServletResponse;
 import java.time.Clock;
 import java.time.LocalDate;
 import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.function.Function;
+import java.util.stream.Collectors;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
@@ -43,9 +49,14 @@ class CategoriesController {
     private final InboxStartService inboxStart;
     private final Clock clock;
     private final FixedCostService fixedCosts;
+    private final AutomationSettings automation;
+
+    /** What the owner can answer: after one, two or three equal choices, or never (0). */
+    private static final List<String> FILE_AFTER = List.of("1", "2", "3", "0");
 
     CategoriesController(CategoryService categories, AccountService accounts, InboxStartService inboxStart, Clock clock,
-            FixedCostService fixedCosts) {
+            FixedCostService fixedCosts, AutomationSettings automation) {
+        this.automation = automation;
         this.fixedCosts = fixedCosts;
         this.categories = categories;
         this.accounts = accounts;
@@ -82,6 +93,34 @@ class CategoriesController {
         model.addAttribute("typedInboxStart", typed);
         model.addAttribute("inboxStartError", errorKey);
         return categoriesPage(model, null, "", "");
+    }
+
+    /** After how many equal choices a payment is filed without asking, or never (docs/decisions/more-settings.md). Payments filed before stay as they are. */
+    @PostMapping("/categories/automatic-filing")
+    String setAutomaticFiling(@RequestParam(defaultValue = "") String fileAfter, Model model, HttpServletResponse response) {
+        if (!FILE_AFTER.contains(fileAfter)) {
+            return choiceRefused(model, response, "error.automatic_filing.invalid", "fileAfter");
+        }
+        automation.setFileAfter(Integer.parseInt(fileAfter));
+        categories.fileWaiting();
+        return "redirect:/categories?automaticFiling=saved#automatic-filing";
+    }
+
+    /** When a category counts as well above its usual. */
+    @PostMapping("/categories/spending-warning")
+    String setSpendingWarning(@RequestParam(defaultValue = "") String spendingWarning, Model model, HttpServletResponse response) {
+        Optional<SpendingSignals.Sensitivity> chosen = SpendingSignals.Sensitivity.of(spendingWarning);
+        if (chosen.isEmpty()) {
+            return choiceRefused(model, response, "error.spending_warning.invalid", "spendingWarning");
+        }
+        automation.setSpendingWarning(chosen.get());
+        return "redirect:/categories?spendingWarning=saved#spending-warning";
+    }
+
+    private String choiceRefused(Model model, HttpServletResponse response, String error, String field) {
+        response.setStatus(HttpStatus.BAD_REQUEST.value());
+        model.addAttribute("errorField", field);
+        return categoriesPage(model, error, "", "");
     }
 
     @PostMapping("/categories")
@@ -161,6 +200,12 @@ class CategoriesController {
         model.addAttribute("scopes", List.of("private", "business"));
         model.addAttribute("inboxStartDate", inboxStart.start().toString());
         model.addAttribute("today", LocalDate.now(clock.withZone(accounts.zone())).toString());
+        model.addAttribute("fileAfterCodes", FILE_AFTER);
+        model.addAttribute("fileAfterChoice", Integer.toString(automation.fileAfter()));
+        model.addAttribute("warningCodes", Arrays.stream(SpendingSignals.Sensitivity.values()).map(SpendingSignals.Sensitivity::code).toList());
+        model.addAttribute("warningAmounts", Arrays.stream(SpendingSignals.Sensitivity.values())
+                .collect(Collectors.toMap(SpendingSignals.Sensitivity::code, one -> Money.ofCents(one.fromCents()).format())));
+        model.addAttribute("warningChoice", automation.spendingWarning().code());
         model.addAttribute("error", error);
         return "categories";
     }

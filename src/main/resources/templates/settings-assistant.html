@@ -1,0 +1,91 @@
+<!DOCTYPE html>
+<html lang="en" th:lang="${#locale.language}" th:with="themeValue=${@theme.value()}" th:data-theme="${themeValue}">
+<head th:replace="~{fragments :: pageHead(~{::title})}">
+  <title th:text="#{nav.settings.assistant}"></title>
+</head>
+<body>
+  <nav th:replace="~{fragments :: nav('settings')}"></nav>
+  <main id="content" class="sections">
+    <h1 th:text="#{nav.settings.assistant}"></h1>
+    <div th:replace="~{fragments :: settingsTabs('assistant')}"></div>
+    <p class="purpose" th:text="#{assistant.purpose}"></p>
+    <p th:replace="~{fragments :: error}"></p>
+    <p th:if="${notice != null}" class="notice" role="status" th:text="#{${notice}}"></p>
+
+    <section id="access">
+      <p th:text="${level == null} ? #{assistant.off} : #{${'assistant.on.' + level}(${since})}"></p>
+      <details class="details" th:open="${level == null}">
+        <summary th:text="#{assistant.what}"></summary>
+        <ul>
+          <li th:text="#{assistant.what.read}"></li>
+          <li th:text="#{assistant.what.edit}"></li>
+          <li th:text="#{assistant.what.never}"></li>
+          <li th:text="#{assistant.what.away}"></li>
+        </ul>
+      </details>
+
+      <form method="post" th:if="${level == null}" th:action="@{/settings/assistant/key}">
+        <div th:replace="~{fragments :: choices('level', 'assistant.level', ${levels}, 'read', 'assistant.level.', null)}"></div>
+        <p class="actions">
+          <button type="submit" class="filled" th:text="#{assistant.make}"></button>
+        </p>
+      </form>
+
+      <div th:if="${key != null}" class="card" id="key">
+        <h2 th:text="#{assistant.key.title}"></h2>
+        <p class="notice warning" role="status" th:text="#{assistant.key.once}"></p>
+        <ol class="steps">
+          <li th:text="#{assistant.key.step.where}"></li>
+          <li><span th:text="#{assistant.key.step.command}"></span>
+            <code class="phone-name" th:text="|claude mcp add --transport http --scope user finances ${address} --header &quot;Authorization: Bearer ${key}&quot;|"></code>
+            <span th:unless="${addressKnown}" th:text="#{assistant.key.step.host}"></span></li>
+          <li th:text="#{assistant.key.step.ask}"></li>
+        </ol>
+        <details class="details">
+          <summary th:text="#{assistant.key.other}"></summary>
+          <p th:text="#{assistant.key.other.how}"></p>
+          <code class="phone-name" th:text="${address}"></code>
+          <code class="phone-name" th:text="${key}"></code>
+        </details>
+      </div>
+
+      <details class="details" th:if="${level != null}">
+        <summary th:text="#{assistant.change}"></summary>
+        <form method="post" th:action="@{/settings/assistant/level}">
+          <div th:replace="~{fragments :: choices('level', 'assistant.level', ${levels}, ${level}, 'assistant.level.', null)}"></div>
+          <p class="actions">
+            <button type="submit" class="filled" th:text="#{assistant.level.save}"></button>
+          </p>
+        </form>
+        <form method="post" th:action="@{/settings/assistant/key}">
+          <input type="hidden" name="level" th:value="${level}">
+          <p class="muted" th:text="#{assistant.newKey.effect}"></p>
+          <p class="actions">
+            <button type="submit" class="outlined" th:text="#{assistant.newKey}"></button>
+          </p>
+        </form>
+        <form method="post" th:action="@{/settings/assistant/off}">
+          <p class="actions">
+            <button type="submit" class="outlined" th:text="#{assistant.switchOff}"></button>
+          </p>
+        </form>
+      </details>
+    </section>
+
+    <section id="changes" th:if="${level != null or !changes.empty}">
+      <h2 th:text="#{assistant.changes}"></h2>
+      <p th:if="${changes.empty}" class="muted" th:text="#{assistant.changes.none}"></p>
+      <ul th:unless="${changes.empty}" class="list assistant-changes">
+        <li th:each="change : ${changes}">
+          <span><span th:id="${'change-' + change.id}" th:text="${change.what}"></span> <span class="muted" th:text="${change.when}"></span></span>
+          <span th:if="${change.undone}" class="muted" th:text="#{assistant.undone}"></span>
+          <form method="post" th:unless="${change.undone}" th:action="@{/settings/assistant/changes/{id}/undo(id=${change.id})}">
+            <button type="submit" class="outlined" th:attr="aria-describedby=${'change-' + change.id}" th:text="#{assistant.undo}"></button>
+          </form>
+        </li>
+      </ul>
+    </section>
+  </main>
+  <footer th:replace="~{fragments :: footer}"></footer>
+</body>
+</html>

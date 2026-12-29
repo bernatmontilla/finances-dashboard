@@ -21,6 +21,7 @@ risk:high:
           - src/*/java/finances/settings/**
           - src/*/java/finances/outbound/**
           - src/*/java/finances/web/**
+          - src/*/java/finances/assistant/**
           - src/*/java/finances/data/**
           - src/main/resources/db/migration/**
           - src/main/java/db/migration/**
@@ -28,6 +29,7 @@ risk:high:
           - src/main/resources/templates/**
           - src/main/resources/static/**
           - src/main/resources/shops/**
+          - src/main/resources/assistant/**
           - pom.xml
           - mvnw
           - mvnw.cmd

@@ -112,6 +112,21 @@ domain over plain `http`), add the name to `~/.config/finances-dashboard/env` an
 FINANCES_WEB_ALLOWED_HOSTS=dash.example.com
 ```
 
+## Connecting an AI assistant
+
+Optional, and off until you switch it on. *Settings, AI assistant* makes a key and shows the command for Claude Code:
+
+```bash
+claude mcp add --transport http --scope user finances https://<host>/mcp --header "Authorization: Bearer <key>"
+```
+
+Run it on a computer that can open the dashboard, so one on the same private network. Any other assistant that speaks the Model Context Protocol (MCP)
+over HTTP and can send a key as a bearer token works the same way. An assistant that runs on its maker's servers, such as the connectors in the Claude
+app and on claude.ai, needs an address on the open internet: that does not work with a private network, and do not publish the app for it.
+
+What the assistant reads goes to the company behind it. Lost the key, or did someone see it: make a new one or switch the access off on the same page. After
+a restore on another machine the access is off, because the key is in no backup.
+
 ## How an update works
 
 `update.sh` asks `https://api.github.com` for the latest release of this repository. If it is
@@ -186,6 +201,7 @@ you may read it (`chmod 700`), and updates never touch it.
 | `secrets/business-fixed-costs-token` | the token of the business-fixed-costs source, optional (you put it there) | **no, on purpose** |
 | `secrets/ntfy-token` | the access token of the notification channel (ntfy), optional (you put it there) | **no, on purpose** |
 | `secrets/ntfy-address` | the address of the notification channel when it is set in Settings, written by the app | **no, on purpose** |
+| `secrets/assistant-access` | how far an AI assistant may go and a hash of its key, while that access is on, written by the app | **no, on purpose** |
 | `secrets/enable-banking-session-<n>.tag` | a random tag next to that file; it must equal the tag stored on the consent, else the file is not used (a leftover of another consent after a restore) | **no, on purpose** |
 
 The secret files are plain files in the data folder, readable by the service user only, never in a

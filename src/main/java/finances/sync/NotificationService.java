@@ -1,5 +1,6 @@
 package finances.sync;
 
+import finances.accounts.IbanText;
 import finances.money.Money;
 import finances.outbound.NtfyAddress;
 import finances.outbound.NtfyClient;
@@ -84,13 +85,6 @@ public class NotificationService {
 
     /** One stored switch of a kind. */
     public record StoredSwitch(String kind, boolean enabled, Instant changedAt) {}
-
-    /**
-     * Two letters, two check digits, then 11 to 30 letters or digits, compact or in groups of four (the last group 1 to 4) with single spaces. Run
-     * on upper-cased text, without word boundaries: an IBAN glued to other text is still found.
-     */
-    private static final Pattern IBAN_SHAPE = Pattern.compile("[A-Z]{2}[0-9]{2}([A-Z0-9]{11,30}|(?: [A-Z0-9]{4}){2,7}(?: [A-Z0-9]{1,4})?)");
-    private static final int IBAN_MIN_DIGITS = 7;
 
     private static final List<String> PRIVATE_SUFFIXES = List.of(".local", ".lan", ".internal", ".home.arpa", ".ts.net");
     private static final Pattern IPV4 = Pattern.compile("(\\d{1,3})\\.(\\d{1,3})\\.(\\d{1,3})\\.(\\d{1,3})");
@@ -207,20 +201,7 @@ public class NotificationService {
      * the checksum). The part after the check digits must hold at least seven digits, so words like {@code AB12 OVER THEN THAT} pass.
      */
     static boolean looksLikeIban(String text) {
-        if (text == null) {
-            return false;
-        }
-        String upper = text.toUpperCase(Locale.ROOT); // may be longer than text (ß becomes SS), so never bound the loop by text.length()
-        var matcher = IBAN_SHAPE.matcher(upper);
-        int from = 0;
-        while (matcher.find(from)) {
-            long digits = matcher.group().substring(4).chars().filter(c -> c >= '0' && c <= '9').count();
-            if (digits >= IBAN_MIN_DIGITS) {
-                return true;
-            }
-            from = matcher.start() + 1;
-        }
-        return false;
+        return IbanText.isIn(text);
     }
 
     private boolean alreadySent(NotificationKind kind, String subject) {

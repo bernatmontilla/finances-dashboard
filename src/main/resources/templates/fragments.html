@@ -64,6 +64,7 @@
           <li><a th:href="@{/settings/sources}" th:text="#{nav.settings.sources}"></a></li>
           <li><a th:href="@{/settings/notifications}" th:text="#{nav.settings.notifications}"></a></li>
           <li><a th:href="@{/settings/backup}" th:text="#{nav.settings.backup}"></a></li>
+          <li><a th:href="@{/settings/assistant}" th:text="#{nav.settings.assistant}"></a></li>
           <li><a th:href="@{/settings/appearance}" th:text="#{nav.settings.appearance}"></a></li>
         </ul>
       </li>
@@ -114,6 +115,7 @@
     <a th:href="@{/settings/sources}" th:attr="aria-current=${current == 'sources'} ? 'page'" th:text="#{nav.settings.sources}"></a>
     <a th:href="@{/settings/notifications}" th:attr="aria-current=${current == 'notifications'} ? 'page'" th:text="#{nav.settings.notifications}"></a>
     <a th:href="@{/settings/backup}" th:attr="aria-current=${current == 'backup'} ? 'page'" th:text="#{nav.settings.backup}"></a>
+    <a th:href="@{/settings/assistant}" th:attr="aria-current=${current == 'assistant'} ? 'page'" th:text="#{nav.settings.assistant}"></a>
     <a th:href="@{/settings/appearance}" th:attr="aria-current=${current == 'appearance'} ? 'page'" th:text="#{nav.settings.appearance}"></a>
   </div>
 

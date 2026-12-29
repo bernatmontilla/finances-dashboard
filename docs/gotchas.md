@@ -397,6 +397,8 @@ mention the test here.
   `--force-with-lease=<branch>:<old sha>`.
 - Never `pkill -f` with a pattern contained in the command itself: kill by PID.
 
+- An answer to the AI assistant (`finances.assistant`) leaves the machine: every one goes through `Answer.masked`, and a new tool needs a line in
+  `assistant/tools.json` and one in `AssistantTools.run`. `GuardTest` refuses a string with *payment* in main code, so its fields say *transaction*.
 - Shown dates (#736): only `DateText` formats a date or a time for a page (`DesignGuardTest` refuses `DateTimeFormatter.ofPattern(` and `ISO_LOCAL_DATE` in `finances.web` elsewhere); `DemoDataTest.noPageOfTheDemoShowsADateInTheIsoForm` fails on any `yyyy-mm-dd` in a page's text. A view field that is also a form value, a link or a `datetime` stays ISO and the page reads a `...Text` accessor (`FixedCostViews.Row.expectedText()`); never parse a shown text back (`docs/decisions/736-dates-everywhere.md`).
 
 ## Build environment

@@ -133,7 +133,7 @@ class NavigationGuardTest {
     // ----- the tabs of Settings (issue #730): the eight pages that are a tab include `settingsTabs` once, no other template does
 
     static final Set<String> SETTINGS_PAGES = Set.of("categories.html", "rules.html", "history-cleanup.html", "own-ibans.html",
-            "settings-sources.html", "settings-notifications.html", "settings-backup.html", "settings-appearance.html");
+            "settings-sources.html", "settings-notifications.html", "settings-backup.html", "settings-assistant.html", "settings-appearance.html");
 
     private static final String SETTINGS_TABS = "fragments :: settingsTabs(";
 

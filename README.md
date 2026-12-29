@@ -205,3 +205,9 @@ when a balance or the transactions behind it are. The overview warns when the lo
 One test class while working: `./mvnw -q test -Dtest=ClassName`.
 
 Working on this repository with AI agents: [AGENTS.md](AGENTS.md) and [docs/workflow.md](docs/workflow.md).
+
+### An AI assistant
+
+*Settings, AI assistant* lets an assistant of your own, such as Claude Code, read your finances and, if you allow it, tidy them up: categories, rules, notes and
+budgets. It is off until you switch it on. Every change it makes is listed on that page with a button that puts it back. It cannot move money or delete
+transactions, and account numbers are left out of what it reads. How to connect one: `docs/install.md`.

@@ -15,8 +15,17 @@ class IbanTextTest {
     }
 
     @Test
+    void oneWithOddGapsIsMaskedToo() {
+        for (String written : new String[] {"NL51 XMPL 0000000001", "NL51-XMPL-0000-0000-01", "NL51.XMPL.0000.0000.01", "NL51  XMPL  0000  0000  01", "NL51XMPL 0000000001",
+                "NL 51 XMPL 0000 0000 01", "NL51\u00a0XMPL\u00a00000\u00a00000\u00a001", "nl51 xmpl 0000 000 001"}) {
+            assertThat(IbanText.mask("From " + written + ", thanks")).as(written).isEqualTo("From [account number], thanks");
+            assertThat(IbanText.isIn("From " + written)).as(written).isTrue();
+        }
+    }
+
+    @Test
     void anOrdinaryTextStaysAsItIs() {
-        for (String text : new String[] {"", "Corner Grocery 12.34", "AB12 OVER THEN THAT", "2026-12-29", "Order 1234567890"}) {
+        for (String text : new String[] {"", "Corner Grocery 12.34", "AB12 OVER THEN THAT", "2026-12-29", "Order 1234567890", "Paid at 12 December 2026 100.00", "Card 29.12.2026 10:15 no 12 345 678"}) {
             assertThat(IbanText.mask(text)).isEqualTo(text);
             assertThat(IbanText.isIn(text)).isFalse();
         }

@@ -7,22 +7,26 @@ import finances.accounts.TransactionService;
 import finances.categories.Assignment;
 import finances.categories.BudgetService;
 import finances.categories.Category;
-import finances.categories.CategoryException;
 import finances.categories.CategoryRule;
 import finances.categories.CategoryService;
+import finances.categories.CategoryService.ChoiceChange;
+import finances.categories.CategoryService.StoredChoice;
 import finances.categories.RuleOffer;
 import finances.money.Money;
 import finances.money.Regional;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.OptionalLong;
 import java.util.Set;
-import java.util.function.LongSupplier;
+import java.util.function.Supplier;
 import java.util.stream.Collectors;
 import org.springframework.stereotype.Component;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 import tools.jackson.databind.JsonNode;
 
 /**
@@ -34,19 +38,34 @@ public class AssistantEdits {
 
     private static final String AUTOMATIC = "automatic";
     private static final String NONE = "none";
-    /** Before: left without a category in the inbox by the owner. */
-    private static final String SKIPPED = "skipped";
+    /** Kept to put a change back, and in no answer: each transaction with its choice before and after, the ones the app filed, and a rule as it was made. */
+    static final String ROWS = "rows";
+    static final String FILED = "filed_ids";
+    static final String RULE = "rule";
 
     private final TransactionService transactions;
     private final CategoryService categories;
     private final BudgetService budgets;
     private final AssistantChanges changes;
+    private final TransactionTemplate transaction;
 
-    AssistantEdits(TransactionService transactions, CategoryService categories, BudgetService budgets, AssistantChanges changes) {
+    AssistantEdits(TransactionService transactions, CategoryService categories, BudgetService budgets, AssistantChanges changes,
+            PlatformTransactionManager manager) {
         this.transactions = transactions;
         this.categories = categories;
         this.budgets = budgets;
         this.changes = changes;
+        this.transaction = new TransactionTemplate(manager);
+    }
+
+    /**
+     * A change and the note of it are stored together or not at all, so there is no change that cannot be put back. The category service is locked first: it
+     * locks itself for every write, and a page that waits for the database inside that lock would otherwise wait for this step while this step waits for it.
+     */
+    <T> T together(Supplier<T> step) {
+        synchronized (categories) {
+            return transaction.execute(status -> step.get());
+        }
     }
 
     synchronized Map<String, Object> setCategory(Arguments given) {
@@ -66,47 +85,62 @@ public class AssistantEdits {
         if (!categories.transfersAmong(ids).isEmpty()) {
             throw new ToolRefused("One of these is a transfer between own accounts, which has no category. Nothing was changed.");
         }
-        List<Map<String, Object>> before = ids.stream().map(id -> Answer.of("id", id, "was", was(id, now.get(id)))).toList();
-        long filed = filed(() -> {
-            if (category != null) {
-                categories.setHandForTransactions(ids, category);
-            } else {
-                ids.forEach(word.equals(NONE) ? categories::setNone : categories::removeHand);
-            }
-            return ids.size();
-        });
-        return noted("set_category", Answer.of("set", category == null ? word : category, "name", category == null ? null : categories.category(category).name(),
-                "count", ids.size(), "also_filed", filed == 0 ? null : filed, "before", before));
+        Map<Long, StoredChoice> before = categories.storedChoices(ids);
+        Set<Long> filed = category == null ? Set.of() : Set.copyOf(transactions.filedIds());
+        if (category != null) {
+            categories.setHandForTransactions(ids, category);
+        } else {
+            ids.forEach(word.equals(NONE) ? categories::setNone : categories::removeHand);
+        }
+        Map<String, Object> detail = Answer.of("set", category == null ? word : category, "name", category == null ? null : categories.category(category).name(),
+                "count", ids.size());
+        if (ids.size() == 1) {
+            detail.putAll(which(ids.getFirst()));
+        }
+        return noted("set_category", withRows(detail, before, filed));
     }
 
-    /** What the owner had chosen: a category by its id, or a word when there was no such choice. */
-    private Object was(long id, Assignment now) {
-        return switch (now.how()) {
-            case HAND -> now.categoryId();
-            case NONE_BY_HAND -> NONE;
-            default -> categories.skipped(id) ? SKIPPED : AUTOMATIC;
-        };
+    /** Which transaction a change is about, in words the owner knows. */
+    private Map<String, Object> which(long id) {
+        Transaction row = transactions.get(id);
+        return Answer.of("payee", row.shownCounterparty(), "date", row.bookingDate().toString());
     }
 
-    /** Runs a write and says how many payments the app filed by itself because of it. */
-    private long filed(LongSupplier write) {
-        long before = transactions.filedCount();
-        write.getAsLong();
-        return Math.max(0, transactions.filedCount() - before);
+    /** Adds what putting it back needs, and how many other payments the app filed by itself because of it. */
+    private Map<String, Object> withRows(Map<String, Object> detail, Map<Long, StoredChoice> before, Set<Long> filedBefore) {
+        Map<Long, StoredChoice> after = categories.storedChoices(before.keySet());
+        List<Long> filed = detail.get("set") instanceof Long
+                ? transactions.filedIds().stream().filter(id -> !filedBefore.contains(id) && !before.containsKey(id)).toList() : List.of();
+        if (!filed.isEmpty()) {
+            detail.put("also_filed", filed.size());
+            detail.put(FILED, filed);
+        }
+        detail.put(ROWS, before.entrySet().stream().map(row -> Answer.of("id", row.getKey(), "before", stored(row.getValue()), "after", stored(after.get(row.getKey())))).toList());
+        return detail;
+    }
+
+    private static Map<String, Object> stored(StoredChoice choice) {
+        return Answer.of("kind", choice.kind().name(), "category", choice.categoryId(), "at", choice.at());
+    }
+
+    private static StoredChoice stored(JsonNode choice) {
+        return new StoredChoice(CategoryService.ChoiceKind.valueOf(choice.get("kind").stringValue()), choice.hasNonNull("category") ? (Long) choice.get("category").longValue() : null,
+                text(choice, "at"));
     }
 
     synchronized Map<String, Object> categoriseOlderPayee(Arguments given) {
         long example = given.requiredNumber("transaction_id");
         long category = given.requiredNumber("category_id");
         CategoryService.OlderRows group = categories.olderGroupRows(example).orElseThrow(() -> new ToolRefused("That transaction is in no group of older ones without a category."));
+        Set<Long> filed = Set.copyOf(transactions.filedIds());
         Instant at = categories.writeTime();
-        int[] count = new int[1];
-        long filed = filed(() -> count[0] = categories.setHandForOlderGroup(group.scope(), group.key(), category, at).count());
-        if (count[0] == 0) {
+        int count = categories.setHandForOlderGroup(group.scope(), group.key(), category, at).count();
+        if (count == 0) {
             throw new ToolRefused("This payee has no older transactions without a category any more. Nothing was changed.");
         }
-        return noted("categorise_older_payee", Answer.of("set", category, "name", categories.category(category).name(), "payee", group.name(), "count", count[0],
-                "also_filed", filed == 0 ? null : filed, "set_at", at.toString()));
+        Map<Long, StoredChoice> before = new LinkedHashMap<>(); // the group holds only transactions without any choice
+        categories.chosenAt(at, category).forEach(id -> before.put(id, new StoredChoice(CategoryService.ChoiceKind.NONE, null, null)));
+        return noted("categorise_older_payee", withRows(Answer.of("set", category, "name", categories.category(category).name(), "payee", group.name(), "count", count), before, filed));
     }
 
     synchronized Map<String, Object> addRule(Arguments given) {
@@ -118,9 +152,15 @@ public class AssistantEdits {
                 .orElseThrow(() -> new ToolRefused("This transaction names no payee, so no rule can be made from it."));
         Set<Long> had = categories.rules().stream().map(CategoryRule::id).collect(Collectors.toSet());
         long caught = categories.rememberRule(offer.toInput(), example.id());
-        long rule = categories.rules().stream().map(CategoryRule::id).filter(id -> !had.contains(id)).findFirst().orElseThrow();
-        return noted("add_rule", Answer.of("rule_id", rule, "category_id", category, "name", categories.category(category).name(), "payee_contains", offer.counterparty(),
-                "by_account_number", offer.iban() == null ? null : true, "count", caught));
+        CategoryRule rule = categories.rules().stream().filter(one -> !had.contains(one.id())).findFirst().orElseThrow();
+        return noted("add_rule", Answer.of("rule_id", rule.id(), "category_id", category, "name", categories.category(category).name(), "payee_contains", offer.counterparty(),
+                "by_account_number", offer.iban() == null ? null : true, "count", caught, RULE, asMade(rule)));
+    }
+
+    /** Everything of a rule but its place in the order, to see whether the owner changed it since. */
+    private static String asMade(CategoryRule rule) {
+        return new CategoryRule(rule.id(), 0, rule.counterparty(), rule.counterpartyIban(), rule.descriptionWords(), rule.accountId(), rule.scope(), rule.direction(),
+                rule.categoryId(), null, rule.categoryHint()).toString();
     }
 
     synchronized Map<String, Object> addCategory(Arguments given) {
@@ -145,7 +185,7 @@ public class AssistantEdits {
             throw new ToolRefused("This note holds an account number, which you cannot see: the owner changes it in the app.");
         }
         transactions.setNote(id, note);
-        return noted("set_note", Answer.of("transaction_id", id, "note", transactions.get(id).note(), "before", before));
+        return noted("set_note", Answer.of("transaction_id", id, "note", transactions.get(id).note(), "before", before, "payee", which(id).get("payee"), "date", which(id).get("date")));
     }
 
     synchronized Map<String, Object> setBudget(Arguments given) {
@@ -175,8 +215,18 @@ public class AssistantEdits {
 
     private Map<String, Object> noted(String tool, Map<String, Object> detail) {
         Map<String, Object> answer = Answer.of("done", true, "change_id", changes.note(tool, detail));
-        answer.putAll(detail);
+        answer.putAll(shown(detail));
         return answer;
+    }
+
+    /** A detail as an answer gives it: without what is kept only to put it back, but with the ids of the transactions. */
+    static Map<String, Object> shown(Map<String, Object> detail) {
+        Map<String, Object> shown = new LinkedHashMap<>(detail);
+        shown.keySet().removeAll(Set.of(ROWS, FILED, RULE));
+        if (detail.get(ROWS) instanceof List<?> rows) {
+            shown.put("transaction_ids", rows.stream().map(row -> ((Map<?, ?>) row).get("id")).toList());
+        }
+        return shown;
     }
 
     // ----- putting a change back
@@ -193,21 +243,20 @@ public class AssistantEdits {
      * already and when nothing of it can be put back any more.
      */
     public synchronized Undone undo(long id) {
-        AssistantChanges.Change change = changes.find(id).orElse(null);
-        if (change == null || change.undone()) {
-            return Undone.CHANGED_SINCE;
-        }
-        JsonNode detail = change.detail();
-        Undone undone = switch (change.tool()) {
-            case "set_category" -> undoCategories(detail);
-            case "categorise_older_payee" -> {
-                int back = categories.undoOlderSet(Instant.parse(detail.get("set_at").stringValue()), detail.get("set").longValue());
-                yield new Undone(back, detail.get("count").intValue() - back);
+        Undone undone = together(() -> {
+            AssistantChanges.Change change = changes.find(id).orElse(null);
+            if (change == null || change.undone()) {
+                return Undone.CHANGED_SINCE;
             }
-            default -> undoOne(change.tool(), detail) ? new Undone(1, 0) : Undone.CHANGED_SINCE;
-        };
+            JsonNode detail = change.detail();
+            Undone done = detail.has(ROWS) ? undoCategories(detail) : undoOne(change.tool(), detail) ? new Undone(1, 0) : Undone.CHANGED_SINCE;
+            if (done.back() > 0) {
+                changes.undone(id);
+            }
+            return done;
+        });
         if (undone.back() > 0) {
-            changes.undone(id);
+            categories.fileWaiting(); // on its own, now that only the owner's choices are left to learn from
         }
         return undone;
     }
@@ -215,12 +264,18 @@ public class AssistantEdits {
     private boolean undoOne(String tool, JsonNode detail) {
         switch (tool) {
             case "add_rule" -> {
-                if (categories.rules().stream().noneMatch(rule -> rule.id() == detail.get("rule_id").longValue())) {
+                if (categories.rules().stream().noneMatch(rule -> asMade(rule).equals(text(detail, RULE)))) {
                     return false;
                 }
                 categories.deleteRule(detail.get("rule_id").longValue());
             }
-            case "add_category" -> categories.delete(detail.get("category_id").longValue()); // refused while something has it
+            case "add_category" -> {
+                Category now = categories.category(detail.get("category_id").longValue());
+                if (now.archived() || !now.name().equals(text(detail, "name"))) {
+                    return false;
+                }
+                categories.delete(now.id()); // refused while something has it, or a budget was ever set on it
+            }
             case "rename_category" -> {
                 long id = detail.get("category_id").longValue();
                 if (!categories.category(id).name().equals(text(detail, "name"))) {
@@ -254,48 +309,13 @@ public class AssistantEdits {
         return true;
     }
 
-    /** Only the rows that still have what the assistant set. */
     private Undone undoCategories(JsonNode detail) {
-        List<JsonNode> rows = new ArrayList<>();
-        detail.get("before").forEach(rows::add);
-        JsonNode set = detail.get("set");
-        Map<Long, Assignment> now = categories.assignments(rows.stream().map(row -> row.get("id").longValue()).toList());
-        int back = 0;
-        for (JsonNode row : rows) {
-            long id = row.get("id").longValue();
-            if (now.containsKey(id) && stillSet(now.get(id), set) && putBack(id, row.get("was"))) {
-                back++;
-            }
-        }
+        List<ChoiceChange> rows = new ArrayList<>();
+        detail.get(ROWS).forEach(row -> rows.add(new ChoiceChange(row.get("id").longValue(), stored(row.get("before")), stored(row.get("after")))));
+        List<Long> filed = new ArrayList<>();
+        detail.path(FILED).forEach(one -> filed.add(one.longValue()));
+        int back = categories.putBack(rows, filed, detail.get("set").isNumber() ? (Long) detail.get("set").longValue() : null);
         return new Undone(back, rows.size() - back);
-    }
-
-    private static boolean stillSet(Assignment now, JsonNode set) {
-        return switch (now.how()) {
-            case HAND -> set.isNumber() && now.categoryId() == set.longValue();
-            case NONE_BY_HAND -> set.isString() && set.stringValue().equals(NONE);
-            case SPLIT -> false;
-            default -> set.isString() && set.stringValue().equals(AUTOMATIC);
-        };
-    }
-
-    /** False when it is refused by now, for example because the category of before is archived. */
-    private boolean putBack(long id, JsonNode was) {
-        try {
-            if (was.isNumber()) {
-                categories.setHand(id, was.longValue());
-            } else if (was.stringValue().equals(NONE)) {
-                categories.setNone(id);
-            } else {
-                categories.removeHand(id);
-                if (was.stringValue().equals(SKIPPED) && !categories.assignment(id).has()) {
-                    categories.skip(id);
-                }
-            }
-            return true;
-        } catch (CategoryException e) {
-            return false;
-        }
     }
 
     private static String text(JsonNode detail, String name) {

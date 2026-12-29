@@ -7,17 +7,15 @@ import finances.data.VisitMemory;
 import java.io.IOException;
 import java.io.InputStream;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
-import java.util.function.Supplier;
 import java.util.stream.Collectors;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
-import org.springframework.transaction.PlatformTransactionManager;
-import org.springframework.transaction.support.TransactionTemplate;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 import tools.jackson.databind.node.ObjectNode;
@@ -39,12 +37,10 @@ class AssistantTools {
 
     private final AssistantReads reads;
     private final AssistantEdits edits;
-    private final TransactionTemplate transaction;
 
-    AssistantTools(AssistantReads reads, AssistantEdits edits, PlatformTransactionManager manager) {
+    AssistantTools(AssistantReads reads, AssistantEdits edits) {
         this.reads = reads;
         this.edits = edits;
-        this.transaction = new TransactionTemplate(manager);
     }
 
     private static JsonNode resource() {
@@ -136,25 +132,22 @@ class AssistantTools {
             case "list_categories" -> reads.categories();
             case "get_plans" -> reads.plans();
             case "list_changes" -> reads.changes(given);
-            case "set_category" -> noted(() -> edits.setCategory(given));
-            case "categorise_older_payee" -> noted(() -> edits.categoriseOlderPayee(given));
-            case "add_rule" -> noted(() -> edits.addRule(given));
-            case "add_category" -> noted(() -> edits.addCategory(given));
-            case "rename_category" -> noted(() -> edits.renameCategory(given));
-            case "set_note" -> noted(() -> edits.setNote(given));
-            case "set_budget" -> noted(() -> edits.setBudget(given));
+            case "set_category" -> edits.together(() -> edits.setCategory(given));
+            case "categorise_older_payee" -> edits.together(() -> edits.categoriseOlderPayee(given));
+            case "add_rule" -> edits.together(() -> edits.addRule(given));
+            case "add_category" -> edits.together(() -> edits.addCategory(given));
+            case "rename_category" -> edits.together(() -> edits.renameCategory(given));
+            case "set_note" -> edits.together(() -> edits.setNote(given));
+            case "set_budget" -> edits.together(() -> edits.setBudget(given));
             case "undo_change" -> edits.undo(given);
             default -> throw new IllegalStateException("a tool without code");
         };
     }
 
-    /** The change and the note of it are stored together or not at all, so there is no change that cannot be put back. */
-    private Map<String, Object> noted(Supplier<Map<String, Object>> edit) {
-        return transaction.execute(status -> edit.get());
-    }
-
     /** A stored detail as plain maps and lists, so that it is masked like the rest of an answer. */
-    static Object plain(JsonNode node) {
-        return JSON.treeToValue(node, Object.class);
+    static Map<String, Object> plain(JsonNode node) {
+        Map<String, Object> fields = new LinkedHashMap<>();
+        node.propertyNames().forEach(name -> fields.put(name, JSON.treeToValue(node.get(name), Object.class)));
+        return fields;
     }
 }

@@ -11,6 +11,8 @@ import finances.money.Regional;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import java.time.Clock;
+import java.time.Instant;
+import java.time.LocalDate;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
@@ -95,17 +97,16 @@ class AssistantSettingsController {
     /** Puts one change back. What cannot be put back any more is answered with the page and the reason. */
     @PostMapping("/settings/assistant/changes/{id}/undo")
     String undo(@PathVariable long id, Model model, HttpServletResponse response) {
-        AssistantEdits.Undone undone;
         try {
-            undone = edits.undo(id);
+            if (edits.undo(id).back() > 0) {
+                return "redirect:/settings/assistant?done=undone";
+            }
         } catch (CategoryException | BudgetException | TransactionException e) {
-            undone = AssistantEdits.Undone.CHANGED_SINCE;
-        }
-        if (undone.back() > 0) {
-            return "redirect:/settings/assistant?done=undone";
+            // nothing was put back: answered below
         }
         response.setStatus(HttpStatus.CONFLICT.value());
-        return show(model, "assistant.undo.changed");
+        changes.newest(SHOWN).stream().filter(change -> change.id() == id).findFirst().ifPresent(change -> model.addAttribute("refusedChange", what(change)));
+        return show(model, null);
     }
 
     private String refused(Model model, HttpServletResponse response, String error) {
@@ -119,8 +120,12 @@ class AssistantSettingsController {
         model.addAttribute("since", access.since().map(at -> DateText.moment(at, clock.getZone())).orElse(null));
         model.addAttribute("levels", Arrays.stream(AssistantAccess.Level.values()).map(AssistantAccess.Level::code).toList());
         model.addAttribute("changes", changes.newest(SHOWN).stream()
-                .map(change -> new Row(change.id(), DateText.moment(change.at(), clock.getZone()), what(change), change.undone())).toList());
+                .map(change -> new Row(change.id(), when(change.at()), what(change), change.undone())).toList());
         return "settings-assistant";
+    }
+
+    private String when(Instant at) {
+        return DateText.shortDate(LocalDate.ofInstant(at, clock.getZone()), LocalDate.now(clock)) + ", " + DateText.time(at, clock.getZone());
     }
 
     /** A change in one sentence. */
@@ -128,17 +133,38 @@ class AssistantSettingsController {
         JsonNode detail = change.detail();
         String name = detail.path("name").asString("");
         return switch (change.tool()) {
-            case "set_category" -> detail.path("set").isNumber() ? text("assistant.change.category", detail.path("count").asInt(), name)
-                    : text("assistant.change." + detail.path("set").asString("none"), detail.path("count").asInt());
+            case "set_category" -> detail.path("set").isNumber() ? text("assistant.change.category", which(detail), name)
+                    : text("assistant.change." + detail.path("set").asString("none"), which(detail));
             case "categorise_older_payee" -> text("assistant.change.older", detail.path("count").asInt(), detail.path("payee").asString(""), name);
             case "add_rule" -> text("assistant.change.rule", name);
             case "add_category" -> text("assistant.change.add", name);
             case "rename_category" -> text("assistant.change.rename", detail.path("before").asString(""), name);
-            case "set_note" -> text("assistant.change.note");
-            case "set_budget" -> detail.hasNonNull("monthly_limit")
-                    ? text("assistant.change.budget", name, Money.parse(detail.get("monthly_limit").stringValue()).format()) : text("assistant.change.noBudget", name);
+            case "set_note" -> text("assistant.change.note", which(detail));
+            case "set_budget" -> budget(detail, name);
             default -> change.tool().replace('_', ' ').toLowerCase(Locale.ROOT);
         };
+    }
+
+    /** One transaction by its payee and day, more of them by their number. */
+    private String which(JsonNode detail) {
+        if (!detail.hasNonNull("date")) {
+            return text("assistant.change.several", detail.path("count").asInt());
+        }
+        String day = DateText.shortDate(LocalDate.parse(detail.get("date").stringValue()), LocalDate.now(clock));
+        return detail.hasNonNull("payee") ? detail.get("payee").stringValue() + ", " + day : text("assistant.change.of", day);
+    }
+
+    private String budget(JsonNode detail, String name) {
+        String now = amount(detail, "monthly_limit");
+        String before = amount(detail, "before");
+        if (now == null) {
+            return before == null ? text("assistant.change.noBudget", name) : text("assistant.change.noBudget.was", name, before);
+        }
+        return before == null ? text("assistant.change.budget", name, now) : text("assistant.change.budget.was", name, now, before);
+    }
+
+    private static String amount(JsonNode detail, String field) {
+        return detail.hasNonNull(field) ? Money.parse(detail.get(field).stringValue()).format() : null;
     }
 
     private String text(String key, Object... values) {

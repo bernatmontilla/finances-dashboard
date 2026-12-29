@@ -474,12 +474,19 @@ class OverviewPagesTest {
         }
     }
 
+    /** A day that is still to come this month: in this many days, or the last day of the month when that is sooner, so the tests also hold at the end of a month. */
+    private LocalDate thisMonth(int days) {
+        LocalDate last = java.time.YearMonth.from(today()).atEndOfMonth();
+        LocalDate day = today().plusDays(days);
+        return day.isAfter(last) ? last : day;
+    }
+
     @Test
     void fixedCostsStillToComeHaveADateTileAndReservationsHaveTheirOwnCardAndTheNoteIsOneSentence() throws Exception {
         account("Example Bank current", Scope.PRIVATE, Kind.CURRENT, 900_000, today());
-        fixedCosts.create("Example Landlord", Scope.PRIVATE, Money.eur(120_000), Rhythm.MONTHLY, today().plusDays(3), null, null, null);
+        fixedCosts.create("Example Landlord", Scope.PRIVATE, Money.eur(120_000), Rhythm.MONTHLY, thisMonth(3), null, null, null);
         reservations.create("Holiday", Scope.PRIVATE, Money.eur(60_000), today().plusMonths(1).plusDays(5), false, Money.zero());
-        LocalDate due = today().plusDays(3);
+        LocalDate due = thisMonth(3);
 
         String page = overview();
         String still = card(page, "still-to-come");
@@ -500,8 +507,8 @@ class OverviewPagesTest {
     void theCostsStillToComeAreFoldedUnderTheirTotalAndTheTotalIsNotInTheHeadlineBlockAsWell() throws Exception {
         long current = account("Example Bank current", Scope.PRIVATE, Kind.CURRENT, 900_000, today());
         deliver(current, -1_000, "F-FOLD", today());
-        fixedCosts.create("Example Landlord", Scope.PRIVATE, Money.eur(120_000), Rhythm.MONTHLY, today().plusDays(3), null, "NL10SHOP0000000101", current);
-        fixedCosts.create("Example Gym", Scope.PRIVATE, Money.eur(2_000), Rhythm.MONTHLY, today().plusDays(4), null, null, null);
+        fixedCosts.create("Example Landlord", Scope.PRIVATE, Money.eur(120_000), Rhythm.MONTHLY, thisMonth(3), null, "NL10SHOP0000000101", current);
+        fixedCosts.create("Example Gym", Scope.PRIVATE, Money.eur(2_000), Rhythm.MONTHLY, thisMonth(4), null, null, null);
 
         String page = overview();
         String still = card(page, "still-to-come");
@@ -811,7 +818,7 @@ class OverviewPagesTest {
     @Test
     void theAgeAndStaleMarkOfTheFixedCostsStillToComeAreOnTheGroupNotBehindAFold() throws Exception {
         long current = account("Example Bank current", Scope.PRIVATE, Kind.CURRENT, 900_000, today().minusDays(400));
-        fixedCosts.create("Example Landlord", Scope.PRIVATE, Money.eur(120_000), Rhythm.MONTHLY, today().plusDays(3), null, "NL10SHOP0000000101", current);
+        fixedCosts.create("Example Landlord", Scope.PRIVATE, Money.eur(120_000), Rhythm.MONTHLY, thisMonth(3), null, "NL10SHOP0000000101", current);
         deliver(current, -1_000, "F-STALE", today().minusDays(400));
 
         String still = card(overview(), "still-to-come");
@@ -825,7 +832,7 @@ class OverviewPagesTest {
     void aFixedCostThatRestsOnAnArchivedStaleAccountKeepsTheStaleMarkWithItsReasonByTheFigure() throws Exception {
         long old = account("Example Bank old current", Scope.PRIVATE, Kind.CURRENT, 900_000, today().minusDays(400));
         account("Example Bank current", Scope.PRIVATE, Kind.CURRENT, 100_000, today());
-        fixedCosts.create("Example Landlord", Scope.PRIVATE, Money.eur(120_000), Rhythm.MONTHLY, today().plusDays(3), null, "NL10SHOP0000000101", old);
+        fixedCosts.create("Example Landlord", Scope.PRIVATE, Money.eur(120_000), Rhythm.MONTHLY, thisMonth(3), null, "NL10SHOP0000000101", old);
         deliver(old, -1_000, "F-ARCHIVED", today().minusDays(400));
         accounts.archive(old);
 

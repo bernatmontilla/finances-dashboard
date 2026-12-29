@@ -159,9 +159,9 @@ class AssistantPagesTest {
         ask(key, "set_budget", "{\"category_id\":" + groceries + ",\"monthly_limit\":null}");
 
         String page = page();
-        assertThat(page).contains("1 transaction: category Groceries").contains("1 transaction: no category").contains("the rules decide the category again")
+        assertThat(page).contains("Category Groceries: Corner Grocery, ").contains("No category: Corner Grocery, ").contains("The rules decide the category again: Corner Grocery, ")
                 .contains("New rule for category Groceries").contains("New category &lt;b&gt;Hobby&lt;/b&gt;").contains("Category Groceries is called Food now")
-                .contains("A note on a transaction").contains("Budget for Food: €250.00 a month").contains("No budget for Food any more").doesNotContain("change.");
+                .contains("Note: Corner Grocery, ").contains("Budget for Food: €250.00 a month").contains("No budget for Food any more, was €250.00 a month").doesNotContain("change.");
 
         long rename = jdbc.sql("select id from assistant_change where tool = 'rename_category'").query(Long.class).single();
         HttpResponse<String> back = send("/settings/assistant/changes/" + rename + "/undo", "");
@@ -171,6 +171,6 @@ class AssistantPagesTest {
 
         HttpResponse<String> again = send("/settings/assistant/changes/" + rename + "/undo", "");
         assertThat(again.statusCode()).isEqualTo(409);
-        assertThat(again.body()).contains("could not be put back");
+        assertThat(again.body()).contains("Not put back: “Category Groceries is called Food now”.");
     }
 }

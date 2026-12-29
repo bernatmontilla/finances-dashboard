@@ -104,6 +104,7 @@ class AssistantConnectionTest {
         String reference = "ref-" + ++references;
         transactions.deliver(everyday.id(), Source.CSV, List.of(new DeliveredTransaction(accounts.today(), null, cents, "EUR", shop, iban, "Card payment " + reference,
                 TransactionStatus.BOOKED, reference, "raw " + reference)));
+        categories.categoriseNew(); // as after a sync
         return jdbc.sql("select id from transactions where reference = ?").param(reference).query(Long.class).single();
     }
 
@@ -287,7 +288,24 @@ class AssistantConnectionTest {
         assertThat(spent.get("categories").toString()).contains("\"category\":\"Shopping\"");
         assertThat(spent.get("running_month").stringValue()).isEqualTo(month);
         assertThat(spent.get("data").has("last_delivered")).isTrue();
+        assertThat(spent.get("covers").stringValue()).startsWith("private spending");
+        assertThat(spent.get("accounts_start").toString()).contains("\"account\":\"Everyday\"");
         assertThat(call("get_category", "{\"category\":" + shopping + "}").get("payees").toString()).contains("Shop of the month").contains("100.50");
+    }
+
+    @Test
+    void theAgeOfTheTransactionsIsOfTheAccountsThatWereSearched() throws Exception {
+        pay("Shop delivered today", -1000, null);
+        Account business = accounts.addManual("Company", Scope.BUSINESS, Kind.CURRENT, "NL94XMPL0000000003");
+        try {
+            transactions.deliver(business.id(), Source.CSV, List.of(new DeliveredTransaction(accounts.today(), null, -700, "EUR", "Example Telecom", null, "Bill",
+                    TransactionStatus.BOOKED, "ref-company", "raw")));
+            jdbc.sql("update account set transactions_delivered_at = '2020-01-02T03:04:05Z' where id = ?").param(business.id()).update();
+            assertThat(call("list_transactions", "{}").get("data").get("last_delivered").stringValue()).startsWith("2020-01-02");
+            assertThat(call("list_transactions", "{\"scope\":\"private\"}").get("data").get("last_delivered").stringValue()).doesNotStartWith("2020");
+        } finally {
+            accounts.archive(business.id());
+        }
     }
 
     private static long cents(String amount) {
@@ -303,6 +321,7 @@ class AssistantConnectionTest {
         assertThat(refused("get_month", "{\"month\":\"" + LocalDate.now().plusYears(2).toString().substring(0, 7) + "\"}")).contains("not begun");
         assertThat(refused("get_spending_per_month", "{\"from\":\"2000-01\"}")).contains("36");
         assertThat(refused("get_category", "{\"category\":999999}")).contains("no category");
+        assertThat(refused("get_category", "{}")).contains("category is missing");
         assertThat(refused("set_note", "{\"transaction_id\":1}")).contains("note");
         assertThat(errorCode(send(key, message("tools/call", "{\"name\":\"delete_everything\"}")))).isEqualTo(-32602);
     }
@@ -331,6 +350,79 @@ class AssistantConnectionTest {
         assertThat(categories.assignment(chosen).categoryName()).isEqualTo("Shopping");
         assertThat(categories.assignment(later).categoryName()).as("the owner's own choice stays").isEqualTo("Shopping");
         assertThat(refused("undo_change", "{\"change_id\":" + done.get("change_id").longValue() + "}")).contains("Nothing was put back");
+    }
+
+    /** Many payments of one shop: put back one by one, the app would file each again from the choices that still stand. */
+    @Test
+    void manyPaymentsOfOnePayeeGoBackWithWhatTheAppFiledBecauseOfThem() throws Exception {
+        long own = pay("Shop of many", -500, null);
+        categories.setHand(own, groceries);
+        List<Long> set = new ArrayList<>();
+        for (int i = 0; i < 6; i++) {
+            set.add(pay("Shop of many", -1000 - i, null));
+        }
+        long skipped = set.getFirst();
+        categories.skip(skipped);
+        long filed = pay("Shop of many", -9900, null);
+        assertThat(categories.assignment(filed).has()).isFalse();
+
+        JsonNode done = call("set_category", "{\"transaction_ids\":" + set + ",\"category\":" + groceries + "}");
+        assertThat(done.get("also_filed").intValue()).isEqualTo(1);
+        assertThat(done.has("rows")).as("only what an assistant can use").isFalse();
+        assertThat(done.get("transaction_ids").size()).isEqualTo(6);
+        assertThat(categories.assignment(filed).how()).isEqualTo(Assignment.How.FILED);
+
+        assertThat(call("undo_change", "{\"change_id\":" + done.get("change_id").longValue() + "}").get("put_back").intValue()).isEqualTo(6);
+        for (long id : set) {
+            assertThat(categories.assignment(id).has()).isFalse();
+        }
+        assertThat(categories.assignment(filed).has()).isFalse();
+        assertThat(categories.skipped(skipped)).as("left uncategorised by the owner, as before").isTrue();
+        assertThat(categories.assignment(own).how()).isEqualTo(Assignment.How.HAND);
+    }
+
+    @Test
+    void whatTheOwnerDidAfterwardsStaysAlsoWhenItLooksTheSame() throws Exception {
+        long again = pay("Shop chosen again", -1000, null);
+        JsonNode set = call("set_category", "{\"transaction_ids\":[" + again + "],\"category\":" + groceries + "}");
+        categories.setHand(again, groceries); // the owner agrees, in so many words
+        assertThat(refused("undo_change", "{\"change_id\":" + set.get("change_id").longValue() + "}")).contains("Nothing was put back");
+        assertThat(categories.assignment(again).categoryName()).isEqualTo("Groceries");
+
+        long left = pay("Shop left alone", -1000, null);
+        categories.setHand(left, shopping);
+        JsonNode automatic = call("set_category", "{\"transaction_ids\":[" + left + "],\"category\":\"automatic\"}");
+        categories.skip(left);
+        assertThat(refused("undo_change", "{\"change_id\":" + automatic.get("change_id").longValue() + "}")).contains("Nothing was put back");
+        assertThat(categories.skipped(left)).isTrue();
+
+        JsonNode added = call("add_category", "{\"name\":\"Games\"}");
+        categories.rename(added.get("category_id").longValue(), "Sport");
+        assertThat(refused("undo_change", "{\"change_id\":" + added.get("change_id").longValue() + "}")).contains("Nothing was put back");
+        assertThat(id("Sport")).isEqualTo(added.get("category_id").longValue());
+
+        long example = pay("Shop with an own rule", -1000, null);
+        JsonNode rule = call("add_rule", "{\"transaction_id\":" + example + ",\"category_id\":" + groceries + "}");
+        long ruleId = rule.get("rule_id").longValue();
+        categories.updateRule(ruleId, new CategoryService.RuleInput("Shop with an own", null, null, null, Scope.PRIVATE, null, shopping));
+        assertThat(refused("undo_change", "{\"change_id\":" + rule.get("change_id").longValue() + "}")).contains("Nothing was put back");
+        assertThat(categories.rules()).anyMatch(one -> one.id() == ruleId);
+        categories.deleteRule(ruleId);
+    }
+
+    @Test
+    void noneAndAutomaticArePutBackToTheChoiceOfBefore() throws Exception {
+        long payment = pay("Shop of two choices", -1000, null);
+        categories.setHand(payment, shopping);
+        JsonNode none = call("set_category", "{\"transaction_ids\":[" + payment + "],\"category\":\"none\"}");
+        assertThat(categories.assignment(payment).how()).isEqualTo(Assignment.How.NONE_BY_HAND);
+        JsonNode automatic = call("set_category", "{\"transaction_ids\":[" + payment + "],\"category\":\"automatic\"}");
+        assertThat(categories.assignment(payment).has()).isFalse();
+
+        call("undo_change", "{\"change_id\":" + automatic.get("change_id").longValue() + "}");
+        assertThat(categories.assignment(payment).how()).isEqualTo(Assignment.How.NONE_BY_HAND);
+        call("undo_change", "{\"change_id\":" + none.get("change_id").longValue() + "}");
+        assertThat(categories.assignment(payment).categoryName()).isEqualTo("Shopping");
     }
 
     @Test

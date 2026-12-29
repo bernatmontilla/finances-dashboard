@@ -203,7 +203,7 @@ parts, page patterns) is in [DESIGN.md](DESIGN.md), with pictures in `design/`.
   *read only* or *read and edit*, with a key that is shown once (`docs/decisions/ai-assistant.md`).
 - It reads the figures the pages show, with their age, and the transactions. Account numbers are masked.
 - With *read and edit* it sets categories, adds rules and categories, renames categories, writes notes and sets budgets. Each change is listed in Settings
-  and can be put back there; what the owner changed since then stays.
+  and can be put back there; what the owner changed since then stays, and so does an added category that is in use.
 - It never moves money, deletes transactions or accounts, or touches bank links and settings.
 
 ## What must always hold

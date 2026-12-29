@@ -10,6 +10,7 @@
     <div th:replace="~{fragments :: settingsTabs('assistant')}"></div>
     <p class="purpose" th:text="#{assistant.purpose}"></p>
     <p th:replace="~{fragments :: error}"></p>
+    <p th:if="${refusedChange != null}" class="error" role="alert" th:text="#{assistant.undo.changed(${refusedChange})}"></p>
     <p th:if="${notice != null}" class="notice" role="status" th:text="#{${notice}}"></p>
 
     <section id="access">
@@ -31,7 +32,7 @@
         </p>
       </form>
 
-      <div th:if="${key != null}" class="card" id="key">
+      <div th:if="${key != null}" id="key">
         <h2 th:text="#{assistant.key.title}"></h2>
         <p class="notice warning" role="status" th:text="#{assistant.key.once}"></p>
         <ol class="steps">
@@ -59,14 +60,15 @@
         </form>
         <form method="post" th:action="@{/settings/assistant/key}">
           <input type="hidden" name="level" th:value="${level}">
-          <p class="muted" th:text="#{assistant.newKey.effect}"></p>
+          <p class="muted" id="new-key-effect" th:text="#{assistant.newKey.effect}"></p>
           <p class="actions">
-            <button type="submit" class="outlined" th:text="#{assistant.newKey}"></button>
+            <button type="submit" class="outlined" aria-describedby="new-key-effect" th:text="#{assistant.newKey}"></button>
           </p>
         </form>
         <form method="post" th:action="@{/settings/assistant/off}">
+          <p class="muted" id="off-effect" th:text="#{assistant.switchOff.effect}"></p>
           <p class="actions">
-            <button type="submit" class="outlined" th:text="#{assistant.switchOff}"></button>
+            <button type="submit" class="destructive" aria-describedby="off-effect" th:text="#{assistant.switchOff}"></button>
           </p>
         </form>
       </details>

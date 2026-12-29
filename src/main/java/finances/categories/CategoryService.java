@@ -690,6 +690,134 @@ public class CategoryService {
         fileFamiliarAfterChoice();
     }
 
+    // ----- choices exactly as they are stored, to put one back (docs/decisions/ai-assistant.md)
+
+    /** What the owner chose for a transaction, or that there is no choice. */
+    public enum ChoiceKind {
+        CATEGORY, NO_CATEGORY, LEFT, NONE
+    }
+
+    /**
+     * The stored choice of one transaction.
+     *
+     * @param categoryId the chosen category; without a choice, the one the app filed it under by itself, or null
+     * @param at when it was chosen, as it is stored; null without a choice
+     */
+    public record StoredChoice(ChoiceKind kind, Long categoryId, String at) {
+
+        /** The same choice, made at the same moment. What the app filed by itself in the meantime is no choice. */
+        public boolean same(StoredChoice other) {
+            return kind == other.kind && Objects.equals(at, other.at) && (kind == ChoiceKind.NONE || Objects.equals(categoryId, other.categoryId));
+        }
+    }
+
+    /** One transaction whose choice went from {@code before} to {@code after}. */
+    public record ChoiceChange(long transactionId, StoredChoice before, StoredChoice after) {
+    }
+
+    /** The transactions that got this category by hand at exactly this moment: the time every row of one write shares. */
+    public List<Long> chosenAt(Instant at, long categoryId) {
+        return jdbc.sql("select transaction_id from transaction_category where set_at = ? and category_id = ? order by transaction_id").params(at.toString(), categoryId)
+                .query(Long.class).list();
+    }
+
+    /** The stored choices of these transactions; one that does not exist is left out. */
+    public Map<Long, StoredChoice> storedChoices(Collection<Long> ids) {
+        Map<Long, StoredChoice> found = new LinkedHashMap<>();
+        for (long id : ids) {
+            jdbc.sql("""
+                            select h.category_id, h.set_at, m.set_at as none_at, s.set_at as left_at, case when t.rule_id is null then t.rule_category_id end as filed
+                            from transactions t left join transaction_category h on h.transaction_id = t.id
+                              left join transaction_no_category m on m.transaction_id = t.id left join transaction_review_skip s on s.transaction_id = t.id
+                            where t.id = ?
+                            """)
+                    .param(id)
+                    .query((rs, n) -> {
+                        long category = rs.getLong("category_id");
+                        if (!rs.wasNull()) {
+                            return new StoredChoice(ChoiceKind.CATEGORY, category, rs.getString("set_at"));
+                        }
+                        if (rs.getString("none_at") != null) {
+                            return new StoredChoice(ChoiceKind.NO_CATEGORY, null, rs.getString("none_at"));
+                        }
+                        if (rs.getString("left_at") != null) {
+                            return new StoredChoice(ChoiceKind.LEFT, null, rs.getString("left_at"));
+                        }
+                        long filed = rs.getLong("filed");
+                        return new StoredChoice(ChoiceKind.NONE, rs.wasNull() ? null : filed, null);
+                    })
+                    .optional().ifPresent(choice -> found.put(id, choice));
+        }
+        return found;
+    }
+
+    /**
+     * Puts choices back exactly as they were, all in one step, so that none of them is judged beside the ones that are still to be put back. A transaction
+     * whose choice is not the one of {@code after} any more was changed by the owner since and is left alone (hard rule 10), and so is one that became a
+     * split, a transfer or a repayment, and one whose category of before is gone or belongs to the other scope now. What the app filed by itself because of the
+     * change ({@code filed}, under {@code filedAs}) goes back to the inbox. Returns how many choices were put back. The caller files what waits afterwards
+     * ({@link #fileWaiting}).
+     */
+    public synchronized int putBack(List<ChoiceChange> changes, Collection<Long> filed, Long filedAs) {
+        Integer done = inTransaction.execute(status -> {
+            for (long id : filed) {
+                jdbc.sql("update transactions set rule_category_id = null where id = ? and rule_id is null and rule_category_id = ?").params(id, filedAs).update();
+            }
+            List<CategoryRule> rules = rules();
+            Map<Long, Category> byId = categoriesById();
+            int count = 0;
+            for (ChoiceChange change : changes) {
+                long id = change.transactionId();
+                StoredChoice now = storedChoices(List.of(id)).get(id);
+                if (now != null && now.same(change.after()) && mayPutBack(id, change.before(), byId)) {
+                    restore(id, change.before(), rules, byId);
+                    count++;
+                }
+            }
+            return count;
+        });
+        LOG.info("Put back {} choices of a category", done);
+        return done == null ? 0 : done;
+    }
+
+    private boolean mayPutBack(long id, StoredChoice before, Map<Long, Category> byId) {
+        String scope = jdbc.sql("""
+                        select a.scope from transactions t join account a on a.id = t.account_id where t.id = ? and t.is_transfer = 0
+                          and not exists (select 1 from transaction_split sp where sp.transaction_id = t.id)
+                          and not exists (select 1 from advance_settlement r where r.transaction_id = t.id)
+                        """)
+                .param(id).query(String.class).optional().orElse(null);
+        Category category = before.categoryId() == null ? null : byId.get(before.categoryId());
+        return scope != null && (before.kind() != ChoiceKind.CATEGORY || category != null && category.appliesTo(Scope.parse(scope)));
+    }
+
+    private void restore(long id, StoredChoice before, List<CategoryRule> rules, Map<Long, Category> byId) {
+        jdbc.sql("delete from transaction_category where transaction_id = ?").param(id).update();
+        jdbc.sql("delete from transaction_no_category where transaction_id = ?").param(id).update();
+        jdbc.sql("delete from transaction_review_skip where transaction_id = ?").param(id).update();
+        switch (before.kind()) {
+            case CATEGORY -> jdbc.sql("insert into transaction_category (transaction_id, category_id, set_at) values (?, ?, ?)")
+                    .params(id, before.categoryId(), before.at()).update();
+            case NO_CATEGORY -> {
+                jdbc.sql("insert into transaction_no_category (transaction_id, set_at) values (?, ?)").params(id, before.at()).update();
+                jdbc.sql("update transactions set rule_category_id = null, rule_id = null, rules_checked = 1 where id = ?").param(id).update();
+            }
+            case LEFT, NONE -> {
+                if (before.kind() == ChoiceKind.LEFT) {
+                    jdbc.sql("insert into transaction_review_skip (transaction_id, set_at) values (?, ?)").params(id, before.at()).update();
+                }
+                // As the row was: the rules decide, and without a match the category the app had filed it under.
+                jdbc.sql("update transactions set rule_category_id = ?, rule_id = null where id = ?")
+                        .params(Arrays.asList(before.categoryId() != null && byId.containsKey(before.categoryId()) ? before.categoryId() : null, id)).update();
+                jdbc.sql(ROW_SELECT + " where t.id = ? and t.clean_version is not null").param(id).query(CategoryService::row).optional().ifPresent(row -> {
+                    Outcome outcome = outcome(rules, byId, row);
+                    jdbc.sql("update transactions set rule_category_id = ?, rule_id = ?, rules_checked = 1 where id = ?")
+                            .params(Arrays.asList(outcome.categoryId(), outcome.ruleId(), id)).update();
+                });
+            }
+        }
+    }
+
     // ----- rows whose chosen category would not fit a new scope of their account (issue #358)
 
     /** One row whose hand choice or split holds a category of the other scope: {@code categories} are the names that do not fit. */

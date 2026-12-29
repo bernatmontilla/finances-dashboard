@@ -62,6 +62,8 @@ class AssistantReads {
     /** The most payees listed for a month or a category; the rest is counted. */
     static final int MAX_PAYEES = 40;
     private static final int MAX_PAGE = 100_000;
+    /** What every spending figure is about; business spending is only in the transactions. */
+    private static final String COVERS = "private spending, also when paid from the business; not what the business spent for itself";
 
     private final AccountService accounts;
     private final TransactionService transactions;
@@ -144,7 +146,7 @@ class AssistantReads {
                 "net_worth", total.known() ? Answer.of("amount", amount(total.cents()), "oldest_part", worth.oldest().map(LocalDate::toString).orElse(null),
                         "out_of_date", worth.anyStale(), "accounts_without_balance", worth.figures().unknown().isEmpty() ? null : worth.figures().unknown())
                         : Answer.of("not_known", word(total.status())),
-                "spending_this_month", month.any() ? Answer.of(
+                "spending_this_month", month.any() ? Answer.of("covers", COVERS,
                         "everyday", amount(everyday.totalCents()), "usual_by_this_day", amount(everyday.totalAverageCents()),
                         "bills", amount(month.bills().spentCents()),
                         "well_above_usual", month.high().stream().map(one -> Answer.of("category_id", one.categoryId(), "category", one.name(),
@@ -209,9 +211,16 @@ class AssistantReads {
             });
             return Answer.of("category_id", entry.getKey(), "category", name(known, entry.getKey()), "total", amount(entry.getValue()), "per_month", spent);
         }).toList();
-        return Answer.of("from", from.toString(), "to", to.toString(), "running_month", to.equals(current) ? current.toString() : null,
-                "first_transaction_of_each_account", transactions.firstBooked().values().stream().map(LocalDate::toString).sorted().distinct().toList(),
+        return Answer.of("from", from.toString(), "to", to.toString(), "running_month", to.equals(current) ? current.toString() : null, "covers", COVERS,
+                "accounts_start", starts(),
                 "total_per_month", perMonth, "categories", rows, "data", data(budgets.basis()));
+    }
+
+    /** From when each private account has transactions: a month before that misses what was paid from it. */
+    private List<Map<String, Object>> starts() {
+        Map<Long, LocalDate> first = transactions.firstBooked();
+        return accounts.everyAccount().stream().filter(account -> account.scope() == Scope.PRIVATE && first.containsKey(account.id()))
+                .map(account -> Answer.of("account", account.name(), "first_transaction", first.get(account.id()).toString())).toList();
     }
 
     /** By hand, because the map of a month without spending refuses the question for a missing category. */
@@ -247,7 +256,7 @@ class AssistantReads {
         if (result.noCategory().spentCents() != 0) {
             lines.add(line(result.noCategory()));
         }
-        return Answer.of("month", month.toString(), "running", review.soFar(), "months_in_usual", result.averageMonths(),
+        return Answer.of("month", month.toString(), "running", review.soFar(), "covers", COVERS, "months_in_usual", result.averageMonths(),
                 "spent", amount(result.totalSpentCents()), "usual", amount(result.totalAverageCents()),
                 "everyday", amount(payees.everyday().totalCents()), "everyday_usual", amount(payees.everyday().totalAverageCents()),
                 "bills", amount(payees.bills().spentCents()),
@@ -276,12 +285,15 @@ class AssistantReads {
 
     Map<String, Object> category(Arguments given) {
         Long id = categoryOr(given, "none");
+        if (id == null) {
+            throw new ToolRefused("category is missing.");
+        }
         YearMonth month = begun(given);
-        MonthlyReviewService.CategoryMonth found = reviews.category(month, id != null && id < 0 ? null : id, freshness.staleOfBasis())
+        MonthlyReviewService.CategoryMonth found = reviews.category(month, id < 0 ? null : id, freshness.staleOfBasis())
                 .orElseThrow(() -> new ToolRefused("There is no category with that id."));
         Map<String, Object> months = new LinkedHashMap<>();
         found.months().months().forEach(each -> each.spentCents().ifPresent(cents -> months.put(each.month().toString(), amount(cents))));
-        return Answer.of("category_id", found.categoryId(), "category", found.categoryId() == null ? "(no category)" : found.name(), "month", month.toString(),
+        return Answer.of("category_id", found.categoryId(), "category", found.categoryId() == null ? "(no category)" : found.name(), "covers", COVERS, "month", month.toString(),
                 "running", found.soFar(), "spent", amount(found.line().spentCents()), "usual", amount(found.line().averageCents()),
                 "bills_in_it", amount(found.bills().spentCents()), "payees", payees(found.payees()), "more_payees", more(found.payees()),
                 "whole_months", months, "usual_whole_month", amount(found.months().usualCents()), "incomplete", gaps(found.gaps()), "data", data(found.basis()));
@@ -310,7 +322,14 @@ class AssistantReads {
         TransactionPage found = transactions.search(filter, page - 1);
         TransactionTotals totals = transactions.totals(filter);
         return Answer.of("found", totals.count(), "not_booked_yet", totals.pendingCount(), "own_transfers", totals.transferCount(), "money_in", amount(totals.incoming()),
-                "money_out", amount(totals.outgoing()), "page", page, "more", found.hasNext(), "transactions", rows(found.items()), "data", data(budgets.basis()));
+                "money_out", amount(totals.outgoing()), "page", page, "more", found.hasNext(), "transactions", rows(found.items()), "data", data(basisOf(filter)));
+    }
+
+    /** The age of every account the filter looks at, private and business alike. */
+    private Optional<FixedCostBasis> basisOf(TransactionFilter filter) {
+        Set<Long> looked = accounts.everyAccount().stream().filter(account -> filter.accountId() == null ? !account.archived() : filter.accountId() == account.id())
+                .filter(account -> filter.scope() == null || filter.scope() == account.scope()).map(Account::id).collect(Collectors.toSet());
+        return FixedCostBasis.of(looked, transactions.accountsThatDeliver(), transactions.lastDelivered());
     }
 
     private List<Map<String, Object>> rows(List<Transaction> items) {
@@ -419,6 +438,6 @@ class AssistantReads {
 
     Map<String, Object> changes(Arguments given) {
         return Answer.of("changes", changes.newest(given.page("limit", 20, 200)).stream().map(change -> Answer.of("change_id", change.id(), "at", change.at().toString(),
-                "what", change.tool(), "detail", AssistantTools.plain(change.detail()), "put_back", change.undone())).toList());
+                "what", change.tool(), "detail", AssistantEdits.shown(AssistantTools.plain(change.detail())), "put_back", change.undone())).toList());
     }
 }

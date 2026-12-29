@@ -834,6 +834,11 @@ public class TransactionService {
                 .list();
     }
 
+    /** The transactions {@link #filedCount} counts, so that a caller can tell which ones a step filed. */
+    public List<Long> filedIds() {
+        return jdbc.sql("select t.id from transactions t where " + FILED_WHERE).query(Long.class).list();
+    }
+
     /** How many transactions were filed automatically: what the transactions page lists with that filter. */
     public long filedCount() {
         return jdbc.sql("select count(*) from transactions t where " + FILED_WHERE).query(Long.class).single();

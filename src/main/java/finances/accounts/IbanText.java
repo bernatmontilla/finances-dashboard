@@ -1,5 +1,6 @@
 package finances.accounts;
 
+import java.util.BitSet;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -28,61 +29,53 @@ public final class IbanText {
     }
 
     public static boolean isIn(String text) {
-        return text != null && next(text, 0) != null;
+        return text != null && !found(text).isEmpty();
     }
 
     /** The text with every account number replaced by {@link #MASK}; null stays null. */
     public static String mask(String text) {
-        if (text == null) {
-            return null;
+        BitSet found = text == null ? new BitSet() : found(text);
+        if (found.isEmpty()) {
+            return text;
         }
         StringBuilder masked = new StringBuilder();
         int from = 0;
-        for (Found found = next(text, 0); found != null; found = next(text, from)) {
-            masked.append(text, from, found.start()).append(MASK);
-            from = found.end();
+        for (int start = found.nextSetBit(0); start >= 0; start = found.nextSetBit(from)) {
+            masked.append(text, from, start).append(MASK);
+            from = found.nextClearBit(start);
         }
-        return from == 0 ? text : masked.append(text, from, text.length()).toString();
-    }
-
-    private record Found(int start, int end) {
-    }
-
-    /** The first one from here on, in either way of writing. */
-    private static Found next(String text, int from) {
-        Found usual = usual(text, from);
-        Found gapped = gapped(text, from);
-        return usual == null || gapped != null && gapped.start() <= usual.start() ? gapped : usual;
-    }
-
-    private static Found usual(String text, int from) {
-        Matcher matcher = SHAPE.matcher(text);
-        int at = from;
-        while (matcher.find(at)) {
-            if (matcher.group().substring(4).chars().filter(IbanText::digit).count() >= MIN_DIGITS) {
-                return new Found(matcher.start(), matcher.end());
-            }
-            at = matcher.start() + 1;
-        }
-        return null;
+        return masked.append(text, from, text.length()).toString();
     }
 
     /**
-     * With spaces, dots or dashes anywhere ({@code NL51 XMPL 0000000001}). The gaps make many ordinary texts look alike, so this one must be exactly as long as
-     * an IBAN of its country is, and end there.
+     * Every character that is part of something shaped like an IBAN. It looks from every place, also inside one that was found: ordinary text before a number
+     * can look like the start of another one, and must not hide the rest of the real one.
      */
-    private static Found gapped(String text, int from) {
-        Matcher matcher = START.matcher(text);
-        int at = from;
-        while (matcher.find(at)) {
-            int left = IbanLengths.of(text.substring(matcher.start(), matcher.start() + 2)) - 4;
-            int end = left > 0 ? end(text, matcher.end(), left) : -1;
-            if (end > 0) {
-                return new Found(matcher.start(), end);
+    private static BitSet found(String text) {
+        BitSet found = new BitSet();
+        Matcher usual = SHAPE.matcher(text);
+        Matcher start = START.matcher(text);
+        for (int at = 0; at < text.length(); at++) {
+            if (usual.region(at, text.length()).lookingAt() && usual.group().substring(4).chars().filter(IbanText::digit).count() >= MIN_DIGITS) {
+                found.set(at, usual.end());
             }
-            at = matcher.start() + 1;
+            if (start.region(at, text.length()).lookingAt()) {
+                int end = gapped(text, at, start.end());
+                if (end > 0) {
+                    found.set(at, end);
+                }
+            }
         }
-        return null;
+        return found;
+    }
+
+    /**
+     * Where one ends that has spaces, dots or dashes anywhere ({@code NL51 XMPL 0000000001}), or -1. The gaps make many ordinary texts look alike, so this one
+     * must be exactly as long as an IBAN of its country is, and end there.
+     */
+    private static int gapped(String text, int country, int afterCheckDigits) {
+        int left = IbanLengths.of(text.substring(country, country + 2)) - 4;
+        return left > 0 ? end(text, afterCheckDigits, left) : -1;
     }
 
     /** Where the {@code left} letters and digits after the check digits end; -1 when they are not there, hold too few digits or go on. */

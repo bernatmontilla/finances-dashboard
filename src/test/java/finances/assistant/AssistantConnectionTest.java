@@ -65,6 +65,8 @@ class AssistantConnectionTest {
     @Autowired
     AssistantChanges changes;
     @Autowired
+    AssistantEdits edits;
+    @Autowired
     AccountService accounts;
     @Autowired
     TransactionService transactions;
@@ -379,6 +381,24 @@ class AssistantConnectionTest {
         assertThat(categories.assignment(filed).has()).isFalse();
         assertThat(categories.skipped(skipped)).as("left uncategorised by the owner, as before").isTrue();
         assertThat(categories.assignment(own).how()).isEqualTo(Assignment.How.HAND);
+    }
+
+    /** An edit and an undo at the same moment wait for each other in turn, never both at once. */
+    @Test
+    @org.junit.jupiter.api.Timeout(value = 60, threadMode = org.junit.jupiter.api.Timeout.ThreadMode.SEPARATE_THREAD)
+    void editsAndUndosAtTheSameTimeAllFinish() throws Exception {
+        long payment = pay("Shop at the same time", -1000, null);
+        try (var pool = java.util.concurrent.Executors.newFixedThreadPool(6)) {
+            List<java.util.concurrent.Future<?>> running = new ArrayList<>();
+            for (int i = 0; i < 60; i++) {
+                int each = i;
+                running.add(pool.submit(() -> each % 2 == 0 ? result("set_category", "{\"transaction_ids\":[" + payment + "],\"category\":" + (each % 4 == 0 ? groceries : shopping) + "}")
+                        : edits.undo(changes.newest(1).stream().mapToLong(AssistantChanges.Change::id).findFirst().orElse(0))));
+            }
+            for (var one : running) {
+                one.get(20, java.util.concurrent.TimeUnit.SECONDS);
+            }
+        }
     }
 
     @Test

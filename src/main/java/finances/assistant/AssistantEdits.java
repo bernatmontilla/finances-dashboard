@@ -40,7 +40,7 @@ public class AssistantEdits {
     private static final String NONE = "none";
     /** Kept to put a change back, and in no answer: each transaction with its choice before and after, the ones the app filed, and a rule as it was made. */
     static final String ROWS = "rows";
-    static final String FILED = "filed_ids";
+    static final String FILED = "filed";
     static final String RULE = "rule";
 
     private final TransactionService transactions;
@@ -61,6 +61,7 @@ public class AssistantEdits {
     /**
      * A change and the note of it are stored together or not at all, so there is no change that cannot be put back. The category service is locked first: it
      * locks itself for every write, and a page that waits for the database inside that lock would otherwise wait for this step while this step waits for it.
+     * It is the only lock here: with a second one, an edit and an undo at the same moment could each hold the one the other needs.
      */
     <T> T together(Supplier<T> step) {
         synchronized (categories) {
@@ -68,7 +69,7 @@ public class AssistantEdits {
         }
     }
 
-    synchronized Map<String, Object> setCategory(Arguments given) {
+    Map<String, Object> setCategory(Arguments given) {
         List<Long> ids = given.numbers("transaction_ids");
         if (ids.isEmpty() || ids.size() > TransactionService.PAGE_SIZE) {
             throw new ToolRefused("Give 1 to " + TransactionService.PAGE_SIZE + " transaction_ids.");
@@ -86,7 +87,7 @@ public class AssistantEdits {
             throw new ToolRefused("One of these is a transfer between own accounts, which has no category. Nothing was changed.");
         }
         Map<Long, StoredChoice> before = categories.storedChoices(ids);
-        Set<Long> filed = category == null ? Set.of() : Set.copyOf(transactions.filedIds());
+        Map<Long, Long> filed = transactions.filed();
         if (category != null) {
             categories.setHandForTransactions(ids, category);
         } else {
@@ -107,10 +108,10 @@ public class AssistantEdits {
     }
 
     /** Adds what putting it back needs, and how many other payments the app filed by itself because of it. */
-    private Map<String, Object> withRows(Map<String, Object> detail, Map<Long, StoredChoice> before, Set<Long> filedBefore) {
+    private Map<String, Object> withRows(Map<String, Object> detail, Map<Long, StoredChoice> before, Map<Long, Long> filedBefore) {
         Map<Long, StoredChoice> after = categories.storedChoices(before.keySet());
-        List<Long> filed = detail.get("set") instanceof Long
-                ? transactions.filedIds().stream().filter(id -> !filedBefore.contains(id) && !before.containsKey(id)).toList() : List.of();
+        List<Map<String, Object>> filed = transactions.filed().entrySet().stream().filter(one -> !filedBefore.containsKey(one.getKey()) && !before.containsKey(one.getKey()))
+                .map(one -> Answer.of("id", one.getKey(), "category", one.getValue())).toList();
         if (!filed.isEmpty()) {
             detail.put("also_filed", filed.size());
             detail.put(FILED, filed);
@@ -128,11 +129,11 @@ public class AssistantEdits {
                 text(choice, "at"));
     }
 
-    synchronized Map<String, Object> categoriseOlderPayee(Arguments given) {
+    Map<String, Object> categoriseOlderPayee(Arguments given) {
         long example = given.requiredNumber("transaction_id");
         long category = given.requiredNumber("category_id");
         CategoryService.OlderRows group = categories.olderGroupRows(example).orElseThrow(() -> new ToolRefused("That transaction is in no group of older ones without a category."));
-        Set<Long> filed = Set.copyOf(transactions.filedIds());
+        Map<Long, Long> filed = transactions.filed();
         Instant at = categories.writeTime();
         int count = categories.setHandForOlderGroup(group.scope(), group.key(), category, at).count();
         if (count == 0) {
@@ -143,7 +144,7 @@ public class AssistantEdits {
         return noted("categorise_older_payee", withRows(Answer.of("set", category, "name", categories.category(category).name(), "payee", group.name(), "count", count), before, filed));
     }
 
-    synchronized Map<String, Object> addRule(Arguments given) {
+    Map<String, Object> addRule(Arguments given) {
         Transaction example = transactions.get(given.requiredNumber("transaction_id"));
         long category = given.requiredNumber("category_id");
         String contains = given.text("payee_contains");
@@ -163,20 +164,20 @@ public class AssistantEdits {
                 rule.categoryId(), null, rule.categoryHint()).toString();
     }
 
-    synchronized Map<String, Object> addCategory(Arguments given) {
+    Map<String, Object> addCategory(Arguments given) {
         String scope = given.word("scope", "private", "business", "both");
         Category added = categories.add(given.requiredText("name"), "both".equals(scope) ? null : scope == null ? Scope.PRIVATE : Scope.parse(scope));
         return noted("add_category", Answer.of("category_id", added.id(), "name", added.name()));
     }
 
-    synchronized Map<String, Object> renameCategory(Arguments given) {
+    Map<String, Object> renameCategory(Arguments given) {
         long id = given.requiredNumber("category_id");
         String before = categories.category(id).name();
         Category renamed = categories.rename(id, given.requiredText("name"));
         return noted("rename_category", Answer.of("category_id", id, "name", renamed.name(), "before", before));
     }
 
-    synchronized Map<String, Object> setNote(Arguments given) {
+    Map<String, Object> setNote(Arguments given) {
         long id = given.requiredNumber("transaction_id");
         String note = given.requiredText("note");
         String before = transactions.get(id).note();
@@ -188,7 +189,7 @@ public class AssistantEdits {
         return noted("set_note", Answer.of("transaction_id", id, "note", transactions.get(id).note(), "before", before, "payee", which(id).get("payee"), "date", which(id).get("date")));
     }
 
-    synchronized Map<String, Object> setBudget(Arguments given) {
+    Map<String, Object> setBudget(Arguments given) {
         long id = given.requiredNumber("category_id");
         if (!given.given().has("monthly_limit")) {
             throw new ToolRefused("monthly_limit is missing. Give null to remove the budget.");
@@ -204,7 +205,7 @@ public class AssistantEdits {
                 "before", Answer.amount(before)));
     }
 
-    synchronized Map<String, Object> undo(Arguments given) {
+    Map<String, Object> undo(Arguments given) {
         long id = given.requiredNumber("change_id");
         Undone undone = undo(id);
         if (undone.back() == 0) {
@@ -224,7 +225,7 @@ public class AssistantEdits {
         Map<String, Object> shown = new LinkedHashMap<>(detail);
         shown.keySet().removeAll(Set.of(ROWS, FILED, RULE));
         if (detail.get(ROWS) instanceof List<?> rows) {
-            shown.put("transaction_ids", rows.stream().map(row -> ((Map<?, ?>) row).get("id")).toList());
+            shown.put(rows.size() > TransactionService.PAGE_SIZE ? "first_transaction_ids" : "transaction_ids", rows.stream().limit(TransactionService.PAGE_SIZE).map(row -> ((Map<?, ?>) row).get("id")).toList());
         }
         return shown;
     }
@@ -242,7 +243,7 @@ public class AssistantEdits {
      * Puts one change back and notes that it was. What the owner changed since stays. Nothing happens when there is no such change, when it was put back
      * already and when nothing of it can be put back any more.
      */
-    public synchronized Undone undo(long id) {
+    public Undone undo(long id) {
         Undone undone = together(() -> {
             AssistantChanges.Change change = changes.find(id).orElse(null);
             if (change == null || change.undone()) {
@@ -312,9 +313,9 @@ public class AssistantEdits {
     private Undone undoCategories(JsonNode detail) {
         List<ChoiceChange> rows = new ArrayList<>();
         detail.get(ROWS).forEach(row -> rows.add(new ChoiceChange(row.get("id").longValue(), stored(row.get("before")), stored(row.get("after")))));
-        List<Long> filed = new ArrayList<>();
-        detail.path(FILED).forEach(one -> filed.add(one.longValue()));
-        int back = categories.putBack(rows, filed, detail.get("set").isNumber() ? (Long) detail.get("set").longValue() : null);
+        Map<Long, Long> filed = new LinkedHashMap<>();
+        detail.path(FILED).forEach(one -> filed.put(one.get("id").longValue(), one.get("category").longValue()));
+        int back = categories.putBack(rows, filed);
         return new Undone(back, rows.size() - back);
     }
 

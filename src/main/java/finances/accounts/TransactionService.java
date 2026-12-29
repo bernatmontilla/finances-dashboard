@@ -834,9 +834,12 @@ public class TransactionService {
                 .list();
     }
 
-    /** The transactions {@link #filedCount} counts, so that a caller can tell which ones a step filed. */
-    public List<Long> filedIds() {
-        return jdbc.sql("select t.id from transactions t where " + FILED_WHERE).query(Long.class).list();
+    /** The transactions {@link #filedCount} counts, each with the category it was filed under, so that a caller can tell which ones a step filed. */
+    public Map<Long, Long> filed() {
+        Map<Long, Long> filed = new HashMap<>();
+        jdbc.sql("select t.id, t.rule_category_id from transactions t where " + FILED_WHERE)
+                .query((org.springframework.jdbc.core.RowCallbackHandler) rs -> filed.put(rs.getLong("id"), rs.getLong("rule_category_id")));
+        return filed;
     }
 
     /** How many transactions were filed automatically: what the transactions page lists with that filter. */

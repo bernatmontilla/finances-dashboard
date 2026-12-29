@@ -23,6 +23,15 @@ class IbanTextTest {
         }
     }
 
+    /** "no 12 ..." and "BE 68 ..." read as the start of an IBAN that ends inside the real one. */
+    @Test
+    void whatStandsBeforeANumberDoesNotHideTheRestOfIt() {
+        for (String text : new String[] {"Policy no 12 1234567 NL51 XMPL 0000 0000 01", "ref BE 68 12345678 NL51 XMPL 0000 0000 01",
+                "NL51XMPL0000000001 NL24XMPL0000000002"}) {
+            assertThat(IbanText.mask(text)).as(text).doesNotContain("XMPL").doesNotContain("0000").contains("[account number]");
+        }
+    }
+
     @Test
     void anOrdinaryTextStaysAsItIs() {
         for (String text : new String[] {"", "Corner Grocery 12.34", "AB12 OVER THEN THAT", "2026-12-29", "Order 1234567890", "Paid at 12 December 2026 100.00", "Card 29.12.2026 10:15 no 12 345 678"}) {

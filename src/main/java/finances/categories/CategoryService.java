@@ -755,14 +755,13 @@ public class CategoryService {
      * Puts choices back exactly as they were, all in one step, so that none of them is judged beside the ones that are still to be put back. A transaction
      * whose choice is not the one of {@code after} any more was changed by the owner since and is left alone (hard rule 10), and so is one that became a
      * split, a transfer or a repayment, and one whose category of before is gone or belongs to the other scope now. What the app filed by itself because of the
-     * change ({@code filed}, under {@code filedAs}) goes back to the inbox. Returns how many choices were put back. The caller files what waits afterwards
+     * change ({@code filed}, each with its category) goes back to the inbox. Returns how many choices were put back. The caller files what waits afterwards
      * ({@link #fileWaiting}).
      */
-    public synchronized int putBack(List<ChoiceChange> changes, Collection<Long> filed, Long filedAs) {
+    public synchronized int putBack(List<ChoiceChange> changes, Map<Long, Long> filed) {
         Integer done = inTransaction.execute(status -> {
-            for (long id : filed) {
-                jdbc.sql("update transactions set rule_category_id = null where id = ? and rule_id is null and rule_category_id = ?").params(id, filedAs).update();
-            }
+            filed.forEach((id, filedAs) ->
+                jdbc.sql("update transactions set rule_category_id = null where id = ? and rule_id is null and rule_category_id = ?").params(id, filedAs).update());
             List<CategoryRule> rules = rules();
             Map<Long, Category> byId = categoriesById();
             int count = 0;

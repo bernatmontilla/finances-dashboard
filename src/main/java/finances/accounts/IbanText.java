@@ -60,7 +60,9 @@ public final class IbanText {
             if (usual.region(at, text.length()).lookingAt() && usual.group().substring(4).chars().filter(IbanText::digit).count() >= MIN_DIGITS) {
                 found.set(at, usual.end());
             }
-            if (start.region(at, text.length()).lookingAt()) {
+            // Letters in the middle of one that was found are no new start: they would take the words behind it along.
+            boolean within = at > 0 && found.get(at - 1) && letterOrDigit(text.charAt(at - 1));
+            if (!within && start.region(at, text.length()).lookingAt()) {
                 int end = gapped(text, at, start.end());
                 if (end > 0) {
                     found.set(at, end);
@@ -96,7 +98,11 @@ public final class IbanText {
         for (int i = 0; i < left; i++) {
             int gap = 0;
             while (at < text.length() && gap < WIDEST_GAP && GAPS.indexOf(text.charAt(at)) >= 0) {
+                boolean blank = text.charAt(at) == ' ';
                 at++;
+                while (blank && at < text.length() && text.charAt(at) == ' ') {
+                    at++; // a run of blanks, such as the indent of the next line, is one gap
+                }
                 gap++;
             }
             if (at >= text.length() || !letterOrDigit(text.charAt(at))) {

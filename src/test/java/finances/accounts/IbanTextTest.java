@@ -41,6 +41,14 @@ class IbanTextTest {
     }
 
     @Test
+    void theWordsBehindANumberStay() {
+        for (String written : new String[] {"NL51 XMPL 0000 0000 01", "NL51XMPL0000000001", "NL51 XMPL 0000000001", "NL51-XMPL-0000-0000-01", "NL51 XMPL 0000 \r\n   0000 01"}) {
+            assertThat(IbanText.mask(written + ", paid for Corner Grocery")).as(written).isEqualTo("[account number], paid for Corner Grocery");
+        }
+        assertThat(IbanText.mask("NL51 XMPL 0000 0000 01 paid for Corner Grocery")).startsWith("[account number]").endsWith("for Corner Grocery");
+    }
+
+    @Test
     void anOrdinaryTextStaysAsItIs() {
         for (String text : new String[] {"", "Corner Grocery 12.34", "AB12 OVER THEN THAT", "2026-12-29", "Order 1234567890", "Paid at 12 December 2026 100.00", "Card 29.12.2026 10:15 no 12 345 678"}) {
             assertThat(IbanText.mask(text)).isEqualTo(text);

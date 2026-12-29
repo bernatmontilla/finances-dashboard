@@ -51,7 +51,8 @@ public final class IbanText {
      * Every character that is part of something shaped like an IBAN. It looks from every place, also inside one that was found: ordinary text before a number
      * can look like the start of another one, and must not hide the rest of the real one.
      */
-    private static BitSet found(String text) {
+    private static BitSet found(String original) {
+        String text = spaced(original);
         BitSet found = new BitSet();
         Matcher usual = SHAPE.matcher(text);
         Matcher start = START.matcher(text);
@@ -69,6 +70,16 @@ public final class IbanText {
         return found;
     }
 
+    /** The same text, same length, with every line break, tab and other white space as a plain space, so a number split over lines is found at the same places. */
+    private static String spaced(String text) {
+        StringBuilder spaced = new StringBuilder(text.length());
+        for (int i = 0; i < text.length(); i++) {
+            char c = text.charAt(i);
+            spaced.append(c != ' ' && c != '\u00a0' && c != '\u202f' && Character.isWhitespace(c) ? ' ' : c);
+        }
+        return spaced.toString();
+    }
+
     /**
      * Where one ends that has spaces, dots or dashes anywhere ({@code NL51 XMPL 0000000001}), or -1. The gaps make many ordinary texts look alike, so this one
      * must be exactly as long as an IBAN of its country is, and end there.
@@ -78,7 +89,7 @@ public final class IbanText {
         return left > 0 ? end(text, afterCheckDigits, left) : -1;
     }
 
-    /** Where the {@code left} letters and digits after the check digits end; -1 when they are not there, hold too few digits or go on. */
+    /** Where the {@code left} letters and digits after the check digits end; -1 when they are not there, hold too few digits or go on with a digit (letters glued behind it are text, as for the compact form). */
     private static int end(String text, int from, int left) {
         int at = from;
         int digits = 0;
@@ -94,7 +105,7 @@ public final class IbanText {
             digits += digit(text.charAt(at)) ? 1 : 0;
             at++;
         }
-        return digits < MIN_DIGITS || at < text.length() && letterOrDigit(text.charAt(at)) ? -1 : at;
+        return digits < MIN_DIGITS || at < text.length() && digit(text.charAt(at)) ? -1 : at;
     }
 
     private static boolean digit(int c) {

@@ -23,6 +23,14 @@ class IbanTextTest {
         }
     }
 
+    @Test
+    void oneSplitOverLinesOrTabsOrFollowedByLettersIsMaskedToo() {
+        for (String written : new String[] {"NL51 XMPL\n0000 0000 01", "NL51\tXMPL\t0000\t0000\t01", "NL51\r\nXMPL 0000000001", "NL51-XMPL-0000-0000-01EUR"}) {
+            assertThat(IbanText.mask("From " + written)).as(written).doesNotContain("XMPL").doesNotContain("0000").contains("[account number]");
+            assertThat(IbanText.isIn(written)).as(written).isTrue();
+        }
+    }
+
     /** "no 12 ..." and "BE 68 ..." read as the start of an IBAN that ends inside the real one. */
     @Test
     void whatStandsBeforeANumberDoesNotHideTheRestOfIt() {

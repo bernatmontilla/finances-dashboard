@@ -108,7 +108,7 @@ class FormStylePagesTest {
     @Test
     void everyPageOfSettingsStartsWithItsTabsAndOneLineOnWhatItIsForAndEverySourceSectionToo() throws Exception {
         Pattern tabsThenPurpose = Pattern.compile("(?s)</h1>\\s*<div class=\"tabs\"[^>]*>.*?</div>\\s*<p class=\"purpose\">[^<]+</p>");
-        for (String path : new String[] {"/settings/sources", "/settings/notifications", "/settings/backup", "/settings/appearance"}) {
+        for (String path : new String[] {"/settings/sources", "/settings/notifications", "/settings/backup", "/settings/assistant", "/settings/appearance"}) {
             assertThat(get(path).body()).as(path).containsPattern(tabsThenPurpose);
         }
         String page = get("/settings/sources").body();

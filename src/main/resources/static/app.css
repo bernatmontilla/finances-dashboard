@@ -1187,6 +1187,8 @@ main.sections > section { margin: var(--space-4) 0; }
   ul.categories { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 var(--space-5); align-items: start; }
 }
 .tabs .tab-count { margin-left: var(--space-2); font-variant-numeric: tabular-nums; }
+/* On a laptop there is room for a second row, so no tab of a long row (Settings has seven) is half out of sight. */
+@media (min-width: 64rem) { .tabs { flex-wrap: wrap; } }
 
 /* A decision card: an amber border, a small label with a sign, the name, one sentence, two or three buttons that answer it. */
 .decision-card { background: var(--surface); border: 2px solid var(--attention); border-radius: var(--radius-card); padding: var(--card-padding); margin: var(--space-3) 0; min-width: 0; overflow-wrap: anywhere; }
@@ -1765,6 +1767,11 @@ table.year-categories .amount, .reservation-standing .amount { white-space: norm
 .phone-name { display: block; width: fit-content; max-width: 100%; margin: var(--space-2) 0; padding: var(--space-2) var(--space-3); border: 1px solid var(--line); border-radius: var(--radius-control);
   font-size: var(--text-base); overflow-wrap: anywhere; user-select: all; }
 .steps .button { display: flex; width: fit-content; margin: var(--space-2) 0; }
+/* What the AI assistant changed: the sentence with its time below it, and the button that puts it back beside it, or below it when there is no room. */
+.assistant-changes li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2) var(--space-4); }
+.assistant-changes li > :first-child { flex: 1 1 14rem; min-width: 0; overflow-wrap: anywhere; }
+.assistant-changes li > :first-child .muted { display: block; }
+.assistant-changes li:last-child { border-bottom: 0; }
 /* A long amount (HUF 1,234,567.89) as the big figure of a card, at every width: smaller by its length, so it stays inside the card on a phone (RegionalText.fit). */
 .headline-number.amount.long, .spent-number.amount.long { font-size: min(var(--headline-size-phone), 13cqi); }
 .headline-number.amount.longest, .spent-number.amount.longest { font-size: min(var(--headline-size-phone), 9cqi); }

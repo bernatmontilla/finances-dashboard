@@ -181,7 +181,7 @@ class LayoutPagesTest {
 
         assertThat(hrefs).containsExactly("#content", "#content", "/", "/review", "/transactions", "/budgets", "/wealth", "/wealth", "/accounts", "/goals", "/runway",
                 "/monthly-review", "/monthly-review", "/yearly-review", "/settings", "/categories", "/transfers/own-ibans", "/settings/sources", "/settings/notifications",
-                "/settings/backup", "/settings/appearance", "#menu");
+                "/settings/backup", "/settings/assistant", "/settings/appearance", "#menu");
         assertThat(nav(get("/").body())).doesNotContain("menu-plan");
         assertThat(get("/").body()).contains("<main id=\"content\">").satisfies(PageAssertions.ONLY_THE_APP_SCRIPT);
     }
@@ -194,11 +194,11 @@ class LayoutPagesTest {
         assertThat(group).as("Settings is a group of the menu").isPositive();
         String settings = menu.substring(group);
         assertThat(settings).containsSubsequence(">Settings</a>", ">Categories and rules<", ">Transfers and own IBANs<", ">Bank and sources<", ">Notifications<",
-                ">Backup and export<", ">Appearance<");
+                ">Backup and export<", ">AI assistant<", ">Appearance<");
         assertThat(count(settings, "<ul>")).as("one list of sections").isEqualTo(1);
         // Every tab the menu names is a page that marks Settings with "true" and itself, as the tab, with the one "page" (issue #730).
         String[][] tabs = {{"/categories", "Categories and rules"}, {"/transfers/own-ibans", "Transfers and own IBANs"}, {"/settings/sources", "Bank and sources"},
-                {"/settings/notifications", "Notifications"}, {"/settings/backup", "Backup and export"}, {"/settings/appearance", "Appearance"}};
+                {"/settings/notifications", "Notifications"}, {"/settings/backup", "Backup and export"}, {"/settings/assistant", "AI assistant"}, {"/settings/appearance", "Appearance"}};
         for (String[] tab : tabs) {
             String page = get(tab[0]).body();
             assertThat(count(page, "aria-current=\"page\"")).as(tab[0]).isEqualTo(1);
@@ -303,19 +303,19 @@ class LayoutPagesTest {
     }
 
     @Test
-    void settingsOpensAShortMenuOfItsPagesAndTheTabsAreOneRowOfSixOnEveryPageThatIsATab() throws Exception {
+    void settingsOpensAShortMenuOfItsPagesAndTheTabsAreOneRowOfSevenOnEveryPageThatIsATab() throws Exception {
         HttpResponse<String> settings = get("/settings");
         assertThat(settings.statusCode()).as("a page of its own again: the menu, not the first tab").isEqualTo(200);
         String menu = settings.body().substring(settings.body().indexOf("<ul class=\"settings-menu"), settings.body().indexOf("</ul>", settings.body().indexOf("<ul class=\"settings-menu")));
         assertThat(menu).containsSubsequence("href=\"/categories\"", "href=\"/transfers/own-ibans\"", "href=\"/settings/sources\"", "href=\"/settings/notifications\"",
-                "href=\"/settings/backup\"", "href=\"/settings/appearance\"");
-        assertThat(count(menu, "class=\"muted\"")).as("one line about each").isEqualTo(6);
+                "href=\"/settings/backup\"", "href=\"/settings/assistant\"", "href=\"/settings/appearance\"");
+        assertThat(count(menu, "class=\"muted\"")).as("one line about each").isEqualTo(7);
         assertThat(settings.body()).containsPattern("href=\"/settings\" aria-current=\"true\">Settings</a>");
         String page = get("/categories").body();
         assertThat(page).contains("aria-label=\"Pages of Settings\"").containsPattern("aria-current=\"page\">Categories and rules</a>");
         int tabs = page.indexOf("aria-label=\"Pages of Settings\"");
         String row = page.substring(tabs, page.indexOf("</div>", tabs));
-        for (String href : new String[] {"/categories", "/transfers/own-ibans", "/settings/sources", "/settings/notifications", "/settings/backup", "/settings/appearance"}) {
+        for (String href : new String[] {"/categories", "/transfers/own-ibans", "/settings/sources", "/settings/notifications", "/settings/backup", "/settings/assistant", "/settings/appearance"}) {
             assertThat(row).contains("href=\"" + href + "\"");
         }
         // The map of the old sections: the script sends an old /settings#section link to the page that holds the section now.
@@ -323,7 +323,7 @@ class LayoutPagesTest {
                 .contains("data-moved-private-expenses=\"/settings/sources#private-expenses\"").contains("data-moved-business-fixed-costs=\"/settings/sources#business-fixed-costs\"")
                 .contains("data-moved-forecast=\"/settings/sources#forecast\"").contains("data-moved-notifications=\"/settings/notifications\"")
                 .contains("data-moved-backup=\"/settings/backup\"").contains("data-moved-theme=\"/settings/appearance\"");
-        for (String path : new String[] {"/rules", "/history-cleanup", "/transfers/own-ibans", "/settings/sources", "/settings/notifications", "/settings/backup", "/settings/appearance"}) {
+        for (String path : new String[] {"/rules", "/history-cleanup", "/transfers/own-ibans", "/settings/sources", "/settings/notifications", "/settings/backup", "/settings/assistant", "/settings/appearance"}) {
             String other = get(path).body();
             assertThat(count(other, "aria-label=\"Pages of Settings\"")).as(path).isEqualTo(1);
             assertThat(other).as(path).containsPattern("<h1>[^<]+</h1>");

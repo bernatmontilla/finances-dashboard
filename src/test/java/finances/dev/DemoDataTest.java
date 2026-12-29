@@ -247,7 +247,7 @@ class DemoDataTest {
                 "/fixed-costs/" + fixedCost + "/edit", "/income", "/income/new", "/income/" + incomeSource + "/edit", "/advances", "/budgets", "/budgets/new",
                 "/forecast", "/monthly-review", "/spending?category=none", "/spending/payees", "/spending/payee?of=" + shop, "/yearly-review", "/wealth", "/goals", "/goals/" + goal + "/edit", "/runway", "/categories",
                 "/categories/" + category + "/merge", "/rules", "/rules/new", "/rules/" + rule + "/edit", "/history-cleanup",
-                "/transfers/proposals", "/transfers/own-ibans", "/settings/sources", "/settings/notifications", "/settings/backup", "/settings/appearance", "/settings/bank/link", "/settings/bank/link?country=NL", "/settings/bank/consents/" + linked.personal().consentId(),
+                "/transfers/proposals", "/transfers/own-ibans", "/settings/sources", "/settings/notifications", "/settings/backup", "/settings/assistant", "/settings/appearance", "/settings/bank/link", "/settings/bank/link?country=NL", "/settings/bank/consents/" + linked.personal().consentId(),
                 "/settings/bank/consents/" + linked.business().consentId());
         List<String> every = new ArrayList<>(paths);
         every.addAll(moreGetPages(account));

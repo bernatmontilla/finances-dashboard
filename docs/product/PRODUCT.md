@@ -198,12 +198,21 @@ parts, page patterns) is in [DESIGN.md](DESIGN.md), with pictures in `design/`.
   - a weekly digest: how many rows wait in the inbox and how many proposals wait.
 - Each kind can be switched off.
 
+### AI assistant
+- The owner can let an AI assistant of their own, such as Claude, use the dashboard: off by default, switched on in *Settings, AI assistant*, as
+  *read only* or *read and edit*, with a key that is shown once (`docs/decisions/ai-assistant.md`).
+- It reads the figures the pages show, with their age, and the transactions. Account numbers are masked.
+- With *read and edit* it sets categories, adds rules and categories, renames categories, writes notes and sets budgets. Each change is listed in Settings
+  and can be put back there; what the owner changed since then stays, and so does an added category that is in use.
+- It never moves money, deletes transactions or accounts, or touches bank links and settings.
+
 ## What must always hold
 1. **Read-only.** The app never moves money and never starts a payment.
 2. **Nothing leaves the machine** except requests to Enable Banking, the configured after-tax,
    private-expenses and business-fixed-costs sources and the configured notification channel. No telemetry, no external fonts, scripts or
    images. A notification carries no amount, counterparty, fixed-cost or account name
    unless the owner turned on *include amounts and names*; a person's name and an IBAN never.
+   What an AI assistant reads leaves the machine too, only after the owner switched that access on and connected it (*AI assistant*).
 3. **Amounts are integer cents with a currency**, never floating point.
 4. **No figure without its age.** A value whose source failed, expired or is older than its limit
    is shown as stale, never as if it were current.
@@ -216,12 +225,13 @@ parts, page patterns) is in [DESIGN.md](DESIGN.md), with pictures in `design/`.
 ## What it will not do
 - No payments or transfers.
 - No multiple users and no login system: the app binds to localhost and relies on the private
-  network in front of it for access control.
+  network in front of it for access control. Only the connection of an AI assistant has a key of its own.
 - No bookkeeping, invoices or tax calculation.
 - No live stock prices and no per-share positions.
 - No second currency and no conversion: an installation has one currency, the euro unless another one is chosen before the first amount is stored. An
   account in another currency is refused.
-- No cloud AI and no third-party analytics; categorising is local rules and local suggestions only.
+- No cloud AI in the app and no third-party analytics; categorising is local rules and local suggestions only. The owner can connect an AI
+  assistant of their own choice (*AI assistant*); the app itself never calls one.
   The history is not categorised for the owner: older rows may stay *not categorised*.
 - No native mobile app; it is a web page that works well on a phone.
 - No receipt scanning and no document storage.
@@ -277,3 +287,4 @@ parts, page patterns) is in [DESIGN.md](DESIGN.md), with pictures in `design/`.
 - **Holding**: a savings, investment or debt account seen as a balance over time.
 - **Runway**: months of average spending covered by savings.
 - **Data folder**: the one folder outside the repository that holds the database and the secrets.
+- **Assistant**: an AI program outside the app that the owner connected to it with a key.

@@ -117,7 +117,8 @@ Use the `explorer` subagent for searches across many files, so your own context 
    set in Settings). No telemetry; no
    font, script, stylesheet or image loaded from another host. A notification carries no amount, counterparty,
    fixed-cost or account name unless the owner turned on *include amounts and names*; a person's name
-   and an IBAN never.
+   and an IBAN never. One exception, off until the owner switches it on in Settings: an AI assistant that connects **to** the app
+   with a key reads what the owner allowed (`docs/decisions/ai-assistant.md`); the app still calls no one, and an IBAN is masked.
 8. **Money is integer cents (`long`) with a currency**: never `double`, `float` or decimal
    arithmetic on amounts. One currency per installation (`Regional.currency()`, the euro unless the
    owner chose another before the first amount); another one is refused, not converted, and no code names the euro itself. Times are stored
